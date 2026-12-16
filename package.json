@@ -4,6 +4,14 @@
   "private": false,
   "license": "BUSL-1.1",
   "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/protocolis-labs/engine.git"
+  },
+  "homepage": "https://github.com/protocolis-labs/engine#readme",
+  "bugs": {
+    "url": "https://github.com/protocolis-labs/engine/issues"
+  },
   "description": "Research-preview CLI for the Application Protocol Compiler",
   "bin": {
     "apc": "src/apc.mjs"
