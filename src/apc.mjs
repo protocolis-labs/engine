@@ -822,6 +822,10 @@ export async function runApcCli(argv = process.argv.slice(2)) {
     const result = await checkCliTerms(argv, manifest);
     if (result !== undefined) return result;
   }
+  if (argv[0] === 'desktop') {   // 1.0.1: the desktop app that comes with this install
+    const { runDesktop } = await import('./apc-desktop.mjs');
+    return runDesktop(argv.slice(1));
+  }
   if (argv[0] === 'proxy') {
     const { runProxyCli } = await import('./apc-proxy-cli.mjs');
     return runProxyCli(argv.slice(1));

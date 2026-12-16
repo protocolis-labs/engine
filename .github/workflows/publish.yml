@@ -1,5 +1,6 @@
 # Publishes @protocolis/engine to npm when a GitHub release is published, through npm trusted publishing (OIDC):
-# no npm token is stored anywhere. The npm package carries the engine; the models are separate release assets.
+# no npm token is stored anywhere. The npm package carries the engine and the desktop app for macOS (Apple silicon),
+# Windows (x64) and Linux (x64), opened with `apc desktop`; the large models are separate release assets.
 name: Publish to npm
 on:
   release:
@@ -7,16 +8,51 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-  id-token: write
 jobs:
+  desktop:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/desktop.yml
   publish:
+    needs: desktop
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: desktop-*
+          path: desktop-artifacts
+      - name: Verify and unpack the desktop apps into vendor/desktop/<platform>/
+        shell: bash
+        run: |
+          set -euo pipefail
+          for platform in linux-x64 win32-x64 darwin-arm64; do
+            dir="desktop-artifacts/desktop-$platform"
+            (cd "$dir" && sha256sum -c "$platform.tar.gz.sha256")
+            mkdir -p "vendor/desktop/$platform"
+            tar -xzf "$dir/$platform.tar.gz" -C "vendor/desktop/$platform"
+          done
+          test -x vendor/desktop/linux-x64/protocolis-desktop
+          test -x vendor/desktop/darwin-arm64/Protocolis.app/Contents/MacOS/protocolis-desktop
+          test -f vendor/desktop/win32-x64/protocolis-desktop.exe
       - run: npm install -g npm@latest
       - run: npm ci --ignore-scripts
+      - name: Check that the desktop apps are in the package
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm pack --dry-run --json --ignore-scripts > pack.json
+          for path in vendor/desktop/linux-x64/protocolis-desktop vendor/desktop/win32-x64/protocolis-desktop.exe \
+            vendor/desktop/darwin-arm64/Protocolis.app/Contents/MacOS/protocolis-desktop; do
+            grep -q "\"path\": \"$path\"" pack.json
+          done
       - run: npm publish --access public

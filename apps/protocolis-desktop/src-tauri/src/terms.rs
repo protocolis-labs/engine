@@ -18,6 +18,7 @@ const CHANGED: &str = "The engine or terms changed. Retry to review the current 
 
 pub(crate) struct Engine {
     pub(crate) apc: Apc,
+    script: Option<PathBuf>,
     path: Option<OsString>,
     settings: PathBuf,
 }
@@ -66,11 +67,47 @@ impl Status {
     }
 }
 
+// `apc desktop` passes the current Node executable and installed entry point.
+// Never resolve a second engine through PATH or an npm command shim in this mode.
+fn installed_engine(node: PathBuf, entry: Option<OsString>) -> Result<(Apc, PathBuf), String> {
+    const INVALID: &str = "Cannot verify the installed engine. Start Protocolis with apc desktop.";
+    let script = entry.map(PathBuf::from).ok_or(INVALID)?;
+    if !node.is_absolute()
+        || !crate::core::is_executable(&node)
+        || !script.is_absolute()
+        || !script.is_file()
+        || !script.ends_with("src/apc.mjs")
+    {
+        return Err(INVALID.into());
+    }
+    let root = script.parent().and_then(Path::parent).ok_or(INVALID)?;
+    let manifest: Value = std::fs::read(root.join("package.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .ok_or(INVALID)?;
+    if manifest["name"] != "@protocolis/engine" || manifest["bin"]["apc"] != "src/apc.mjs" {
+        return Err(INVALID.into());
+    }
+    Ok((
+        Apc {
+            path: node,
+            chosen: false,
+        },
+        script,
+    ))
+}
+
 impl Engine {
     fn resolve(_: u16, engine_file: Option<&Path>) -> Result<Self, String> {
         use crate::process;
-        let remembered = engine_file.and_then(process::remembered_apc);
-        let (apc, path) = process::locate_apc(remembered.as_deref())?;
+        let (apc, script, path) = if let Some(node) = std::env::var_os("PROTOCOLIS_NODE") {
+            let (apc, script) = installed_engine(node.into(), std::env::var_os("PROTOCOLIS_APC"))?;
+            (apc, Some(script), None)
+        } else {
+            let remembered = engine_file.and_then(process::remembered_apc);
+            let (apc, path) = process::locate_apc(remembered.as_deref())?;
+            (apc, None, path)
+        };
         if !apc.path.is_absolute() {
             return Err("Choose an absolute APC executable path.".into());
         }
@@ -103,6 +140,7 @@ impl Engine {
             .ok_or("The APC settings folder must be absolute.")?;
         Ok(Self {
             apc,
+            script,
             path,
             settings,
         })
@@ -110,6 +148,11 @@ impl Engine {
 
     pub(crate) fn command(&self) -> Command {
         let mut cmd = Command::new(&self.apc.path);
+        if let Some(script) = &self.script {
+            cmd.arg(script)
+                .env_remove("PROTOCOLIS_NODE")
+                .env_remove("PROTOCOLIS_APC");
+        }
         if let Some(path) = &self.path {
             cmd.env("PATH", path);
         }
@@ -303,5 +346,56 @@ pub(crate) fn desktop_terms(
             Ok(Value::Null)
         }
         _ => Err(INVALID.into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn installed_pair_does_not_use_command_shims_or_remember_node_as_apc() {
+        let root = std::env::temp_dir().join(format!("desktop package {}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        std::fs::create_dir(root.join("src")).unwrap();
+        let node = std::env::current_exe().unwrap();
+        let entry = root.join("src/apc.mjs");
+        let input = || Some(entry.clone().into_os_string());
+        std::fs::write(&entry, "").unwrap();
+        let manifest = root.join("package.json");
+        std::fs::write(&manifest, r#"{"name":"other","bin":{"apc":"src/apc.mjs"}}"#).unwrap();
+        assert!(installed_engine(node.clone(), input()).is_err());
+        std::fs::write(
+            &manifest,
+            r#"{"name":"@protocolis/engine","bin":{"apc":"src/apc.mjs"}}"#,
+        )
+        .unwrap();
+        assert!(installed_engine("node".into(), input()).is_err());
+        assert!(installed_engine(node.clone(), None).is_err());
+        assert!(installed_engine(node.clone(), Some("src/apc.mjs".into())).is_err());
+        let (apc, script) = installed_engine(node.clone(), input()).unwrap();
+        assert!(!apc.chosen);
+        let engine = Engine {
+            apc,
+            script: Some(script),
+            settings: root.clone(),
+            path: None,
+        };
+        for action in ["--terms-status", "--accept-terms", "viewer"] {
+            let mut cmd = engine.command();
+            cmd.arg(action);
+            assert_eq!(cmd.get_program(), node.as_os_str());
+            assert_eq!(
+                cmd.get_args().collect::<Vec<_>>(),
+                [entry.as_os_str(), std::ffi::OsStr::new(action)]
+            );
+            assert!(cmd
+                .get_envs()
+                .any(|(k, v)| k == "PROTOCOLIS_ACCEPT_TERMS" && v.is_none()));
+            assert!(cmd
+                .get_envs()
+                .any(|(k, v)| k == "APC_SETTINGS_ROOT" && v == Some(root.as_os_str())));
+        }
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

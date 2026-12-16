@@ -78,7 +78,8 @@ export async function checkCliTerms(argv, manifest, {
     stdout.write(readFileSync(path.join(import.meta.dirname, '..', option === '--terms' ? 'TERMS.md' : 'LICENSE'), 'utf8'));
     return 0;
   }
-  if (argv.length === 1 && ['--version', '--help', '-h'].includes(option)) return;
+  // `apc desktop` only opens the desktop app, which reviews the terms in its own window before the engine runs.
+  if (argv.length === 1 && ['--version', '--help', '-h', 'desktop'].includes(option)) return;
   const active = requiresAgreement(manifest);
   if (!active && !status && !accepting) return;
 

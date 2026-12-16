@@ -1,6 +1,6 @@
 {
   "name": "@protocolis/engine",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": false,
   "license": "BUSL-1.1",
   "type": "module",
@@ -321,7 +321,8 @@
     "vendor/navrank36/manifest.json",
     "vendor/taskshape/head.json",
     "tools/challenge-solver-store/",
-    "vendor/solver-models/"
+    "vendor/solver-models/",
+    "vendor/desktop/"
   ],
   "bundleDependencies": [
     "kdbxweb"
