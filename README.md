@@ -2,7 +2,7 @@
 
 **A just-in-time web compiler for AI agents.** On the first visit to a site, Protocolis turns the live page into operations your agent can call. After each action, it checks what changed. No site-specific scripts or recorded walkthroughs required.
 
-[Try it offline](#try-it-offline) · [How it works](#how-it-works) · [Benchmarks](#benchmarks) · [Paper](https://protocolis.co/paper/) · [Licensing](LICENSING.md)
+[Install](#use-the-engine) · [Try it offline](#try-it-offline) · [How it works](#how-it-works) · [Benchmarks](#benchmarks) · [Paper](https://protocolis.co/paper/) · [Licensing](LICENSING.md)
 
 [![Two recorded drags from e2. The pawn snaps back after a three-square move to e5 and stays on e4 after a two-square move.](docs/pawn.gif)](https://protocolis.co/media/chess.mp4)
 
@@ -53,7 +53,14 @@ The Broker keeps credentials out of the model’s context. The optional Portal M
 
 ## Use the engine
 
-The npm release is in preparation. To check your source copy, run `node src/apc.mjs --version`.
+Install the [Protocolis CLI](https://www.npmjs.com/package/@protocolis/engine) with Node.js 24 or later.
+
+```sh
+npm install -g @protocolis/engine
+apc --version
+```
+
+The npm package installs the engine. The [setup guide](https://github.com/protocolis-labs/engine/releases/latest) covers model downloads, document scanning and the alternative package with models included.
 
 Once the CLI is installed, run `apc --accept-terms` to review the [license](LICENSE) and [CLI terms](TERMS.md). Choose either interface for the same local vault.
 
