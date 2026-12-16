@@ -73,6 +73,7 @@ import { freeTextAutocompleteInput, freeTextSuggestionReply, settleFreeTextAutoc
 import { withinRegionWord, withinRegionInPage, withinRegionPresentInDocument, WITHIN_REGION_SELECTORS } from './browser-page-within-scope.mjs';
 import { withinFrameOptions, withinNotFound, withinAmbiguous } from './browser-page-region-name.mjs'; // REL0105-WINDOWS
 import { editorTextMatches } from './browser-page-open-roots.mjs';
+import { editorAtVerdict, editorDraftVerdict, isEditorDraft, settleEditorLayout } from './browser-page-editor-layout.mjs'; // EDITORLAYOUT1612
 import { setControlledTextValue, textFieldLengthState, textWriteEvidence } from './browser-page-native-text.mjs';
 import { knownFileDropzone, projectedFileDropzones, rememberFileDropzones, watchFileChooser } from './browser-page-file-name.mjs';
 import { preferPrimaryPhrase, phrasePriorityInPage, partitionShortcutLegends, phraseChoicesWithLegends } from './browser-page-phrase-priority.mjs';
@@ -12466,6 +12467,8 @@ export async function fillByLabel(page, input = {}, options = {}) {
           // innerText renders them as newlines; textContent drops them.
           : node.isContentEditable === true && typeof node.innerText === 'string' ? node.innerText : node.textContent));
     const slider = field.type === 'range' || field.type === 'slider';
+    // EDITORLAYOUT1612: a draft of several lines in a rich-text editor is text: never a token, never an option chosen.
+    const editorDraft = field.type === 'richtext' && isEditorDraft(input.value);
     // DEADEND23B L2 verdict: only a failed holding read can inspect fresh holders.
     let echoWritten = null;
     const guardedTokenKey = async (op, value, deliver, nativeDeliver) => {
@@ -12481,6 +12484,7 @@ export async function fillByLabel(page, input = {}, options = {}) {
       return nativeDeliver();
     };
     const bubbleAfterWrite = async (now, supplied = undefined) => {
+      if (editorDraft) return null; // EDITORLAYOUT1612
       if (`${now ?? ''}`.includes(input.value) && supplied === undefined
         || input.value.length < 3 || inputStopped(input) || remaining() <= 1) return null;
       let fresh = supplied ?? await within(target.evaluate(freshTokenState, { op: 'read', value: input.value, budgetMs: Math.min(50, remaining()) }),
@@ -12528,6 +12532,7 @@ export async function fillByLabel(page, input = {}, options = {}) {
       // DEADEND23B L2 D3 after end.
     };
     let keystrokeFill = false, searchKeys = false;
+    let editorChecked = null, editorVerdict = null; // EDITORLAYOUT1612
     let sliderTarget = null;
     let sliderStep = null;
     // SLIDER27 declarations.
@@ -13146,7 +13151,7 @@ export async function fillByLabel(page, input = {}, options = {}) {
           }
           typingWanted();
           const now = await within(readValue(), Math.min(500, remaining()), null);
-          const committed = await committedAfterWrite(now);
+          const committed = editorDraft ? null : await committedAfterWrite(now); // EDITORLAYOUT1612: a draft is never a token
           if (committed) return committed;
           const offered = await within(target.evaluate(comboboxList, { wanted: input.value }), Math.min(500, remaining()), null);
           if (now === input.value && (offered === null
@@ -13288,14 +13293,14 @@ export async function fillByLabel(page, input = {}, options = {}) {
       if (!readOnly) {
         const readback = await readValue();
         if (normalize(readback) !== normalize(input.value)) {
-          const committed = await committedAfterWrite(readback);
+          const committed = editorDraft ? null : await committedAfterWrite(readback); // EDITORLAYOUT1612
           if (committed) return committed;
           stillWanted(input);
           if (await target.evaluate(setControlledTextValue, input.value)) noteSensitiveWrite();
         }
       }
       if (!readOnly && normalize(await readValue()) !== normalize(input.value)) {
-        const committed = await committedAfterWrite(await readValue());
+        const committed = editorDraft ? null : await committedAfterWrite(await readValue()); // EDITORLAYOUT1612
         if (committed) return committed;
         // An editor that keeps its own model (a rich-text composer) may ignore a
         // programmatic fill: type the value as a person would, once.
@@ -13345,7 +13350,7 @@ export async function fillByLabel(page, input = {}, options = {}) {
         await rendered();
         stillWanted(input);
         if (!await holdsWords() && remaining() > 500) {
-          const committed = await committedAfterWrite(`${await readValue() ?? ''}`);
+          const committed = editorDraft ? null : await committedAfterWrite(`${await readValue() ?? ''}`); // EDITORLAYOUT1612
           if (committed) return committed;
           described.retyped = true;
           await target.selectText({ timeout: Math.min(2_000, remaining()) });
@@ -13360,6 +13365,9 @@ export async function fillByLabel(page, input = {}, options = {}) {
         }
       }
       }
+      // EDITORLAYOUT1612: a draft of several lines in a rich-text editor is read once the editor has been quiet, in the same
+      // page task (src/browser-page-editor-layout.mjs). Nothing is written.
+      if (!readOnly && editorDraft) editorChecked = await settleEditorLayout(target, { remaining, within });
       // A page may reveal a bound only after input, or shorten/reject the
       // write. Say what it kept and its feedback before widget selection.
       if (!readOnly && field.type !== 'number') {
@@ -13383,7 +13391,7 @@ export async function fillByLabel(page, input = {}, options = {}) {
         && ['list', 'both'].includes(typingField.autocomplete);
       const freeText = !freeTextShape ? false : async () => await target.evaluate(freeTextAutocompleteInput).catch(() => false)
         && !(await target.evaluate(tokenFieldState).catch(() => null));
-      const choice = input.typeOnly === true ? null : await chooseOption(page, target, input.value, remaining, optionPick,
+      const choice = input.typeOnly === true || editorDraft ? null : await chooseOption(page, target, input.value, remaining, optionPick,
         { drawn, signal: input.signal, before: suggestionsBefore, offeredPick, freeText, deadlineAtMs,
           meaning: selectMeaningStated({ label: field.label }), // (SELECTFILL01431: an option offered may be chosen by meaning)
           // FILTERFIX36 B4 begin
@@ -13499,12 +13507,15 @@ export async function fillByLabel(page, input = {}, options = {}) {
     const asked = Number.parseFloat(input.value);
     const holds = slider ? sameNumber(input.value, now, sliderStep) === true
       : bounded && Number.isFinite(asked) ? Math.abs(Number.parseFloat(now) - asked) < 1e-9
+      : editorDraft ? (editorVerdict = editorDraftVerdict(input.value, editorChecked, await editorAtVerdict(target, { remaining, within }))).holds
       : field.type === 'richtext' ? editorTextMatches(now, input.value)
       : keystrokeFill || searchKeys ? now === input.value : normalize(now) === normalize(input.value);
+    // EDITORLAYOUT1612: every word held but not the lines (or not once still): said by the layout, never as a shortened value.
+    const lengthHeld = holds || editorVerdict?.wordsHeld === true;
     const limit = bounded && Number.isFinite(asked) ? await boundedLimit(page, field, asked, now, options, deadlineAtMs, input.signal) : null;
     const connected = !slider || await target.evaluate(node => node.isConnected).catch(error => { if (error?.code === 'page_key_focus_elsewhere') throw error; return false; });
     // D3: the last writer can also create the first token shape.
-    if (!holds) {
+    if (!holds && !editorDraft) { // EDITORLAYOUT1612: a draft of several lines is never a token
       const committed = await committedAfterWrite(now);
       if (committed) return committed;
     }
@@ -13517,7 +13528,8 @@ export async function fillByLabel(page, input = {}, options = {}) {
     // SWAPFILL24 final end.
     // SWAPFILL24 reply.
     return frozen({ ...base, filled: holds && limit === null && connected && (input.typeOnly === true || commitment.committed !== false), matched: 1, ...described, ...(replaced ? { replaced: true } : {}), ...commitment, value: saidBack(now.trim().slice(0, 200)),
-      ...(limit ? { atLimit: limit } : {}), ...(sliderDiagnostic ?? {}), ...(!bounded && field.type !== 'select' ? await lengthEvidence(now, holds) : {}) });
+      ...(limit ? { atLimit: limit } : {}), ...(sliderDiagnostic ?? {}), ...(!bounded && field.type !== 'select' ? await lengthEvidence(now, lengthHeld) : {}),
+      ...(editorVerdict?.said ?? {}) });
     // SWAPFILL24 reply end.
   })).catch(async error => {
     if (error?.code !== 'page_key_focus_elsewhere') throw error;
