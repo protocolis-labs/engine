@@ -45,6 +45,12 @@ export async function runDesktop(args = [], { stdout = process.stdout, stderr = 
     stderr.write(`The desktop app is not included for ${platform}-${arch} in this install. Use \`apc viewer\` for the same interface in a browser.\n`);
     return 2;
   }
+  // Linux: the app draws through the desktop session. Without one (a server, an SSH shell) it cannot show and would exit
+  // unseen after this command had said it was opening.
+  if (platform === 'linux' && !env.DISPLAY && !env.WAYLAND_DISPLAY) {
+    stderr.write('No graphical session here (neither DISPLAY nor WAYLAND_DISPLAY is set). Use `apc viewer` for the same interface in a browser.\n');
+    return 2;
+  }
   let child;
   try {
     child = launch(executable, [], { env: desktopEnvironment({ env, platform }), detached: true, stdio: 'ignore',
