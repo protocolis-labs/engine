@@ -1,0 +1,55 @@
+[
+  {
+    "cell": "e2",
+    "toCell": "e5",
+    "taken": {
+      "from": "cell",
+      "to": "cell"
+    },
+    "receivers": {
+      "press": "own",
+      "release": "own",
+      "pressEvent": "pointer",
+      "releaseEvent": "pointer"
+    },
+    "dragged": true,
+    "ok": false,
+    "dropped": false,
+    "moved": false,
+    "reached": false,
+    "grid": {
+      "item": "wp",
+      "from": "e2",
+      "to": "e2",
+      "evidence": "settled",
+      "bound": 450,
+      "unchanged": true
+    }
+  },
+  {
+    "cell": "e2",
+    "toCell": "e4",
+    "taken": {
+      "from": "cell",
+      "to": "cell"
+    },
+    "receivers": {
+      "press": "own",
+      "release": "own",
+      "pressEvent": "pointer",
+      "releaseEvent": "pointer"
+    },
+    "dragged": true,
+    "ok": true,
+    "dropped": true,
+    "moved": true,
+    "reached": true,
+    "grid": {
+      "item": "wp",
+      "from": "e2",
+      "to": "e4",
+      "evidence": "settled",
+      "bound": 450
+    }
+  }
+]

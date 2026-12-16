@@ -1,0 +1,17 @@
+DuckDuckGo autoconsent, version 18.5.0
+Copyright (c) DuckDuckGo, Inc. and the autoconsent contributors
+Licensed under the Mozilla Public License, Version 2.0 (LICENSE in this folder).
+Source: https://github.com/duckduckgo/autoconsent (npm @duckduckgo/autoconsent@18.5.0)
+
+Files here are upstream's, byte for byte (npm tarball sha256
+83b5b55506daebb285b11b397a225e712350d59c939303eb5254a020587962ff):
+  autoconsent.playwright.js  dist/autoconsent.playwright.js  fe7529f48eec96f79f8252f0e9171fa260769e3c7c2c6ec09a0ad326d7545fd0
+  rules.json                 rules/rules.json                96250ecc7299587c34dc74c3418951806ba1392d46980ce180834d10191228c8
+  LICENSE                    LICENSE                         fab3dd6bdab226f1c08630b1dd917e11fcb4ec5e1e020e2c16f83a0a13863e85
+  coverage.json              data/coverage.json              9e796d17c344b7566e1d987940dbfc2268dde39dffe89a0b8036d96f3913d0dc
+
+APC does not change these files. src/browser-page-autoconsent.mjs runs autoconsent.playwright.js unmodified in APC's
+isolated world of its own and passes it a subset of rules.json's rules as data: the platform rules coverage.json (upstream's
+crawl of the top 10,000 sites) proved on at least 10 sites, and the rules bound to the page's own site. Updating this folder is a deliberate step: replace
+the files with a new upstream release, update this notice and the pinned hashes in tests/cookies15-banners.test.mjs, and
+run the independent neighbour check before it merges.

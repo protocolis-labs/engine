@@ -1,0 +1,31 @@
+{
+  "schema": "apc-native.v1",
+  "binary": "apc-supervisor",
+  "version": "0.10.10",
+  "release": "0.10.15.33",
+  "toolchain": "1.99.1",
+  "platforms": {
+    "darwin-arm64": {
+      "target": "aarch64-apple-darwin",
+      "linkage": "dynamic: /usr/lib/libSystem.B.dylib only; Mach-O minimum macOS 11.0, tested on Darwin 25.2.0",
+      "glibcFloor": null,
+      "path": "darwin-arm64/apc-supervisor",
+      "type": "file",
+      "bytes": 1083472,
+      "sha256": "15977d0c2af68cfae0999d60df824ee658442de8ede3521e6140545d5644c822",
+      "mode": "0755",
+      "build": "15977d0c2af68cfa"
+    },
+    "linux-x64-gnu": {
+      "target": "x86_64-unknown-linux-musl",
+      "linkage": "static-pie (musl, no interpreter, no shared library); runs on x86-64 Linux with kernel 5.3 or later (pidfd_open and pidfd_send_signal for descendant cleanup, readable /proc process ancestry), whatever its C library; tested on 6.8.0-151-generic",
+      "glibcFloor": null,
+      "path": "linux-x64/apc-supervisor",
+      "type": "file",
+      "bytes": 1541280,
+      "sha256": "65ea6054280213ea5ffccfeb2e0f2ef6f3741227b27013ca6e757c34ded87fce",
+      "mode": "0755",
+      "build": "65ea6054280213ea"
+    }
+  }
+}

@@ -1,0 +1,1351 @@
+{
+  "schema": "apc-task-done-vocabulary.v1",
+  "normalisation": {
+    "task": "Capture opaque quoted/prescribed-query source slices FIRST, without changing any bytes. Apply NFKC + Unicode whitespace collapse/trim only to grammar outside opaque slices; retain original source offsets.",
+    "case": "Caseless grammar comparison outside opaque spans; query text stays exactly as written, including case, punctuation, Unicode form and spacing.",
+    "scope": "tables are closed; no stemming, stop-word matcher or site dictionaries"
+  },
+  "function_words": {
+    "values": [
+      "a",
+      "an",
+      "the",
+      "of",
+      "to",
+      "for",
+      "on",
+      "in",
+      "at",
+      "with",
+      "from",
+      "by",
+      "its",
+      "their",
+      "this",
+      "that",
+      "these",
+      "those",
+      "me",
+      "please",
+      "and"
+    ],
+    "rule": "C-TOKENS",
+    "source": [
+      "TASK-DONE-DESIGN-v2 §2.3"
+    ],
+    "conditions": [
+      "only in a clause whose content tokens are all accounted",
+      "never-droppable precedence wins, even capitalised brand substrings",
+      "and cannot silently combine two populations or two actions"
+    ]
+  },
+  "request_heads": {
+    "values": [
+      "find",
+      "list",
+      "give",
+      "tell me",
+      "show",
+      "what is",
+      "what are",
+      "identify",
+      "output",
+      "locate",
+      "note down",
+      "record",
+      "extract",
+      "retrieve",
+      "provide",
+      "display",
+      "report",
+      "check",
+      "look up",
+      "browse",
+      "visit",
+      "go to",
+      "navigate to"
+    ],
+    "rule": "C-TOKENS",
+    "source": [
+      "TASK-DONE-DESIGN-v2 §2.3"
+    ],
+    "conditions": [
+      "head of first clause only",
+      "answer-clause heads later consumed by T-OUTPUT, not globally ignored",
+      "open followed by referenced member => LINEAGE, not a head"
+    ]
+  },
+  "generic_members": {
+    "values": [
+      "result",
+      "results",
+      "item",
+      "items",
+      "match",
+      "matches",
+      "entry",
+      "entries",
+      "listing",
+      "listings",
+      "record",
+      "records",
+      "business",
+      "businesses"
+    ],
+    "patterns": [
+      "listings of <TYPE>"
+    ],
+    "rule": "C-TYPE",
+    "source": [
+      "TASK-DONE-DESIGN-v2 §2.3"
+    ]
+  },
+  "member_types": {
+    "forms": {
+      "article": [
+        "article",
+        "articles"
+      ],
+      "event": [
+        "event",
+        "events"
+      ],
+      "movie": [
+        "movie",
+        "movies"
+      ],
+      "webinar": [
+        "webinar",
+        "webinars",
+        "webinar events"
+      ],
+      "resort": [
+        "resort",
+        "resorts"
+      ],
+      "hotel": [
+        "hotel",
+        "hotels"
+      ],
+      "clinic": [
+        "health clinic",
+        "health clinics"
+      ],
+      "training": [
+        "training",
+        "trainings"
+      ]
+    },
+    "rule": "O-TYPE",
+    "source": [
+      "TASK-DONE-DESIGN-v2 §2.3",
+      "TASK-DONE-DESIGN-v2 §2.4"
+    ],
+    "conditions": [
+      "other noun is literal TYPE(noun), never generic by site identity",
+      "modifiers outside these whole phrases remain residue",
+      "forms detect noun phrases; retain full requested noun/modifiers except declared singular/plural variants; health clinic stays health clinic; no clinic-only replacement",
+      "webinar events is the explicit closed webinar form; not an arbitrary events alias"
+    ]
+  },
+  "frames": [
+    {
+      "id": "FR-POLITE",
+      "values": [
+        "can you help me",
+        "please",
+        "I want to"
+      ],
+      "rule": "C-TOKENS",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.3"
+      ],
+      "condition": "head or standalone please; no substantive wish dropped"
+    },
+    {
+      "id": "FR-PURPOSE",
+      "values": [
+        "for my vacation",
+        "for a trip",
+        "for my trip",
+        "for our trip",
+        "for a vacation",
+        "for my holiday",
+        "for a holiday",
+        "for my stay"
+      ],
+      "rule": "C-TOKENS",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.3"
+      ],
+      "condition": "end of clause only; family counts/durations/reservations excluded"
+    },
+    {
+      "id": "FR-CONTINGENCY",
+      "values": [
+        "If the hotel doesn't take reservations for that date or there are no available rooms for that time, please indicate that in your answer",
+        "If there are no available flights for those dates, please indicate that in your answer",
+        "If <entity> is not available, indicate that in your answer"
+      ],
+      "rule": "C-TOKENS",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.3"
+      ],
+      "condition": "full closed availability alternatives consumed as positive branch; negative branch never certified in this release"
+    },
+    {
+      "id": "FR-METHOD",
+      "values": [
+        "use the search bar",
+        "use the search function",
+        "use the search tool",
+        "use the search filters",
+        "use advanced search filters",
+        "use the website's search function",
+        "use the site's search function",
+        "use <BRAND> advanced search filters",
+        "search for <QUERY>"
+      ],
+      "rule": "C-TOKENS",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.3"
+      ],
+      "condition": "prescribed search consumes query topic span, not member type; filter method recorded"
+    },
+    {
+      "id": "FR-OUTPUT",
+      "values": [
+        "along with",
+        "with their",
+        "with",
+        "including",
+        "details (<ATTRIBUTE-LIST>)",
+        "specific details (<ATTRIBUTE-LIST>)",
+        "then list",
+        "and list",
+        "and output",
+        "and note"
+      ],
+      "rule": "C-TOKENS",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.3"
+      ],
+      "condition": "every attribute consumed; then allowed only next answer clause, not another action"
+    },
+    {
+      "id": "FR-SCOPE",
+      "values": [
+        "on the website",
+        "on the site",
+        "from the site",
+        "using <DOMAIN>",
+        "at <DOMAIN>",
+        "on <DOMAIN>",
+        "from <SECTION>"
+      ],
+      "rule": "C-TOKENS",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.3"
+      ],
+      "condition": "ORIGIN/SECTION emitted; unknown scope residue"
+    }
+  ],
+  "templates": [
+    {
+      "id": "T-SEARCH",
+      "values": [
+        "[METHOD] (find|look for|search for) <TYPE> (about|related to|on|for) <QUERY> [WINDOW] [OUTPUT]"
+      ],
+      "rule": "C-TOKENS",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.3",
+        "TASK-DONE-DESIGN-v2 §2.4"
+      ],
+      "emits": [
+        "QUERY",
+        "TYPE",
+        "ORIGIN"
+      ],
+      "condition": "Every prescribed query is the exact source slice. A quoted span is its entire unchanged interior. Unquoted query ends only at a unique reviewed window/selection/output boundary; ambiguity is not admitted. No semantic title matching."
+    },
+    {
+      "id": "T-FILTER",
+      "values": [
+        "(filter|use search filters to display) <TYPE> by <FACET> <VALUE> [OUTPUT]"
+      ],
+      "rule": "C-TOKENS",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.3",
+        "TASK-DONE-DESIGN-v2 §2.4"
+      ],
+      "emits": [
+        "FILTER",
+        "TYPE"
+      ],
+      "condition": "facet label whole equality; no fuzzy lookup"
+    },
+    {
+      "id": "T-LOCATION",
+      "values": [
+        "(in|by the location) <PLACE>"
+      ],
+      "rule": "C-TOKENS",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.3",
+        "TASK-DONE-DESIGN-v2 §2.4"
+      ],
+      "emits": [
+        "LOCATION"
+      ],
+      "condition": "quoted place or whole capitalised span; no geographic aliases"
+    },
+    {
+      "id": "T-RANGE",
+      "values": [
+        "<FACET> (between <NUMBER> and <NUMBER>|at least <NUMBER>|at most <NUMBER>) <UNIT>"
+      ],
+      "rule": "C-TOKENS",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.3",
+        "TASK-DONE-DESIGN-v2 §2.4"
+      ],
+      "emits": [
+        "RANGE"
+      ],
+      "condition": "bounds and inclusivity fully typed; does not consume a quantity for output"
+    },
+    {
+      "id": "T-DATEFIELD",
+      "values": [
+        "(from <DATE> to <DATE>|<DATE> checking out <DATE>)"
+      ],
+      "rule": "C-TOKENS",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.3",
+        "TASK-DONE-DESIGN-v2 §2.4"
+      ],
+      "emits": [
+        "DATEFIELD:check_in",
+        "DATEFIELD:check_out"
+      ],
+      "condition": "whole form date pair; not WINDOW; yearless forward rule; named route dates require explicit departure/return roles"
+    },
+    {
+      "id": "T-COUNTFIELD",
+      "values": [
+        "<NUMBER> (adults|guests|rooms|children)"
+      ],
+      "rule": "C-TOKENS",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.3",
+        "TASK-DONE-DESIGN-v2 §2.4"
+      ],
+      "emits": [
+        "COUNTFIELD"
+      ],
+      "condition": "input count only; how many unavailable stays open"
+    },
+    {
+      "id": "T-SORT",
+      "values": [
+        "(sort by|ordered by) <SORT-LABEL>"
+      ],
+      "rule": "C-TOKENS",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.3",
+        "TASK-DONE-DESIGN-v2 §2.4"
+      ],
+      "emits": [
+        "SORT"
+      ],
+      "condition": "exact closed sense; no arbitrary sort name"
+    },
+    {
+      "id": "T-PICK",
+      "values": [
+        "(cheapest|highest rated|newest) <TYPE>"
+      ],
+      "rule": "C-TOKENS",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.3",
+        "TASK-DONE-DESIGN-v2 §2.4"
+      ],
+      "emits": [
+        "PICK",
+        "SORT",
+        "TYPE"
+      ],
+      "condition": "single extremum; ≥3 comparable peers required at proof; later registry"
+    },
+    {
+      "id": "T-FIRST",
+      "values": [
+        "(first|top|next) <NUMBER> (results|matches|items|<TYPE>|titles)"
+      ],
+      "rule": "C-TOKENS",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.3",
+        "TASK-DONE-DESIGN-v2 §2.4"
+      ],
+      "emits": [
+        "FIRST"
+      ],
+      "condition": "top next to rating/quality => open; next in upcoming calendar means FIRST temporal display order only when stated"
+    },
+    {
+      "id": "T-ATLEAST",
+      "values": [
+        "at least <NUMBER> <TYPE>"
+      ],
+      "rule": "C-TOKENS",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.3",
+        "TASK-DONE-DESIGN-v2 §2.4"
+      ],
+      "emits": [
+        "ATLEAST",
+        "TYPE"
+      ],
+      "condition": "minimum count, distinct eligible members"
+    },
+    {
+      "id": "T-ANY",
+      "values": [
+        "(any <NUMBER>|<NUMBER>) <TYPE>"
+      ],
+      "rule": "C-TOKENS",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.3",
+        "TASK-DONE-DESIGN-v2 §2.4"
+      ],
+      "emits": [
+        "ANY",
+        "TYPE"
+      ],
+      "condition": "bare output cardinality is exactly N; no extremum/order implication"
+    },
+    {
+      "id": "T-ALL",
+      "values": [
+        "(all|every|list without cardinality) <TYPE>"
+      ],
+      "rule": "C-TOKENS",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.3",
+        "TASK-DONE-DESIGN-v2 §2.4"
+      ],
+      "emits": [
+        "ALL",
+        "TYPE"
+      ],
+      "condition": "all means complete accounted universe <=12; compile independent of live total"
+    },
+    {
+      "id": "T-INDEFINITE",
+      "values": [
+        "a (room|resort)"
+      ],
+      "rule": "C-TOKENS",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.3",
+        "TASK-DONE-DESIGN-v2 §2.4"
+      ],
+      "emits": [
+        "ANY(1)"
+      ],
+      "condition": "single-qualifying-offer guard; multiple offers unprovable; absence handled later"
+    },
+    {
+      "id": "T-SECTION",
+      "values": [
+        "(locate|browse|visit|from) [the] <SECTION> [section|calendar]"
+      ],
+      "rule": "C-TOKENS",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.3",
+        "TASK-DONE-DESIGN-v2 §2.4"
+      ],
+      "emits": [
+        "SECTION"
+      ],
+      "condition": "entire quoted/named section; disjunction of sections stays open"
+    },
+    {
+      "id": "T-ENTITY",
+      "values": [
+        "<ENTITY-NAME> [in <PLACE>]"
+      ],
+      "rule": "C-TOKENS",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.3",
+        "TASK-DONE-DESIGN-v2 §2.4"
+      ],
+      "emits": [
+        "ENTITY"
+      ],
+      "condition": "whole opaque name and all disambiguators retained; no prefix"
+    },
+    {
+      "id": "T-WINDOW",
+      "values": [
+        "(published|released|added) <DATE-READING> | upcoming"
+      ],
+      "rule": "C-TOKENS",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.3",
+        "TASK-DONE-DESIGN-v2 §2.4"
+      ],
+      "emits": [
+        "WINDOW"
+      ],
+      "condition": "typed date role, no current-date clock outside binding"
+    },
+    {
+      "id": "T-OUTPUT",
+      "values": [
+        "(list|output|give|note|record|extract|identify) <ATTRIBUTE-LIST> [of selection]"
+      ],
+      "rule": "C-TOKENS",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.3",
+        "TASK-DONE-DESIGN-v2 §2.4"
+      ],
+      "emits": [
+        "ATTR"
+      ],
+      "condition": "closed role/attribute labels only; arbitrary prose attributes remain open"
+    },
+    {
+      "id": "T-EXACT-LABEL",
+      "values": [
+        "(total) taxes and fees"
+      ],
+      "rule": "C-TOKENS",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.3",
+        "TASK-DONE-DESIGN-v2 §2.4"
+      ],
+      "emits": [
+        "ATTR:exact_label"
+      ],
+      "condition": "label Taxes and fees; basis total; entity/date-field form scope only"
+    },
+    {
+      "id": "T-NEGATED-TOGGLE",
+      "values": [
+        "(do not allow|does not allow|without) <BOOLEAN-FACET>"
+      ],
+      "rule": "C-TOKENS",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.3",
+        "TASK-DONE-DESIGN-v2 §2.4"
+      ],
+      "emits": [
+        "FILTER:false"
+      ],
+      "condition": "only a closed facet with explicit polarity; no arbitrary negative clause"
+    },
+    {
+      "id": "T-OPEN",
+      "values": [
+        "unclaimed content token or unsupported action/aggregation/lineage"
+      ],
+      "rule": "C-TOKENS",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.3",
+        "TASK-DONE-DESIGN-v2 §2.4"
+      ],
+      "emits": [
+        "not admitted"
+      ],
+      "condition": "never discard consequential residue"
+    },
+    {
+      "id": "T-COMPOUND-TYPE",
+      "values": [
+        "<INSTITUTION> campus events",
+        "<OPAQUE-MODIFIERS> <MEMBER-TYPE>"
+      ],
+      "rule": "C-TOKENS",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.3"
+      ],
+      "emits": [
+        "TYPE(full modified noun)"
+      ],
+      "condition": "retain whole noun phrase including institution/campus modifiers; identity/site never discharges these; not a per-site alias"
+    }
+  ],
+  "never_droppable": [
+    {
+      "id": "ND-NEGATION",
+      "values": [
+        "not",
+        "no",
+        "without",
+        "except",
+        "excluding",
+        "only",
+        "never",
+        "neither",
+        "nor",
+        "unless"
+      ],
+      "rule": "C-TOKENS",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.3"
+      ],
+      "disposition": "must be consumed by typed operator or remain not admitted"
+    },
+    {
+      "id": "ND-DISJUNCTION",
+      "values": [
+        "or",
+        "either"
+      ],
+      "rule": "C-TOKENS",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.3"
+      ],
+      "disposition": "must be consumed by typed operator or remain not admitted"
+    },
+    {
+      "id": "ND-QUANTIFIER",
+      "values": [
+        "all",
+        "every",
+        "each",
+        "any",
+        "both",
+        "some",
+        "most",
+        "least",
+        "first",
+        "last",
+        "next",
+        "top",
+        "bottom",
+        "exactly",
+        "approximately"
+      ],
+      "rule": "C-TOKENS",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.3"
+      ],
+      "disposition": "must be consumed by typed operator or remain not admitted"
+    },
+    {
+      "id": "ND-QUANTIFIER-PHRASE",
+      "values": [
+        "at least",
+        "at most",
+        "how many"
+      ],
+      "rule": "C-TOKENS",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.3"
+      ],
+      "disposition": "must be consumed by typed operator or remain not admitted"
+    },
+    {
+      "id": "ND-COMPARATIVE",
+      "values": [
+        "more",
+        "less",
+        "best",
+        "highest",
+        "cheapest",
+        "newest",
+        "latest",
+        "recent",
+        "popular"
+      ],
+      "rule": "C-TOKENS",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.3"
+      ],
+      "disposition": "must be consumed by typed operator or remain not admitted"
+    },
+    {
+      "id": "ND-TIME",
+      "values": [
+        "today",
+        "tonight",
+        "tomorrow",
+        "upcoming",
+        "current",
+        "past",
+        "ago",
+        "before",
+        "after",
+        "since",
+        "between",
+        "within",
+        "during",
+        "week",
+        "month",
+        "year",
+        "Sunday",
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday"
+      ],
+      "rule": "C-TOKENS",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.3"
+      ],
+      "disposition": "must be consumed by typed operator or remain not admitted"
+    },
+    {
+      "id": "ND-MONEY",
+      "values": [
+        "total",
+        "per",
+        "nightly",
+        "including",
+        "excluding",
+        "taxes",
+        "fees"
+      ],
+      "rule": "C-TOKENS",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.3"
+      ],
+      "disposition": "must be consumed by typed operator or remain not admitted"
+    },
+    {
+      "id": "ND-ACTION",
+      "values": [
+        "buy",
+        "book",
+        "reserve",
+        "secure",
+        "order",
+        "submit",
+        "subscribe",
+        "register",
+        "sign",
+        "apply",
+        "add",
+        "download",
+        "open",
+        "click",
+        "compare",
+        "then",
+        "after"
+      ],
+      "rule": "C-TOKENS",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.3"
+      ],
+      "disposition": "must be consumed by typed operator or remain not admitted"
+    },
+    {
+      "id": "ND-AGGREGATE",
+      "values": [
+        "sum",
+        "total",
+        "average",
+        "count"
+      ],
+      "rule": "C-TOKENS",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.3"
+      ],
+      "disposition": "must be consumed by typed operator or remain not admitted"
+    },
+    {
+      "id": "ND-PATTERN",
+      "values": [
+        "all numbers and number words",
+        "all currency and unit tokens",
+        "all month/weekday names",
+        "every comparative/superlative including -est",
+        "whole quoted strings",
+        "capitalised phrases unless typed entity/brand"
+      ],
+      "rule": "C-TOKENS",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.3"
+      ],
+      "disposition": "must be consumed by typed operator or remain not admitted"
+    }
+  ],
+  "attribute_labels": [
+    {
+      "id": "A-TITLE",
+      "values": [
+        "title",
+        "titles",
+        "headline",
+        "headlines"
+      ],
+      "rule": "O-ATTR",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.8"
+      ],
+      "role": "title"
+    },
+    {
+      "id": "A-DATE-PUB",
+      "values": [
+        "publication date",
+        "publication dates"
+      ],
+      "rule": "O-ATTR",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.8"
+      ],
+      "role": "publication"
+    },
+    {
+      "id": "A-DATE-EVENT",
+      "values": [
+        "event date",
+        "event dates",
+        "dates for upcoming events"
+      ],
+      "rule": "O-ATTR",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.8"
+      ],
+      "role": "event"
+    },
+    {
+      "id": "A-DATE-DISPLAY",
+      "values": [
+        "displayed date",
+        "displayed dates"
+      ],
+      "rule": "O-ATTR",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.8"
+      ],
+      "role": "displayed_date"
+    },
+    {
+      "id": "A-DATE-CONTEXT",
+      "values": [
+        "date",
+        "dates"
+      ],
+      "rule": "O-ATTR",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.8"
+      ],
+      "role": "date_by_population_role"
+    },
+    {
+      "id": "A-TIME",
+      "values": [
+        "time",
+        "times",
+        "start time",
+        "start times"
+      ],
+      "rule": "O-ATTR",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.8"
+      ],
+      "role": "event_time"
+    },
+    {
+      "id": "A-AUTHOR",
+      "values": [
+        "author",
+        "authors",
+        "names of the authors"
+      ],
+      "rule": "O-ATTR",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.8"
+      ],
+      "role": "author"
+    },
+    {
+      "id": "A-PRICE",
+      "values": [
+        "price",
+        "prices",
+        "price details"
+      ],
+      "rule": "O-ATTR",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.8"
+      ],
+      "role": "price"
+    },
+    {
+      "id": "A-RATING",
+      "values": [
+        "rating",
+        "ratings",
+        "average rating",
+        "average ratings",
+        "average user rating",
+        "average customer ratings"
+      ],
+      "rule": "O-ATTR",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.8"
+      ],
+      "role": "rating"
+    },
+    {
+      "id": "A-PHONE",
+      "values": [
+        "phone",
+        "phone number",
+        "phone numbers"
+      ],
+      "rule": "O-ATTR",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.8"
+      ],
+      "role": "phone"
+    },
+    {
+      "id": "A-ADDRESS",
+      "values": [
+        "address"
+      ],
+      "rule": "O-ATTR",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.8"
+      ],
+      "role": "address"
+    },
+    {
+      "id": "A-HOURS",
+      "values": [
+        "hours",
+        "operating hours"
+      ],
+      "rule": "O-ATTR",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.8"
+      ],
+      "role": "hours"
+    },
+    {
+      "id": "A-GENRE",
+      "values": [
+        "genre",
+        "genres"
+      ],
+      "rule": "O-ATTR",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.8"
+      ],
+      "role": "genre"
+    },
+    {
+      "id": "A-TAX",
+      "values": [
+        "total taxes and fees"
+      ],
+      "rule": "O-ATTR",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.8"
+      ],
+      "role": "exact_label:Taxes and fees:total"
+    }
+  ],
+  "numbers": {
+    "values": {
+      "zero": 0,
+      "one": 1,
+      "two": 2,
+      "three": 3,
+      "four": 4,
+      "five": 5,
+      "six": 6,
+      "seven": 7,
+      "eight": 8,
+      "nine": 9,
+      "ten": 10,
+      "eleven": 11,
+      "twelve": 12
+    },
+    "rule": "C-SELECTION",
+    "source": [
+      "TASK-DONE-DESIGN-v2 §2.3",
+      "TASK-DONE-DESIGN-v2 §2.8"
+    ]
+  },
+  "months": {
+    "values": {
+      "jan": 1,
+      "january": 1,
+      "feb": 2,
+      "february": 2,
+      "mar": 3,
+      "march": 3,
+      "apr": 4,
+      "april": 4,
+      "may": 5,
+      "jun": 6,
+      "june": 6,
+      "jul": 7,
+      "july": 7,
+      "aug": 8,
+      "august": 8,
+      "sep": 9,
+      "sept": 9,
+      "september": 9,
+      "oct": 10,
+      "october": 10,
+      "nov": 11,
+      "november": 11,
+      "dec": 12,
+      "december": 12
+    },
+    "rule": "DATE",
+    "source": [
+      "TASK-DONE-DESIGN-v2 §2.2",
+      "TASK-DONE-DESIGN-v2 §2.8"
+    ]
+  },
+  "date_readings": [
+    {
+      "id": "DATE-TODAY",
+      "values": [
+        "today",
+        "published today"
+      ],
+      "rule": "O-WINDOW",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.2",
+        "TASK-DONE-DESIGN-v2 §2.3",
+        "TASK-DONE-DESIGN-v2 §2.8"
+      ],
+      "readings": [
+        {
+          "kind": "local_day",
+          "from": "anchor",
+          "to": "anchor"
+        }
+      ],
+      "weak": "union of admitted readings; +/-1 day allowance only where timezone absent",
+      "strong": "all admitted readings; selection invariant for FIRST/ALL/PICK",
+      "calendar_arithmetic": "civil Gregorian in bound IANA zone; clamp month/year subtraction to last valid day"
+    },
+    {
+      "id": "DATE-UPCOMING",
+      "values": [
+        "upcoming"
+      ],
+      "rule": "O-WINDOW",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.2",
+        "TASK-DONE-DESIGN-v2 §2.3",
+        "TASK-DONE-DESIGN-v2 §2.8"
+      ],
+      "readings": [
+        {
+          "kind": "local_date_lower_bound",
+          "from": "anchor",
+          "includeFrom": true
+        }
+      ],
+      "weak": "union of admitted readings; +/-1 day allowance only where timezone absent",
+      "strong": "all admitted readings; selection invariant for FIRST/ALL/PICK",
+      "calendar_arithmetic": "civil Gregorian in bound IANA zone; clamp month/year subtraction to last valid day"
+    },
+    {
+      "id": "DATE-YEAR",
+      "values": [
+        "in <YEAR>"
+      ],
+      "rule": "O-WINDOW",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.2",
+        "TASK-DONE-DESIGN-v2 §2.3",
+        "TASK-DONE-DESIGN-v2 §2.8"
+      ],
+      "readings": [
+        {
+          "kind": "calendar_year",
+          "year": "slot"
+        }
+      ],
+      "weak": "union of admitted readings; +/-1 day allowance only where timezone absent",
+      "strong": "all admitted readings; selection invariant for FIRST/ALL/PICK",
+      "calendar_arithmetic": "civil Gregorian in bound IANA zone; clamp month/year subtraction to last valid day"
+    },
+    {
+      "id": "DATE-TRAIL-YEAR",
+      "values": [
+        "in the last year",
+        "within the last year",
+        "in the past year",
+        "within the past year",
+        "past year"
+      ],
+      "rule": "O-WINDOW",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.2",
+        "TASK-DONE-DESIGN-v2 §2.3",
+        "TASK-DONE-DESIGN-v2 §2.8"
+      ],
+      "readings": [
+        {
+          "kind": "trailing_calendar_year",
+          "from": "anchor minus 1 calendar year",
+          "to": "anchor",
+          "inclusive": true
+        }
+      ],
+      "weak": "union of admitted readings; +/-1 day allowance only where timezone absent",
+      "strong": "all admitted readings; selection invariant for FIRST/ALL/PICK",
+      "calendar_arithmetic": "civil Gregorian in bound IANA zone; clamp month/year subtraction to last valid day"
+    },
+    {
+      "id": "DATE-AMB-YEAR",
+      "values": [
+        "last year"
+      ],
+      "rule": "O-WINDOW",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.2",
+        "TASK-DONE-DESIGN-v2 §2.3",
+        "TASK-DONE-DESIGN-v2 §2.8"
+      ],
+      "readings": [
+        {
+          "kind": "previous_calendar_year"
+        },
+        {
+          "kind": "trailing_calendar_year",
+          "from": "anchor minus 1 calendar year",
+          "to": "anchor",
+          "inclusive": true
+        }
+      ],
+      "weak": "union of admitted readings; +/-1 day allowance only where timezone absent",
+      "strong": "all admitted readings; selection invariant for FIRST/ALL/PICK",
+      "calendar_arithmetic": "civil Gregorian in bound IANA zone; clamp month/year subtraction to last valid day"
+    },
+    {
+      "id": "DATE-TRAIL-MONTH",
+      "values": [
+        "in the last month",
+        "within the last month",
+        "in the past month",
+        "past month"
+      ],
+      "rule": "O-WINDOW",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.2",
+        "TASK-DONE-DESIGN-v2 §2.3",
+        "TASK-DONE-DESIGN-v2 §2.8"
+      ],
+      "readings": [
+        {
+          "kind": "trailing_calendar_month",
+          "from": "anchor minus 1 calendar month",
+          "to": "anchor",
+          "inclusive": true
+        }
+      ],
+      "weak": "union of admitted readings; +/-1 day allowance only where timezone absent",
+      "strong": "all admitted readings; selection invariant for FIRST/ALL/PICK",
+      "calendar_arithmetic": "civil Gregorian in bound IANA zone; clamp month/year subtraction to last valid day"
+    },
+    {
+      "id": "DATE-AMB-MONTH",
+      "values": [
+        "last month"
+      ],
+      "rule": "O-WINDOW",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.2",
+        "TASK-DONE-DESIGN-v2 §2.3",
+        "TASK-DONE-DESIGN-v2 §2.8"
+      ],
+      "readings": [
+        {
+          "kind": "previous_calendar_month"
+        },
+        {
+          "kind": "trailing_calendar_month",
+          "from": "anchor minus 1 calendar month",
+          "to": "anchor",
+          "inclusive": true
+        }
+      ],
+      "weak": "union of admitted readings; +/-1 day allowance only where timezone absent",
+      "strong": "all admitted readings; selection invariant for FIRST/ALL/PICK",
+      "calendar_arithmetic": "civil Gregorian in bound IANA zone; clamp month/year subtraction to last valid day"
+    },
+    {
+      "id": "DATE-DAYS",
+      "values": [
+        "in the last <N> days",
+        "within the last <N> days",
+        "in the past <N> days"
+      ],
+      "rule": "O-WINDOW",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.2",
+        "TASK-DONE-DESIGN-v2 §2.3",
+        "TASK-DONE-DESIGN-v2 §2.8"
+      ],
+      "readings": [
+        {
+          "kind": "trailing_days",
+          "from": "anchor minus N civil days",
+          "to": "anchor",
+          "inclusive": true
+        }
+      ],
+      "weak": "union of admitted readings; +/-1 day allowance only where timezone absent",
+      "strong": "all admitted readings; selection invariant for FIRST/ALL/PICK",
+      "calendar_arithmetic": "civil Gregorian in bound IANA zone; clamp month/year subtraction to last valid day"
+    },
+    {
+      "id": "DATE-CURRENT-MONTH",
+      "values": [
+        "current month",
+        "this month"
+      ],
+      "rule": "O-WINDOW",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.2",
+        "TASK-DONE-DESIGN-v2 §2.3",
+        "TASK-DONE-DESIGN-v2 §2.8"
+      ],
+      "readings": [
+        {
+          "kind": "calendar_month_of_anchor"
+        }
+      ],
+      "weak": "union of admitted readings; +/-1 day allowance only where timezone absent",
+      "strong": "all admitted readings; selection invariant for FIRST/ALL/PICK",
+      "calendar_arithmetic": "civil Gregorian in bound IANA zone; clamp month/year subtraction to last valid day"
+    },
+    {
+      "id": "DATE-FORM-YEARLESS",
+      "values": [
+        "<MONTH> <DAY>"
+      ],
+      "rule": "O-DATEFIELD",
+      "source": [
+        "TASK-DONE-DESIGN-v2 §2.2",
+        "TASK-DONE-DESIGN-v2 §2.3",
+        "TASK-DONE-DESIGN-v2 §2.8"
+      ],
+      "readings": [
+        {
+          "kind": "next_occurrence_on_or_after_anchor",
+          "context": "typed_form",
+          "page_context": "refutation_only"
+        }
+      ],
+      "weak": "union of admitted readings; +/-1 day allowance only where timezone absent",
+      "strong": "all admitted readings; selection invariant for FIRST/ALL/PICK",
+      "calendar_arithmetic": "civil Gregorian in bound IANA zone; clamp month/year subtraction to last valid day"
+    }
+  ],
+  "units": {
+    "values": [
+      "USD",
+      "EUR",
+      "GBP",
+      "CAD",
+      "AUD",
+      "JPY",
+      "$",
+      "€",
+      "£",
+      "¥",
+      "day",
+      "days",
+      "week",
+      "weeks",
+      "month",
+      "months",
+      "year",
+      "years",
+      "night",
+      "nights",
+      "per night",
+      "percent",
+      "out of"
+    ],
+    "rule": "C-TOKENS",
+    "source": [
+      "TASK-DONE-DESIGN-v2 §2.3",
+      "TASK-DONE-DESIGN-v2 §2.8"
+    ],
+    "condition": "unknown unit/currency never dropped; typed mark must bind to own value; no implied conversion"
+  },
+  "unsupported_attributes": {
+    "values": [
+      "description",
+      "descriptions",
+      "topic",
+      "topics",
+      "details",
+      "contact information",
+      "membership hours",
+      "contest rules",
+      "cancellation policy",
+      "change fee policy",
+      "opponents",
+      "registration deadlines"
+    ],
+    "rule": "C-OPEN",
+    "source": [
+      "TASK-DONE-DESIGN-v2 §2.3",
+      "TASK-DONE-DESIGN-v2 §2.8"
+    ],
+    "condition": "no catch-all exact-label route for unsupported semantics"
+  },
+  "contract_canonical_order": {
+    "source": [
+      "TASK-DONE-DESIGN-v2 §2.3",
+      "TASK-DONE-DESIGN-v2 §2.8"
+    ],
+    "rule": "C-TOKENS",
+    "obligations": [
+      "ORIGIN",
+      "ENTITY",
+      "QUERY",
+      "SECTION",
+      "TYPE",
+      "LOCATION",
+      "WINDOW",
+      "FILTER source order",
+      "DATEFIELD check_in then check_out",
+      "selection",
+      "ATTR canonical roles"
+    ],
+    "attributes": "identity/title first, publication/event/date then event_time then remaining roles in task source order; canonical ordering is compiler output order, not a permission to mispair values",
+    "query_rule": "requires explicit topic/query span under prescribed method; literal member noun alone never invents QUERY",
+    "implicit_offer_answer": "indefinite find a resort with no output attribute returns name/title of the unique qualifying offer; dates/location/pet facet remain obligations"
+  },
+  "query_capture": {
+    "rule": "C-TOKENS",
+    "quoted": "Exclude only the matched opening/closing quote delimiters. Preserve every code point between them, including comma, Unicode punctuation, leading/trailing/repeated whitespace and escapes as literally written; no punctuation relocation.",
+    "unquoted_prescribed": "The reviewed T-SEARCH template must identify a unique query slot between grammar boundaries. Preserve its exact original substring; the spaces inside that slot are data. If more than one boundary is possible or quotes are unmatched/nested without a reviewed rule, do not admit.",
+    "source_sidecar": {
+      "fields": [
+        "sourceUTF16Span",
+        "rawQuery",
+        "rawQueryUTF8Hex"
+      ],
+      "assertion": "rawQuery == task.text.slice(start,end); UTF-8(rawQuery) == rawQueryUTF8Hex; QUERY.want == population.query == rawQuery"
+    },
+    "comparison_boundary": "O-QUERY may compute normWhole on a separate comparison view under v2 §2.4; it never writes that view into the contract or changes source bytes. Punctuation is never removed by normWhole.",
+    "source": [
+      "TASK-DONE-DESIGN-v2 §2.3",
+      "TASK-DONE-DESIGN-v2 §2.4",
+      "R0A-verdict-r1.md; Rater 1 P1 R1-1"
+    ],
+    "id": "Q-EXACT-SOURCE"
+  }
+}

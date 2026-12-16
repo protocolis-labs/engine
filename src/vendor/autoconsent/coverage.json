@@ -1,0 +1,7935 @@
+{
+  "Admiral": {
+    "GB": {
+      "sites": 33,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.thewordfinder.com/",
+        "http://namemc.com/",
+        "http://www.fmscout.com/",
+        "http://steamcharts.com/",
+        "http://www.oddschecker.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 31,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.comingsoon.net/",
+        "http://www.linguee.com/",
+        "http://www.inc.com/",
+        "http://investorshub.advfn.com/",
+        "http://www.fastcompany.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 17,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.kreuzwort-raetsel.com/",
+        "http://www.linguee.com/",
+        "http://www.buchstaben.com/",
+        "http://www.dexerto.com/",
+        "http://www.last.fm/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://finviz.com/",
+        "http://steamcharts.com/",
+        "http://www.linguee.com/",
+        "http://www.last.fm/",
+        "http://www.kreuzwort-raetsel.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "Adroll": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.folger.edu/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "AppConsent": {
+    "GB": {
+      "sites": 5,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://en.akinator.com/",
+        "http://footballgroundguide.com/",
+        "http://www.bestwordlist.com/",
+        "http://www.lefigaro.fr/",
+        "http://www.sportsmole.co.uk/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://en.akinator.com/",
+        "http://footballgroundguide.com/",
+        "http://www.bestwordlist.com/",
+        "http://www.sportsmole.co.uk/"
+      ],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://en.akinator.com/",
+        "http://www.bestwordlist.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://en.akinator.com/",
+        "http://www.bestwordlist.com/"
+      ],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.lefigaro.fr/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.lefigaro.fr/"
+      ],
+      "errorSites": []
+    }
+  },
+  "Complianz banner": {
+    "GB": {
+      "sites": 36,
+      "errors": 0,
+      "selfTestFailures": 2,
+      "exampleSites": [
+        "http://www.unitedagents.co.uk/",
+        "http://psychiatry-uk.com/",
+        "http://www.buckshealthcare.nhs.uk/",
+        "http://www.planninggeek.co.uk/",
+        "http://thenudge.com/"
+      ],
+      "failingSites": [
+        "http://www.bedfordshirehospitals.nhs.uk/",
+        "http://www.splitmyfare.co.uk/"
+      ],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 14,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://blackcitadelrpg.com/",
+        "http://lifestance.com/",
+        "http://www.courthousenews.com/",
+        "http://www.gun-tests.com/",
+        "http://www.mvd.newmexico.gov/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 50,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.autobahn-baustellen.de/",
+        "http://www.haltbarkeitsinfo.de/",
+        "http://scooterhelden.de/",
+        "http://sozialrat.org/",
+        "http://de.usembassy.gov/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://wlan.net/",
+        "http://www.elterngeld.de/",
+        "http://eduroam.org/",
+        "http://de.usembassy.gov/",
+        "http://kirchenjahr-evangelisch.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "Complianz categories": {
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.taxi.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.taxi.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "Complianz notice": {
+    "GB": {
+      "sites": 28,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://groups.io/",
+        "http://cartoonpornvids.com/",
+        "http://majento.ru/",
+        "http://forum.audacityteam.org/",
+        "http://www.hastings.gov.uk/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 31,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.missouribotanicalgarden.org/",
+        "http://bondagevalley.cc/",
+        "http://www.voya.com/",
+        "http://gg.deals/",
+        "http://www.apmex.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 25,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://bondagevalley.cc/",
+        "http://youtubemp3free.com/",
+        "http://www.minijob-anzeigen.de/",
+        "http://www.thuenen.de/",
+        "http://justiz.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://digitales-rathaus.darmstadt.de/",
+        "http://calliope.cc/",
+        "http://gg.deals/",
+        "http://www.frauenaerzte-im-netz.de/",
+        "http://silo.tips/"
+      ],
+      "errorSites": []
+    }
+  },
+  "Complianz opt-out": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.abbywinters.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 21,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://academy.com/",
+        "http://www.benjaminmoore.com/",
+        "http://www.hcafloridahealthcare.com/",
+        "http://www.wellcare.com/",
+        "http://www.michaels.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 7,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://poesslforum.de/",
+        "http://trauer.ovb-online.de/",
+        "http://www.patienteninfo-service.de/",
+        "http://www.kas.de/",
+        "http://www.museum.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://poesslforum.de/",
+        "http://trauer.ovb-online.de/",
+        "http://www.topratgeber24.de/",
+        "http://www.kas.de/",
+        "http://www.patienteninfo-service.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "Complianz optin": {
+    "GB": {
+      "sites": 18,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://bltdirect.com/",
+        "http://www.nationalgrid.com/",
+        "http://www.surreycc.gov.uk/",
+        "http://www.3m.co.uk/",
+        "http://www.hertz.co.uk/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 4,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.3m.com/",
+        "http://www.dollargeneral.com/",
+        "http://www.hertz.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 29,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.cit.tum.de/",
+        "http://aktienfinder.net/",
+        "http://www.loremipsum.de/",
+        "http://www.svb.de/",
+        "http://www.zaehlerschrank24.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.leo-bw.de/",
+        "http://aktienfinder.net/",
+        "http://valkental.com/",
+        "http://www.loremipsum.de/",
+        "http://www.it.tum.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "Cookie Information Banner": {
+    "GB": {
+      "sites": 9,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.puregym.com/",
+        "http://skylum.com/",
+        "http://www.westbrookcycles.co.uk/",
+        "http://www.cashconverters.co.uk/",
+        "http://www.danfoss.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 8,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://consumer.huawei.com/",
+        "http://nameit.com/",
+        "http://www.petiteknit.com/",
+        "http://www.apobank.de/",
+        "http://www.danfoss.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.makita.de/",
+        "http://nameit.com/",
+        "http://skylum.com/",
+        "http://www.apobank.de/",
+        "http://www.petiteknit.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "Cybotcookiebot": {
+    "GB": {
+      "sites": 376,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.medisave.co.uk/",
+        "http://www.procook.co.uk/",
+        "http://www.ewm.co.uk/",
+        "http://oaknorth.co.uk/",
+        "http://www.interrail.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://victorianplumbing.co.uk/",
+        "http://www.brabantia.com/",
+        "http://www.chefandbrewer.com/",
+        "http://www.greeneking.co.uk/",
+        "http://www.victorianplumbing.co.uk/"
+      ],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 89,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.sigsauer.com/",
+        "http://elements.envato.com/",
+        "http://www.sram.com/",
+        "http://www.earthcam.com/",
+        "http://www.yubico.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 382,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://sp-connect.de/",
+        "http://www.haie.de/",
+        "http://www.bodenrichtwerte-deutschland.de/",
+        "http://www.null-leasing.com/",
+        "http://www.sparda-bw.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.dein-ip-check.de/",
+        "http://www.swissmilk.ch/",
+        "http://www.insta360.com/",
+        "http://www.bsag.de/",
+        "http://www.sonderpreis-baumarkt.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "EU Cookie Law": {
+    "DE": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.musicanet.org/",
+        "http://www.umrechnung-zoll-cm.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.musicanet.org/",
+        "http://www.umrechnung-zoll-cm.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "EZoic": {
+    "GB": {
+      "sites": 65,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.joinmychurch.com/",
+        "http://codycrossanswers.com/",
+        "http://homegeargeek.com/",
+        "http://wikibiography.in/",
+        "http://streetscan.co.uk/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 34,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.scamadviser.com/",
+        "http://emojis.wiki/",
+        "http://pytutorial.com/",
+        "http://notopening.com/",
+        "http://de.manuals.plus/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.delftstack.com/",
+        "http://de.manuals.plus/",
+        "http://colony-guide.de/",
+        "http://guterboden.de/",
+        "http://www.boote-forum.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "Ensighten": {
+    "GB": {
+      "sites": 23,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://flywith.virginatlantic.com/",
+        "http://identity.tescobank.com/",
+        "http://www.theworks.co.uk/",
+        "http://www.waitrosecellar.com/",
+        "http://www.johnlewismoney.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 13,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.regions.com/",
+        "http://lifelock.norton.com/",
+        "http://www.bhphotovideo.com/",
+        "http://www.redwingshoes.com/",
+        "http://www.ccleaner.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://lifelock.norton.com/",
+        "http://us.norton.com/",
+        "http://www.avast.com/",
+        "http://www.redwingshoes.com/"
+      ],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 8,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://de.norton.com/",
+        "http://de.rs-online.com/",
+        "http://rs-online.com/",
+        "http://www.ccleaner.com/",
+        "http://www.wyndhamhotels.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://de.norton.com/",
+        "http://de.rs-online.com/",
+        "http://rs-online.com/",
+        "http://www.avast.com/",
+        "http://www.wyndhamhotels.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "Evidon": {
+    "GB": {
+      "sites": 5,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.calor.co.uk/",
+        "http://www.canon.co.uk/",
+        "http://www.computershare.com/",
+        "http://www.thefork.co.uk/",
+        "http://www.thefork.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 8,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://en.help.roblox.com/",
+        "http://lenovo.com/",
+        "http://pcsupport.lenovo.com/",
+        "http://www.computershare.com/",
+        "http://www.motorola.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.canon.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.canon.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "HEURISTIC-REJECT": {
+    "GB": {
+      "sites": 500,
+      "errors": 0,
+      "selfTestFailures": 43,
+      "exampleSites": [
+        "http://www.gumtree.com/",
+        "http://tik-porn.com/",
+        "http://parcelsapp.com/",
+        "http://www.allkeyshop.com/",
+        "http://www.juno.co.uk/"
+      ],
+      "failingSites": [
+        "http://www.craftcourses.com/",
+        "http://www.thegazette.co.uk/",
+        "http://www.womansworld.com/",
+        "http://www.maptools.uk/",
+        "http://www.westbrom.co.uk/"
+      ],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 182,
+      "errors": 0,
+      "selfTestFailures": 24,
+      "exampleSites": [
+        "http://www.westerndigital.com/",
+        "http://www.perplexity.ai/",
+        "http://www.solotouch.com/",
+        "http://mintrv.com/",
+        "http://www.inquirer.com/"
+      ],
+      "failingSites": [
+        "http://www.lpsg.com/",
+        "http://www.rubylane.com/",
+        "http://www.vintagestory.at/",
+        "http://www.recology.com/",
+        "http://www.raymondjames.com/"
+      ],
+      "unsuccessfulSites": [
+        "http://www.denniskirk.com/"
+      ],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 863,
+      "errors": 2,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.firmenabc.at/",
+        "http://www.bundeswehrkarriere.de/",
+        "http://www.lte-anbieter.info/",
+        "http://www.cms.hu-berlin.de/",
+        "http://www.sparkasse-re.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.billiger-mietwagen.de/",
+        "http://www.sellpy.de/",
+        "http://www.elbphilharmonie.de/",
+        "http://www.billig-tanken.de/",
+        "http://www.staatsoper-berlin.de/"
+      ],
+      "errorSites": [
+        "http://www.kinopoisk.ru/",
+        "http://ya.ru/"
+      ]
+    }
+  },
+  "HEURISTIC-TIER1": {
+    "GB": {
+      "sites": 73,
+      "errors": 0,
+      "selfTestFailures": 13,
+      "exampleSites": [
+        "http://www.whois.com/",
+        "http://www.callchecker.co.uk/",
+        "http://www.4kdownload.com/",
+        "http://www.daileisure.co.uk/",
+        "http://oneclearwinner.co.uk/"
+      ],
+      "failingSites": [
+        "http://dentalchoices.org/",
+        "http://www.callchecker.co.uk/",
+        "http://mmerevise.co.uk/",
+        "http://modporn.com/",
+        "http://pornsimulated.com/"
+      ],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 101,
+      "errors": 0,
+      "selfTestFailures": 14,
+      "exampleSites": [
+        "http://rvshare.com/",
+        "http://vxxx.com/",
+        "http://www.aveloair.com/",
+        "http://www.bgsu.edu/",
+        "http://www.dulyhealthandcare.com/"
+      ],
+      "failingSites": [
+        "http://modporn.com/",
+        "http://www.conceptcarz.com/",
+        "http://www.aveloair.com/",
+        "http://www.nakedwanderings.com/",
+        "http://www.rit.edu/"
+      ],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 65,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.spsg.de/",
+        "http://xxxu.net/",
+        "http://www.yellowmap.de/",
+        "http://www.handelsregister.de/",
+        "http://dubisthalle.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.geoportal.hessen.de/",
+        "http://lecker-rezepte.com/",
+        "http://www.teilehaber.de/",
+        "http://en.thehentai.net/",
+        "http://www.basicthinking.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "HEURISTIC-TIER2": {
+    "GB": {
+      "sites": 115,
+      "errors": 0,
+      "selfTestFailures": 17,
+      "exampleSites": [
+        "http://www.guitarguitar.co.uk/",
+        "http://niceporn.xxx/",
+        "http://www.asrock.com/",
+        "http://bobsmechanicalrepairs.co.uk/",
+        "http://stripchat.com/"
+      ],
+      "failingSites": [
+        "http://beta.xfreehd.com/",
+        "http://omeglevault.com/",
+        "http://www.bankofengland.co.uk/",
+        "http://www.vaticannews.va/",
+        "http://www.nottinghamshire.gov.uk/"
+      ],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 90,
+      "errors": 0,
+      "selfTestFailures": 19,
+      "exampleSites": [
+        "http://www.woolandcompany.com/",
+        "http://www.strongtie.com/",
+        "http://www.med.unc.edu/",
+        "http://fawesome.tv/",
+        "http://www.travelwisconsin.com/"
+      ],
+      "failingSites": [
+        "http://www.med.unc.edu/",
+        "http://www.womens-health.com/",
+        "http://heartyhomecook.com/",
+        "http://www.swinglifestyle.com/",
+        "http://www.breastcancer.org/"
+      ],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 101,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.picturethisai.com/",
+        "http://external.dandelon.com/",
+        "http://www.123rf.com/",
+        "http://bigboobs.xxx/",
+        "http://elektroland24.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://adguard.com/",
+        "http://www.musicalion.com/",
+        "http://www.lemonde.fr/",
+        "http://forum.astronomie.de/",
+        "http://www.atomuhr.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "Klaro": {
+    "GB": {
+      "sites": 15,
+      "errors": 0,
+      "selfTestFailures": 1,
+      "exampleSites": [
+        "http://opencourtdata.uk/",
+        "http://www.ukcolumn.org/",
+        "http://www.merton.gov.uk/",
+        "http://www.barbican.org.uk/",
+        "http://www.brighton-hove.gov.uk/"
+      ],
+      "failingSites": [
+        "http://www.avery.co.uk/"
+      ],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 3,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://californiachoices.org/",
+        "http://ucanr.edu/",
+        "http://www.unlv.edu/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 64,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.minenportal.de/",
+        "http://forum.iobroker.net/",
+        "http://www.caritas.de/",
+        "http://www2.erzbistum-muenchen.de/",
+        "http://www.fb03.uni-frankfurt.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.nabu.de/",
+        "http://www.futterhaus.de/",
+        "http://www.bibox.schule/",
+        "http://www.finanzen-rechner.net/",
+        "http://www.fb03.uni-frankfurt.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "Moove": {
+    "GB": {
+      "sites": 7,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://basc.org.uk/",
+        "http://the-ear.net/",
+        "http://pussycatxx.com/",
+        "http://rules.co.uk/",
+        "http://skygarden.london/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 7,
+      "errors": 0,
+      "selfTestFailures": 1,
+      "exampleSites": [
+        "http://lwvc.org/",
+        "http://pussycatxx.com/",
+        "http://www.globalcitizensolutions.com/",
+        "http://www.parentsquare.com/"
+      ],
+      "failingSites": [
+        "http://www.globalcitizensolutions.com/"
+      ],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 3,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://kulturnews.de/",
+        "http://pussycatxx.com/",
+        "http://www.top-10-liste.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://kulturnews.de/",
+        "http://pussycatxx.com/",
+        "http://www.top-10-liste.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "Onetrust": {
+    "GB": {
+      "sites": 1181,
+      "errors": 2,
+      "selfTestFailures": 1,
+      "exampleSites": [
+        "http://www.forhertube.com/",
+        "http://www.pokemon.com/",
+        "http://my.bt.com/",
+        "http://aeg.co.uk/",
+        "http://help.argos.co.uk/"
+      ],
+      "failingSites": [
+        "http://www.healthline.com/"
+      ],
+      "unsuccessfulSites": [
+        "http://goldsmiths.co.uk/",
+        "http://www.answers.com/",
+        "http://www.espn.com/",
+        "http://www.goldsmiths.co.uk/",
+        "http://www.pprune.org/"
+      ],
+      "errorSites": [
+        "http://www.healthline.com/",
+        "http://www.medicalnewstoday.com/"
+      ]
+    },
+    "US": {
+      "sites": 698,
+      "errors": 0,
+      "selfTestFailures": 2,
+      "exampleSites": [
+        "http://www.dailywire.com/",
+        "http://www.alz.org/",
+        "http://automobiles.honda.com/",
+        "http://www.gaf.com/",
+        "http://www.paycom.com/"
+      ],
+      "failingSites": [
+        "http://www.litcharts.com/",
+        "http://www.seikowatches.com/"
+      ],
+      "unsuccessfulSites": [
+        "http://www.trustpilot.com/",
+        "http://ca.trustpilot.com/",
+        "http://www.dawgnation.com/",
+        "http://ups.com/",
+        "http://www.centurylink.com/"
+      ],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 572,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://variety.com/",
+        "http://www.zoom.com/",
+        "http://www.mapquest.com/",
+        "http://www.ergo.de/",
+        "http://www.zooplus.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://kahoot.com/",
+        "http://www.oralb.de/",
+        "http://docs.amd.com/",
+        "http://www.etihad.com/",
+        "http://www.zeiss.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "PrimeBox CookieBar": {
+    "GB": {
+      "sites": 8,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.northlanarkshire.gov.uk/",
+        "http://whoiscallingyou.co.uk/",
+        "http://www.churchtimes.co.uk/",
+        "http://www.rctcbc.gov.uk/",
+        "http://www.homipi.co.uk/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.lockheedmartin.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 5,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://en.luxuretv.com/",
+        "http://odir.org/",
+        "http://www.buchfreund.de/",
+        "http://www.weimar.de/",
+        "http://www.wellensteyn.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://en.luxuretv.com/",
+        "http://odir.org/",
+        "http://www.buchfreund.de/",
+        "http://www.weimar.de/",
+        "http://www.wellensteyn.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "Sirdata": {
+    "GB": {
+      "sites": 5,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://kotaku.com/",
+        "http://www.betaseries.com/",
+        "http://www.fsolver.com/",
+        "http://www.ipsos.com/",
+        "http://www.techtimes.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 5,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://kotaku.com/",
+        "http://www.ibtimes.co.uk/",
+        "http://www.medicaldaily.com/",
+        "http://www.sciencetimes.com/",
+        "http://www.techtimes.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://kotaku.com/",
+        "http://www.sciencetimes.com/",
+        "http://www.techtimes.com/"
+      ],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 3,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://kotaku.com/",
+        "http://upway.de/",
+        "http://www.kalenderkostenlos.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://kotaku.com/",
+        "http://upway.de/",
+        "http://www.kalenderkostenlos.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "Sourcepoint-frame": {
+    "GB": {
+      "sites": 257,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.cbr.com/",
+        "http://www.twz.com/",
+        "http://whatculture.com/",
+        "http://www.warringtonguardian.co.uk/",
+        "http://www.discoverbritain.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.falmouthpacket.co.uk/",
+        "http://www.newsshopper.co.uk/",
+        "http://www.dailyecho.co.uk/",
+        "http://www.motorsport.com/",
+        "http://www.eadt.co.uk/"
+      ],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 24,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.radiotimes.com/",
+        "http://www.10news.com/",
+        "http://www.sciencefocus.com/",
+        "http://www.ktnv.com/",
+        "http://www.ft.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.myfitnesspal.com/",
+        "http://www.refinery29.com/"
+      ],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 358,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.boersennews.de/",
+        "http://preisvergleich.heise.de/",
+        "http://www.cinestar.de/",
+        "http://tarnkappe.info/",
+        "http://www.finanznachrichten.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.klarmobil.de/",
+        "http://www.sky.de/",
+        "http://www.frankenpost.de/",
+        "http://www.energie-fachberater.de/",
+        "http://www.hallo-homoeopathie.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "Tealium": {
+    "GB": {
+      "sites": 28,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.avis.co.uk/",
+        "http://www.disneystore.co.uk/",
+        "http://www.firstdirect.com/",
+        "http://www.ti.com/",
+        "http://www.gsk.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 7,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.allaboutvision.com/",
+        "http://www.americangreetings.com/",
+        "http://www.penguinrandomhouse.com/",
+        "http://www.jacquielawson.com/",
+        "http://www.framesdirect.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 24,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.nuernberger.de/",
+        "http://geschaeftskunden.telekom.de/",
+        "http://www.carhartt.com/",
+        "http://tui.com/",
+        "http://shopseite.telekom.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.dws.de/",
+        "http://geschaeftskunden.telekom.de/",
+        "http://www.tk.de/",
+        "http://shop.telekom.de/",
+        "http://www.barmer.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "Termly": {
+    "GB": {
+      "sites": 43,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.coolstays.com/",
+        "http://www.catholic.com/",
+        "http://directstoves.com/",
+        "http://www.trentbridge.co.uk/",
+        "http://nationalarchives.ie/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 18,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://awardwallet.com/",
+        "http://www.dailyjournal.com/",
+        "http://judge.me/",
+        "http://www.shortform.com/",
+        "http://www.brownhealth.org/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 3,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.alamy.com/",
+        "http://www.alamy.de/",
+        "http://www.pdfgear.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.alamy.com/",
+        "http://www.alamy.de/",
+        "http://www.pdfgear.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "TrustArc-newcm": {
+    "GB": {
+      "sites": 3,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://screwfix.com/",
+        "http://www.avantiwestcoast.co.uk/",
+        "http://www.screwfix.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "TrustArc-top": {
+    "GB": {
+      "sites": 10,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.trade-point.co.uk/",
+        "http://sudoku.com/",
+        "http://www.diy.com/",
+        "http://www.hpe.com/",
+        "http://www.familysearch.org/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 16,
+      "errors": 0,
+      "selfTestFailures": 2,
+      "exampleSites": [
+        "http://bambulab.com/",
+        "http://courtcasefinder.com/",
+        "http://www.salary.com/",
+        "http://www.remax.com/",
+        "http://zappos.com/"
+      ],
+      "failingSites": [
+        "http://bambulab.com/",
+        "http://us.store.bambulab.com/"
+      ],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 9,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://learning.sap.com/",
+        "http://samsung.com/",
+        "http://www.samsung.com/",
+        "http://www.fishersci.de/",
+        "http://www.zwift.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.samsung.com/",
+        "http://www.zwift.com/",
+        "http://sudoku.com/",
+        "http://www.fishersci.de/",
+        "http://www.honor.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "UK Cookie Consent": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 1,
+      "exampleSites": [
+        "http://www.markpack.org.uk/"
+      ],
+      "failingSites": [
+        "http://www.markpack.org.uk/"
+      ],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "Uniconsent": {
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.offen.net/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.offen.net/"
+      ],
+      "errorSites": []
+    }
+  },
+  "WP DSGVO Tools": {
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://ptk-hessen.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://ptk-hessen.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "WPConsent": {
+    "GB": {
+      "sites": 5,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://discountlaptops.co.uk/",
+        "http://www.bassdirect.co.uk/",
+        "http://www.nhsggc.scot/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 4,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://catholicexchange.com/",
+        "http://ira.com/",
+        "http://www.alexjoneslive.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "Yahoo": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://uk.style.yahoo.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://de.nachrichten.yahoo.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://de.nachrichten.yahoo.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "abetterrouteplanner": {
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://abetterrouteplanner.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://abetterrouteplanner.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "acris": {
+    "DE": {
+      "sites": 9,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://ersatzteilshop.de/",
+        "http://sallys-blog.de/",
+        "http://www.befestigungsfuchs.de/",
+        "http://www.berrybase.de/",
+        "http://www.ersatzteilshop.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://ersatzteilshop.de/",
+        "http://sallys-blog.de/",
+        "http://www.leguano.eu/",
+        "http://www.berrybase.de/",
+        "http://www.bresser.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "adopt": {
+    "GB": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://generated.photos/",
+        "http://www.phonely.co.uk/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://generated.photos/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://generated.photos/"
+      ],
+      "errorSites": []
+    }
+  },
+  "adultfriendfinder": {
+    "US": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://adultfriendfinder.com/",
+        "http://www3.adultfriendfinder.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "aliexpress": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.aliexpress.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://de.aliexpress.com/",
+        "http://www.aliexpress.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://de.aliexpress.com/",
+        "http://www.aliexpress.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "amazon.com": {
+    "GB": {
+      "sites": 3,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.amazon.ca/",
+        "http://www.amazon.it/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.amazon.ca/"
+      ],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 4,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.amazon.ca/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.amazon.ca/"
+      ],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 5,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.amazon.ca/",
+        "http://www.amazon.co.uk/",
+        "http://www.amazon.de/",
+        "http://www.amazon.it/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.amazon.ca/",
+        "http://www.amazon.co.uk/",
+        "http://www.amazon.de/",
+        "http://www.amazon.it/"
+      ],
+      "errorSites": []
+    }
+  },
+  "amex": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.americanexpress.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://resy.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.americanexpress.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.americanexpress.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "anthropic": {
+    "GB": {
+      "sites": 4,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://claude.com/",
+        "http://code.claude.com/",
+        "http://platform.claude.com/",
+        "http://www.anthropic.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 4,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://claude.com/",
+        "http://code.claude.com/",
+        "http://platform.claude.com/",
+        "http://www.anthropic.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://claude.com/",
+        "http://code.claude.com/",
+        "http://platform.claude.com/",
+        "http://www.anthropic.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "aquasana.com": {
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.martinguitar.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "arbeitsagentur": {
+    "DE": {
+      "sites": 3,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://jobboerse.arbeitsagentur.de/",
+        "http://web.arbeitsagentur.de/",
+        "http://www.arbeitsagentur.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://jobboerse.arbeitsagentur.de/",
+        "http://web.arbeitsagentur.de/",
+        "http://www.arbeitsagentur.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "as-adventure": {
+    "GB": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.cotswoldoutdoor.com/",
+        "http://www.snowandrock.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "asus": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.asus.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.asus.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.asus.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.asus.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "automattic-cmp-optout": {
+    "GB": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://wordpress.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://wordpress.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://wordpress.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "avada-cookie-consent": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://uk.store.tapo.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://heartfelttexts.com/",
+        "http://restaurantsupply.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "aws.amazon.com": {
+    "GB": {
+      "sites": 3,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://aws.amazon.com/",
+        "http://docs.aws.amazon.com/",
+        "http://s3.amazonaws.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 3,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://aws.amazon.com/",
+        "http://docs.aws.amazon.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://aws.amazon.com/",
+        "http://docs.aws.amazon.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "axeptio": {
+    "GB": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://mistral.ai/",
+        "http://www.mountain-equipment.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://can-am.brp.com/",
+        "http://mistral.ai/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://docs.mistral.ai/",
+        "http://mistral.ai/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://docs.mistral.ai/",
+        "http://mistral.ai/"
+      ],
+      "errorSites": []
+    }
+  },
+  "aylo-cookie-banner": {
+    "US": {
+      "sites": 5,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.redtube.com/",
+        "http://www.thumbzilla.com/",
+        "http://www.tube8.com/",
+        "http://www.you-porn.com/",
+        "http://www.youporn.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 6,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.redtube.com/",
+        "http://www.thumbzilla.com/",
+        "http://www.tube8.com/",
+        "http://www.youporn.com/",
+        "http://www.you-porn.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.redtube.com/",
+        "http://www.thumbzilla.com/",
+        "http://www.tube8.com/",
+        "http://www.tube8.fr/",
+        "http://www.you-porn.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "b-cookie": {
+    "GB": {
+      "sites": 15,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.meatyhunks.com/",
+        "http://www.machotube.tv/",
+        "http://www.xgaytube.tv/",
+        "http://www.poshgay.com/",
+        "http://www.verygayboys.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 9,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.boy18tube.com/",
+        "http://www.brutalgays.net/",
+        "http://www.meatyhunks.com/",
+        "http://www.gaypornarchive.com/",
+        "http://www.icegay.tv/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 12,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.goldgay.tv/",
+        "http://www.icegay.tv/",
+        "http://www.brutalgays.net/",
+        "http://www.verygayboys.com/",
+        "http://www.icegaytube.tv/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://4kpornvideos.tv/",
+        "http://www.goldgay.tv/",
+        "http://www.xgaytube.tv/",
+        "http://www.verygayboys.com/",
+        "http://www.gayporno.tv/"
+      ],
+      "errorSites": []
+    }
+  },
+  "baden-wuerttemberg.de": {
+    "DE": {
+      "sites": 9,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://vm.baden-wuerttemberg.de/",
+        "http://ibbw-bw.de/",
+        "http://km.baden-wuerttemberg.de/",
+        "http://www.baden-wuerttemberg.de/",
+        "http://zsl-bw.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://finanzamt-bw.fv-bwl.de/",
+        "http://zsl-bw.de/",
+        "http://km.baden-wuerttemberg.de/",
+        "http://lehrer-online-bw.de/",
+        "http://vm.baden-wuerttemberg.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "bahn-de": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.bahn.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.bahn.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.bahn.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "bandcamp.com": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://bandcamp.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://bandcamp.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://bandcamp.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://bandcamp.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "bbb.org": {
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.bbb.org/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "bbc.com": {
+    "GB": {
+      "sites": 3,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://news.bbc.co.uk/",
+        "http://www.bbc.co.uk/",
+        "http://www.bbc.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.bbc.co.uk/",
+        "http://www.bbc.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.bbc.co.uk/",
+        "http://www.bbc.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "bbva": {
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.bbva.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.bbva.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "bigcommerce-consent-manager": {
+    "GB": {
+      "sites": 10,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://guardianbookshop.com/",
+        "http://heinnie.com/",
+        "http://www.menkind.co.uk/",
+        "http://system76.com/",
+        "http://uk.muji.eu/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 9,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://system76.com/",
+        "http://deadairsilencers.com/",
+        "http://huxwrx.com/",
+        "http://www.sarcoinc.com/",
+        "http://thedrardisshow.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://germany.muji.eu/",
+        "http://system76.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://germany.muji.eu/",
+        "http://system76.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "bigcrunch": {
+    "GB": {
+      "sites": 3,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://tvtropes.org/",
+        "http://www.destructoid.com/",
+        "http://www.snopes.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 3,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://progameguides.com/",
+        "http://tvtropes.org/",
+        "http://www.destructoid.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://progameguides.com/",
+        "http://tvtropes.org/",
+        "http://www.destructoid.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "bigid": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 6,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.meijer.com/",
+        "http://www.penfed.org/",
+        "http://www.samaritanspurse.org/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "bing.com": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.bing.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 3,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://de.bing.com/",
+        "http://global.bing.com/",
+        "http://www.bing.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://de.bing.com/",
+        "http://global.bing.com/",
+        "http://www.bing.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "bluepark": {
+    "GB": {
+      "sites": 9,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.simplyseed.co.uk/",
+        "http://safetygloves.co.uk/",
+        "http://www.workwear.co.uk/",
+        "http://www.healthandcare.co.uk/",
+        "http://www.flames.co.uk/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "borlabs": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.gearnews.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 56,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://ms-aktuell.de/",
+        "http://kameramuseum.de/",
+        "http://www.apfelpatient.de/",
+        "http://www.radsport-rennrad.de/",
+        "http://www.amazona.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.deges.de/",
+        "http://www.radsport-rennrad.de/",
+        "http://www.akkuman.de/",
+        "http://www.spiel-des-jahres.de/",
+        "http://www.deutschakademie.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "bricklink": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.bricklink.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.bricklink.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.bricklink.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.bricklink.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "bundesregierung.de": {
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.bundesregierung.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.bundesregierung.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "burpee.com": {
+    "GB": {
+      "sites": 6,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.hobbies.co.uk/",
+        "http://www.sosandar.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 4,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://hvacdirect.com/",
+        "http://www.mossberg.com/",
+        "http://www.nosler.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "cassie": {
+    "GB": {
+      "sites": 8,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://university.open.ac.uk/",
+        "http://www.open.edu/",
+        "http://www.rnib.org.uk/",
+        "http://www.durham.gov.uk/",
+        "http://www.itv.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.mskcc.org/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://new.abb.com/",
+        "http://sports.tipico.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://new.abb.com/",
+        "http://sports.tipico.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "cc-banner-springer": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.nature.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://link.springer.com/",
+        "http://www.nature.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://link.springer.com/",
+        "http://www.nature.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://link.springer.com/",
+        "http://www.nature.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "cc_banner": {
+    "GB": {
+      "sites": 8,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://111.wales.nhs.uk/",
+        "http://gamcore.com/",
+        "http://yachts.apolloduck.co.uk/",
+        "http://www.thegooddogguide.com/",
+        "http://www.sevenoaks.gov.uk/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 6,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://gamcore.com/",
+        "http://www.umass.edu/",
+        "http://nytminicrossword.com/",
+        "http://orteil.dashnet.org/",
+        "http://www.fantasynamegenerators.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 12,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://distrowatch.com/",
+        "http://gamcore.ch/",
+        "http://www.lumedis.de/",
+        "http://orteil.dashnet.org/",
+        "http://www.tib.eu/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://distrowatch.com/",
+        "http://gamcore.ch/",
+        "http://www.semperoper.de/",
+        "http://www.motoruf.de/",
+        "http://www.lebensmittellexikon.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "ccm-net": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://ccm.net/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "ccm19": {
+    "GB": {
+      "sites": 3,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://carbatterymarket.co.uk/",
+        "http://www.kawasaki.co.uk/",
+        "http://www.mg.co.uk/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "channel4.com": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.channel4.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "check24": {
+    "DE": {
+      "sites": 8,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.check24.de/",
+        "http://flug.check24.de/",
+        "http://mietwagen.check24.de/",
+        "http://hotel.check24.de/",
+        "http://kundenbereich.check24.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://check24.de/",
+        "http://www.check24.de/",
+        "http://handytarife.check24.de/",
+        "http://urlaub.check24.de/",
+        "http://kundenbereich.check24.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "check24-partnerprogramm-de": {
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.tarifcheck.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.tarifcheck.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "citizensadvice": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.citizensadvice.org.uk/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "civic-cookie-control": {
+    "GB": {
+      "sites": 203,
+      "errors": 1,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.cambridgeshire.gov.uk/",
+        "http://www.achurchnearyou.com/",
+        "http://www.lawscot.org.uk/",
+        "http://www.davidlloyd.co.uk/",
+        "http://www.ofgem.gov.uk/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://play.tetris.com/"
+      ],
+      "errorSites": [
+        "http://play.tetris.com/"
+      ]
+    },
+    "US": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://us.msi.com/",
+        "http://www.msi.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 10,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://de.msi.com/",
+        "http://www.nordicnest.de/",
+        "http://nordicnest.de/",
+        "http://www.volkswagenbank.de/",
+        "http://www.gameswelt.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://de.msi.com/",
+        "http://motorrad.suzuki.de/",
+        "http://www.msi.com/",
+        "http://www.volkswagenbank.de/",
+        "http://www.gigaset.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "ckies": {
+    "DE": {
+      "sites": 3,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.din-5008-richtlinien.de/",
+        "http://www.happy-mahlzeit.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.din-5008-richtlinien.de/",
+        "http://www.happy-mahlzeit.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "click.io": {
+    "GB": {
+      "sites": 6,
+      "errors": 0,
+      "selfTestFailures": 6,
+      "exampleSites": [
+        "http://thecalculators.co.uk/",
+        "http://whocalledme.org.uk/",
+        "http://www.aplaceinthesun.com/",
+        "http://www.joinmyband.co.uk/",
+        "http://www.thesalarycalculator.co.uk/"
+      ],
+      "failingSites": [
+        "http://thecalculators.co.uk/",
+        "http://www.thesalarycalculator.co.uk/",
+        "http://www.aplaceinthesun.com/",
+        "http://www.joinmyband.co.uk/",
+        "http://www.moneymagpie.com/"
+      ],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 2,
+      "exampleSites": [
+        "http://manofmany.com/",
+        "http://www.lipstickalley.com/"
+      ],
+      "failingSites": [
+        "http://manofmany.com/",
+        "http://www.lipstickalley.com/"
+      ],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 5,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://hh-autos.com/",
+        "http://politpro.eu/",
+        "http://www.dizy.com/",
+        "http://www.songtextemania.com/",
+        "http://www.treccani.it/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://hh-autos.com/",
+        "http://politpro.eu/",
+        "http://www.dizy.com/",
+        "http://www.songtextemania.com/",
+        "http://www.treccani.it/"
+      ],
+      "errorSites": []
+    }
+  },
+  "clinch": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 15,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.dptv.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.dptv.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "cloudflare-zaraz": {
+    "GB": {
+      "sites": 4,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://freespeechunion.org/",
+        "http://gardenuk.co.uk/",
+        "http://www.justicedirectory.co.uk/",
+        "http://www.myhsn.co.uk/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://swappa.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.klett.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.klett.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "consent-flo": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://officiallondontheatre.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "consentmanager-ncmp": {
+    "GB": {
+      "sites": 24,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://scp-wiki.wikidot.com/",
+        "http://www.rolimons.com/",
+        "http://globle-game.com/",
+        "http://eaglercraft.com/",
+        "http://www.theasmrindex.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 25,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://icons8.de/",
+        "http://www.theasmrindex.com/",
+        "http://r6.tracker.network/",
+        "http://hellhades.com/",
+        "http://metabot.gg/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://metaforge.app/",
+        "http://arcraidershub.com/",
+        "http://frontwars.io/",
+        "http://www.gamebrew.org/",
+        "http://dnd5e.wikidot.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "consentmanager.net": {
+    "GB": {
+      "sites": 349,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://orbispatches.com/",
+        "http://www.pickbest.co.uk/",
+        "http://quizquestions.uk/",
+        "http://computingforgeeks.com/",
+        "http://grammarbrain.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.coingecko.com/"
+      ],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 19,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://drfone.wondershare.com/",
+        "http://filmora.wondershare.com/",
+        "http://positivepsychology.com/",
+        "http://www.uefa.com/",
+        "http://www.media.io/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 591,
+      "errors": 1,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.stromauskunft.de/",
+        "http://guided.news/",
+        "http://www.kibek.de/",
+        "http://mobil.dasoertliche.de/",
+        "http://www.mein-bauernhof.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.krautundrueben.de/",
+        "http://www.intergastro.de/",
+        "http://www.stimme.de/",
+        "http://www.katzen-forum.net/",
+        "http://www.universal-music.de/"
+      ],
+      "errorSites": [
+        "http://www.autokostencheck.de/"
+      ]
+    }
+  },
+  "consentmo": {
+    "GB": {
+      "sites": 17,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.sewessential.co.uk/",
+        "http://jeanstore.co.uk/",
+        "http://marshallsgarden.com/",
+        "http://www.rootsplants.co.uk/",
+        "http://www.nutritiongeeks.co/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://marshallsgarden.com/",
+        "http://www.nutritiongeeks.co/"
+      ],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 12,
+      "errors": 0,
+      "selfTestFailures": 5,
+      "exampleSites": [
+        "http://www.jonesroadbeauty.com/",
+        "http://globalhealing.com/",
+        "http://lectricebikes.com/",
+        "http://teddybaldassarre.com/",
+        "http://www.keenfootwear.com/"
+      ],
+      "failingSites": [
+        "http://globalhealing.com/",
+        "http://lectricebikes.com/",
+        "http://www.arhaus.com/",
+        "http://www.lionbrand.com/",
+        "http://www.vitacost.com/"
+      ],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 5,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://prepmymeal.com/",
+        "http://rebike.com/",
+        "http://shop.ford.de/",
+        "http://silberkraft.com/",
+        "http://talk-point.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://prepmymeal.com/",
+        "http://rebike.com/",
+        "http://shop.ford.de/",
+        "http://silberkraft.com/",
+        "http://talk-point.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "cookie-consent-spice": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.thomann.co.uk/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.thomannmusic.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.thomann.de/",
+        "http://www.thomannmusic.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.thomann.de/",
+        "http://www.thomannmusic.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "cookie-law-info": {
+    "GB": {
+      "sites": 13,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://thirdspacelearning.com/",
+        "http://britishspeedway.co.uk/",
+        "http://palestinecampaign.org/",
+        "http://rivercottage.net/",
+        "http://www.themaltmiller.co.uk/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 5,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://craft.co/",
+        "http://teachmeanatomy.info/",
+        "http://www.mysextoyguide.com/",
+        "http://www.sportsinjuryclinic.net/",
+        "http://www.uchealth.org/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 9,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://die-gesunde-wahrheit.de/",
+        "http://www.fitundattraktiv.de/",
+        "http://reihenfolge.org/",
+        "http://www.sexgeschichten.de/",
+        "http://www.ca-personalfinancemobility.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://die-gesunde-wahrheit.de/",
+        "http://kurzeantworten.com/",
+        "http://www.sterngucker.de/",
+        "http://www.sexgeschichten.de/",
+        "http://www.ca-personalfinancemobility.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "cookie-script": {
+    "GB": {
+      "sites": 61,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://investengine.com/",
+        "http://www.scottishwater.co.uk/",
+        "http://www.parkcameras.com/",
+        "http://www.mcqueensdairies.co.uk/",
+        "http://www.spotlight.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 9,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.signalhire.com/",
+        "http://www.radwell.com/",
+        "http://smarter-choices.com/",
+        "http://wmich.edu/",
+        "http://www.247games.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.signalhire.com/"
+      ],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 32,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.webcam-netzwerk.de/",
+        "http://fixthephoto.com/",
+        "http://www.gay.de/",
+        "http://www.worldanvil.com/",
+        "http://n8n.io/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.gay.de/",
+        "http://fixthephoto.com/",
+        "http://www.trustdeals.de/",
+        "http://www.backstagepro.de/",
+        "http://www.handmadekultur.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "cookieacceptbar": {
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.streamlight.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "cookieconsent2": {
+    "GB": {
+      "sites": 16,
+      "errors": 0,
+      "selfTestFailures": 8,
+      "exampleSites": [
+        "http://www.proxmox.com/",
+        "http://www.dm-tools.co.uk/",
+        "http://en.pornoreino.com/",
+        "http://www.cuh.nhs.uk/",
+        "http://www.tagvenue.com/"
+      ],
+      "failingSites": [
+        "http://www.theatreroyal.org.uk/",
+        "http://en.pornoreino.com/",
+        "http://maclookup.app/",
+        "http://www.mobilityshop.co.uk/",
+        "http://www.librarieswest.org.uk/"
+      ],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 4,
+      "errors": 0,
+      "selfTestFailures": 3,
+      "exampleSites": [
+        "http://maclookup.app/",
+        "http://medicine.yale.edu/",
+        "http://www.mhvillage.com/",
+        "http://www.yalemedicine.org/"
+      ],
+      "failingSites": [
+        "http://maclookup.app/",
+        "http://www.mhvillage.com/",
+        "http://www.yalemedicine.org/"
+      ],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 15,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.offiziellecharts.de/",
+        "http://www.proxmox.com/",
+        "http://maclookup.app/",
+        "http://www.psychologie-heute.de/",
+        "http://www.ausbildungsstellen.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.elektrikerwissen.de/",
+        "http://www.bricoflor.de/",
+        "http://www.offiziellecharts.de/",
+        "http://www.daibau.de/",
+        "http://www.ausbildungsstellen.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "cookieconsent3": {
+    "GB": {
+      "sites": 25,
+      "errors": 0,
+      "selfTestFailures": 3,
+      "exampleSites": [
+        "http://www.anker.com/",
+        "http://allmylinks.com/",
+        "http://www.rangers.co.uk/",
+        "http://www.soundcore.com/",
+        "http://www.divapor.com/"
+      ],
+      "failingSites": [
+        "http://london-tube.com/",
+        "http://www.pitchero.com/",
+        "http://www.sqa.org.uk/"
+      ],
+      "unsuccessfulSites": [
+        "http://www.qnap.com/"
+      ],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 28,
+      "errors": 0,
+      "selfTestFailures": 6,
+      "exampleSites": [
+        "http://allmylinks.com/",
+        "http://www.eufy.com/",
+        "http://www.soundcore.com/",
+        "http://www.moviequotedb.com/",
+        "http://pathfinderwiki.com/"
+      ],
+      "failingSites": [
+        "http://www.umms.org/",
+        "http://progressivevotersguide.com/",
+        "http://www.biasly.com/",
+        "http://www.healthspectra.com/",
+        "http://www.mercy.com/"
+      ],
+      "unsuccessfulSites": [
+        "http://discounttire.com/",
+        "http://greatbigcanvas.com/",
+        "http://www.hawaiianairlines.com/",
+        "http://www.buildzoom.com/",
+        "http://www.prnewswire.com/"
+      ],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 38,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.franksommer.com/",
+        "http://www.wasgehtapp.de/",
+        "http://www.eggert-baumschulen.de/",
+        "http://ipinfo.io/",
+        "http://lustery.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.bildungsurlaub.de/",
+        "http://www.live-tv-jetzt.de/",
+        "http://www.parkinglist.de/",
+        "http://www.testbericht.de/",
+        "http://www.studentenwerk-leipzig.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "cookiecuttr": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.esa.int/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://bachheimer.com/",
+        "http://www.esa.int/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://bachheimer.com/",
+        "http://www.esa.int/"
+      ],
+      "errorSites": []
+    }
+  },
+  "cookiefirst.com": {
+    "GB": {
+      "sites": 25,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.goodwood.com/",
+        "http://www.electricradiatorsdirect.co.uk/",
+        "http://www.port.ac.uk/",
+        "http://www.broadband.co.uk/",
+        "http://octopusev.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 48,
+      "errors": 1,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.baederland.de/",
+        "http://cairo.de/",
+        "http://zumnorde.de/",
+        "http://www.museum-barberini.de/",
+        "http://www.blutspende.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.lanxess-arena.de/",
+        "http://www.labbe.de/",
+        "http://www.bgetem.de/",
+        "http://www.wunschgutschein.de/",
+        "http://zumnorde.de/"
+      ],
+      "errorSites": [
+        "http://www.autokostencheck.de/"
+      ]
+    }
+  },
+  "cookiehub": {
+    "GB": {
+      "sites": 14,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://clubhousegolf.co.uk/",
+        "http://www.victronenergy.com/",
+        "http://www.clubhousegolf.co.uk/",
+        "http://www.yha.org.uk/",
+        "http://restless.co.uk/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.jetbrains.com/",
+        "http://www.victronenergy.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 4,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://kotlinlang.org/",
+        "http://www.jetbrains.com/",
+        "http://www.victronenergy.com/",
+        "http://www.victronenergy.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://kotlinlang.org/",
+        "http://www.jetbrains.com/",
+        "http://www.victronenergy.com/",
+        "http://www.victronenergy.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "cookieinfo": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.private-eye.co.uk/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://forum.audiogon.com/",
+        "http://www.audiogon.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "cookiesjsr": {
+    "GB": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://n-somerset.gov.uk/",
+        "http://tfw.wales/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.nada.org/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 7,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://bankenverband.de/",
+        "http://www.berliner-ensemble.de/",
+        "http://www.boersenblatt.net/",
+        "http://www.land.nrw/",
+        "http://www.schornsteinfeger.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://bankenverband.de/",
+        "http://www.berliner-ensemble.de/",
+        "http://www.boersenblatt.net/",
+        "http://www.land.nrw/",
+        "http://www.schornsteinfeger.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "cookieyes": {
+    "GB": {
+      "sites": 186,
+      "errors": 0,
+      "selfTestFailures": 13,
+      "exampleSites": [
+        "http://www.frankpmatthews.com/",
+        "http://order-order.com/",
+        "http://macpaw.com/",
+        "http://www.rugsdirect.co.uk/",
+        "http://wastedirect.co.uk/"
+      ],
+      "failingSites": [
+        "http://mynewterm.com/",
+        "http://peacewiththewild.co.uk/",
+        "http://www.nbt.nhs.uk/",
+        "http://www.firstlightoptics.com/",
+        "http://www.sockshop.co.uk/"
+      ],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 65,
+      "errors": 0,
+      "selfTestFailures": 1,
+      "exampleSites": [
+        "http://edfinancial.studentaid.gov/",
+        "http://openstax.org/",
+        "http://www.murdochs.com/",
+        "http://www.powells.com/",
+        "http://www.glennbeck.com/"
+      ],
+      "failingSites": [
+        "http://opencorporates.com/"
+      ],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 43,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://prospektewoche.de/",
+        "http://ko-fi.com/",
+        "http://www.jackjones.com/",
+        "http://www.selbststaendig.de/",
+        "http://jurawelt.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://meshtastic.org/",
+        "http://www.liebscher-bracht.com/",
+        "http://www.razer.com/",
+        "http://www.only.com/",
+        "http://got-bag.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "coolblue": {
+    "DE": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://coolblue.de/",
+        "http://www.coolblue.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://coolblue.de/",
+        "http://www.coolblue.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "corona-in-zahlen.de": {
+    "GB": {
+      "sites": 6,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://camslib.com/",
+        "http://hubite.com/",
+        "http://www.ukclimbing.com/",
+        "http://radio-live-uk.com/",
+        "http://www.houseofnames.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://camslib.com/",
+        "http://www.ukclimbing.com/",
+        "http://ldwa.org.uk/",
+        "http://radio-live-uk.com/",
+        "http://www.houseofnames.com/"
+      ],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 3,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://hubite.com/",
+        "http://www.lsu.edu/",
+        "http://www.usu.edu/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://hubite.com/",
+        "http://www.lsu.edu/",
+        "http://www.usu.edu/"
+      ],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://hubite.com/",
+        "http://radio-horen.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://hubite.com/",
+        "http://radio-horen.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "costco": {
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.costco.ca/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "curseforge": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.curseforge.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.curseforge.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.curseforge.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.curseforge.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "dailymotion-us": {
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.dailymotion.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "datagrail": {
+    "GB": {
+      "sites": 7,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.uaudio.com/",
+        "http://linktr.ee/",
+        "http://www.fortinet.com/",
+        "http://www.lastpass.com/",
+        "http://www.netgear.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 25,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://developer.hashicorp.com/",
+        "http://go.audacy.com/",
+        "http://linktr.ee/",
+        "http://www.traeger.com/",
+        "http://www.lastpass.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.aura.com/",
+        "http://www.fortinet.com/",
+        "http://www.shopltk.com/"
+      ],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 9,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://developer.hashicorp.com/",
+        "http://www.netgear.com/",
+        "http://www.lastpass.com/",
+        "http://www.malwarebytes.com/",
+        "http://www.fortinet.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://developer.hashicorp.com/",
+        "http://forum.fairphone.com/",
+        "http://www.malwarebytes.com/",
+        "http://support.fairphone.com/",
+        "http://www.lastpass.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "deliveroo": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://deliveroo.co.uk/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "didomi": {
+    "GB": {
+      "sites": 79,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.astonmartin.com/",
+        "http://citymapper.com/",
+        "http://uk.yahoo.com/",
+        "http://www.matalan.co.uk/",
+        "http://www.aol.co.uk/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 39,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.netmums.com/",
+        "http://www.msccruisesusa.com/",
+        "http://emojipedia.org/",
+        "http://www.logos.com/",
+        "http://www.theweathernetwork.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 98,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.radiofrance.fr/",
+        "http://plus.rtl.de/",
+        "http://www.niederschlagsradar.de/",
+        "http://www.allocine.fr/",
+        "http://www.sklum.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://erotik.quoka.de/",
+        "http://www.handyhase.de/",
+        "http://www.franceinfo.fr/",
+        "http://context.reverso.net/",
+        "http://www.sklum.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "dji": {
+    "GB": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://store.dji.com/",
+        "http://www.dji.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.dji.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.dji.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.dji.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "dmgmedia": {
+    "GB": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://live.newscientist.com/",
+        "http://newspaper.dailymail.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://live.newscientist.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "dmgmedia-us": {
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://metro.co.uk/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "ebay": {
+    "GB": {
+      "sites": 7,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://ebay.co.uk/",
+        "http://pages.ebay.co.uk/",
+        "http://www.ebay.de/",
+        "http://www.ebay.co.uk/",
+        "http://www.ebay.ie/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.ebay.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 4,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://ebay.de/",
+        "http://www.ebay.ca/",
+        "http://www.ebay.co.uk/",
+        "http://www.ebay.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://ebay.de/",
+        "http://www.ebay.ca/",
+        "http://www.ebay.co.uk/",
+        "http://www.ebay.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "ecosia": {
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.ecosia.org/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "elsevier": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.elsevier.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "elsevier-pure": {
+    "GB": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://profiles.sussex.ac.uk/",
+        "http://profiles.ucl.ac.uk/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "eneba": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.eneba.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.eneba.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "epaas": {
+    "GB": {
+      "sites": 4,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://usedcars.bmw.co.uk/",
+        "http://www.bmw-motorrad.co.uk/",
+        "http://www.bmw.co.uk/",
+        "http://www.mini.co.uk/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 6,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.bmw-motorrad.de/",
+        "http://www.bmw.de/",
+        "http://www.bmwgroup.com/",
+        "http://www.press.bmwgroup.com/",
+        "http://www.mini.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.bmw-motorrad.de/",
+        "http://www.bmw.de/",
+        "http://www.bmwgroup.com/",
+        "http://www.bmwgroup.jobs/",
+        "http://www.mini.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "eu-cookie-compliance-banner": {
+    "GB": {
+      "sites": 23,
+      "errors": 0,
+      "selfTestFailures": 3,
+      "exampleSites": [
+        "http://www.aston.ac.uk/",
+        "http://www.physics.ox.ac.uk/",
+        "http://www.westminster.gov.uk/",
+        "http://www.nidirect.gov.uk/",
+        "http://www.ebu.co.uk/"
+      ],
+      "failingSites": [
+        "http://www.aston.ac.uk/",
+        "http://www.bto.org/",
+        "http://www.local.gov.uk/"
+      ],
+      "unsuccessfulSites": [
+        "http://www.canterbury.gov.uk/",
+        "http://www.croydon.gov.uk/",
+        "http://www.walthamforest.gov.uk/"
+      ],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 14,
+      "errors": 0,
+      "selfTestFailures": 3,
+      "exampleSites": [
+        "http://www.nowfoods.com/",
+        "http://healthcare.utah.edu/",
+        "http://www.aa.org/",
+        "http://www.usccb.org/",
+        "http://www.cookpolitical.com/"
+      ],
+      "failingSites": [
+        "http://www.honorhealth.com/",
+        "http://www.mcgill.ca/",
+        "http://www.nowfoods.com/"
+      ],
+      "unsuccessfulSites": [
+        "http://www.uvm.edu/",
+        "http://www.ccjm.org/",
+        "http://www.cookpolitical.com/",
+        "http://www.dar.org/",
+        "http://www.usccb.org/"
+      ],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 19,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.mannheim.de/",
+        "http://mundraub.org/",
+        "http://www.easa.europa.eu/",
+        "http://www.bezreg-koeln.nrw.de/",
+        "http://www.standardsicherung.schulministerium.nrw.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.hausundgrund.de/",
+        "http://mundraub.org/",
+        "http://www.tim-online.nrw.de/",
+        "http://www.epo.org/",
+        "http://www.muenchner-volkstheater.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "europa-eu": {
+    "GB": {
+      "sites": 5,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://commission.europa.eu/",
+        "http://ec.europa.eu/",
+        "http://eur-lex.europa.eu/",
+        "http://europa.eu/",
+        "http://www.ema.europa.eu/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "facebook": {
+    "GB": {
+      "sites": 3,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://apps.facebook.com/",
+        "http://l.facebook.com/",
+        "http://www.facebook.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.facebook.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.facebook.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "fastcmp": {
+    "GB": {
+      "sites": 4,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://britishbakingrecipes.co.uk/",
+        "http://www.nigella.com/",
+        "http://www.physicsandmathstutor.com/",
+        "http://www.w3schools.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 6,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://kathisgenusskueche.de/",
+        "http://www.astroportal.com/",
+        "http://www.dieblaue24.com/",
+        "http://www.kingmods.net/",
+        "http://www.w3schools.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://kathisgenusskueche.de/",
+        "http://www.astroportal.com/",
+        "http://www.w3schools.com/",
+        "http://www.kingmods.net/",
+        "http://www.l-iz.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "fever-cookie-advice": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://feverup.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://feverup.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://feverup.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://feverup.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "fides": {
+    "GB": {
+      "sites": 24,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.ironman.com/",
+        "http://www.vogue.com/",
+        "http://www.vanityfair.com/",
+        "http://www.self.com/",
+        "http://www.cntraveler.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.ironman.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 11,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.ironman.com/",
+        "http://www.vogue.com/",
+        "http://www.gq-magazin.de/",
+        "http://www.ad-magazin.de/",
+        "http://www.vogue.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://arstechnica.com/",
+        "http://www.newyorker.com/",
+        "http://www.vogue.com/",
+        "http://www.ad-magazin.de/",
+        "http://www.glamour.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "finsweet": {
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "fullertonhotels.com": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.village-hotels.co.uk/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "funding-choices": {
+    "GB": {
+      "sites": 473,
+      "errors": 1,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.allmusicals.com/",
+        "http://www.ukbmd.org.uk/",
+        "http://ukdefencejournal.org.uk/",
+        "http://planning.org.uk/",
+        "http://www.lyrics.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://abpic.co.uk/",
+        "http://duckcoupon.co.uk/",
+        "http://www.knitting-bee.com/",
+        "http://www.meteocentre.co.uk/",
+        "http://www.retrobike.co.uk/"
+      ],
+      "errorSites": [
+        "http://play.tetris.com/"
+      ]
+    },
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.meteoblue.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 256,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://infos-oeffentlicher-dienst.de/",
+        "http://www.bessermorgen.com/",
+        "http://jojowiki.com/",
+        "http://telefonbuchsuche.de/",
+        "http://www.hautarzt-vergleich.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.zeichencheck.de/",
+        "http://www.feiertage.info/",
+        "http://freizeitmonster.de/",
+        "http://www.method.gg/",
+        "http://schulferien.nrw/"
+      ],
+      "errorSites": []
+    }
+  },
+  "gemini.google.com": {
+    "GB": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://gemini.google.com/",
+        "http://gemini.google/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://gemini.google.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://gemini.google.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "geni.com": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.geni.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.geni.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.geni.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.geni.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "glastonburyfestivals": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.glastonburyfestivals.co.uk/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "gmx-permission": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 1,
+      "exampleSites": [
+        "http://mlogin.gmx.com/"
+      ],
+      "failingSites": [
+        "http://mlogin.gmx.com/"
+      ],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "google-consent-standalone": {
+    "GB": {
+      "sites": 8,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://chromewebstore.google.com/",
+        "http://translate.google.co.uk/",
+        "http://maps.google.com/",
+        "http://translate.google.com/",
+        "http://news.google.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 6,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://chromewebstore.google.com/",
+        "http://maps.google.com/",
+        "http://maps.google.de/",
+        "http://music.youtube.com/",
+        "http://store.google.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://chromewebstore.google.com/",
+        "http://maps.google.com/",
+        "http://maps.google.de/",
+        "http://music.youtube.com/",
+        "http://store.google.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "google-cookiebar": {
+    "GB": {
+      "sites": 23,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://drive.google.com/",
+        "http://developer.android.com/",
+        "http://knowledge.workspace.google.com/",
+        "http://www.android.com/",
+        "http://developer.chrome.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 8,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://aistudio.google.com/",
+        "http://www.android.com/",
+        "http://drive.google.com/",
+        "http://one.google.com/",
+        "http://flow.google.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://aistudio.google.com/",
+        "http://cloud.google.com/",
+        "http://notebook.google/",
+        "http://firebase.google.com/",
+        "http://one.google.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "google.com": {
+    "GB": {
+      "sites": 5,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://images.google.co.uk/",
+        "http://images.google.com/",
+        "http://search.google.com/",
+        "http://www.google.co.uk/",
+        "http://www.google.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://search.google.com/",
+        "http://www.google.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://search.google.com/",
+        "http://www.google.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "gov.uk": {
+    "GB": {
+      "sites": 21,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://ewf.companieshouse.gov.uk/",
+        "http://www.eastsussex.gov.uk/",
+        "http://www.leedsth.nhs.uk/",
+        "http://www.camden.gov.uk/",
+        "http://www.uhsussex.nhs.uk/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://nationalcareers.service.gov.uk/",
+        "http://prepare.campaign.gov.uk/",
+        "http://www.uhsussex.nhs.uk/",
+        "http://www.civilservicepensionscheme.org.uk/",
+        "http://www.thepensionsregulator.gov.uk/"
+      ],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://find-and-update.company-information.service.gov.uk/",
+        "http://www.gov.uk/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://find-and-update.company-information.service.gov.uk/",
+        "http://www.gov.uk/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://find-and-update.company-information.service.gov.uk/",
+        "http://www.gov.uk/"
+      ],
+      "errorSites": []
+    }
+  },
+  "head-fi": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "healthline-media": {
+    "GB": {
+      "sites": 3,
+      "errors": 2,
+      "selfTestFailures": 1,
+      "exampleSites": [
+        "http://psychcentral.com/",
+        "http://www.healthline.com/",
+        "http://www.medicalnewstoday.com/"
+      ],
+      "failingSites": [
+        "http://www.healthline.com/"
+      ],
+      "unsuccessfulSites": [
+        "http://www.healthline.com/"
+      ],
+      "errorSites": [
+        "http://www.healthline.com/",
+        "http://www.medicalnewstoday.com/"
+      ]
+    },
+    "US": {
+      "sites": 4,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://greatist.com/",
+        "http://psychcentral.com/",
+        "http://www.healthline.com/",
+        "http://www.medicalnewstoday.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.healthline.com/",
+        "http://www.medicalnewstoday.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.healthline.com/",
+        "http://www.medicalnewstoday.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "hearst-us": {
+    "US": {
+      "sites": 22,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.delish.com/",
+        "http://www.oprahdaily.com/",
+        "http://www.biography.com/",
+        "http://www.prevention.com/",
+        "http://www.thepioneerwoman.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "hl.co.uk": {
+    "DE": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.ihk-muenchen.de/",
+        "http://www.sanitaetshaus-24.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.ihk-muenchen.de/",
+        "http://www.sanitaetshaus-24.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "hometogo": {
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.hometogo.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.hometogo.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "hu-manity": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.vent-axia.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "hubspot": {
+    "GB": {
+      "sites": 8,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.loveelectric.cars/",
+        "http://secure.hushmail.com/",
+        "http://www.trinitycollege.com/",
+        "http://www.flogas.co.uk/",
+        "http://www.sunsave.energy/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 6,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://blog.hubspot.com/",
+        "http://forestriverinc.com/",
+        "http://www.kff.org/",
+        "http://www.hancockwhitney.com/",
+        "http://www.hubspot.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.aafp.org/",
+        "http://www.hancockwhitney.com/",
+        "http://www.kff.org/"
+      ],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 4,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://blog.hubspot.de/",
+        "http://element.io/",
+        "http://www.paulcamper.de/",
+        "http://www.ssh.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://blog.hubspot.de/",
+        "http://element.io/",
+        "http://www.paulcamper.de/",
+        "http://www.ssh.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "imdb": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.imdb.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.imdb.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.imdb.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "infomaniak-rgpd": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.swisstransfer.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.infomaniak.com/",
+        "http://www.swisstransfer.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.infomaniak.com/",
+        "http://www.swisstransfer.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "instagram": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.instagram.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.instagram.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.instagram.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "ionos.de": {
+    "GB": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://id.ionos.co.uk/",
+        "http://login.ionos.co.uk/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://id.ionos.co.uk/",
+        "http://login.ionos.co.uk/"
+      ],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 3,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://id.ionos.de/",
+        "http://login.ionos.de/",
+        "http://www.ionos.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://id.ionos.de/",
+        "http://login.ionos.de/",
+        "http://www.ionos.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "iubenda": {
+    "GB": {
+      "sites": 24,
+      "errors": 0,
+      "selfTestFailures": 6,
+      "exampleSites": [
+        "http://www.wexphotovideo.com/",
+        "http://projecthub.arduino.cc/",
+        "http://certasenergy.co.uk/",
+        "http://www.frolicme.com/",
+        "http://www.barbour.com/"
+      ],
+      "failingSites": [
+        "http://www.ambassadorcruiseline.com/",
+        "http://www.empressmills.co.uk/",
+        "http://www.howdeninsurance.co.uk/",
+        "http://www.rightbiz.co.uk/",
+        "http://www.purepens.co.uk/"
+      ],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 10,
+      "errors": 0,
+      "selfTestFailures": 4,
+      "exampleSites": [
+        "http://hawkeyesports.com/",
+        "http://docs.arduino.cc/",
+        "http://www.arduino.cc/",
+        "http://fightingirish.com/",
+        "http://gopsusports.com/"
+      ],
+      "failingSites": [
+        "http://byucougars.com/",
+        "http://gopsusports.com/",
+        "http://hawkeyesports.com/",
+        "http://uclabruins.com/"
+      ],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 15,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://docs.arduino.cc/",
+        "http://www.bavarian-bike.de/",
+        "http://metricool.com/",
+        "http://rausgegangen.de/",
+        "http://www.gzrecipes.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.gzrecipes.com/",
+        "http://gokonfetti.com/",
+        "http://metricool.com/",
+        "http://www.giallozafferano.de/",
+        "http://www.barbour.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "jetpack-eu-cookie-law": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://ipsaloquitur.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://hip2save.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://terraherz.wordpress.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://terraherz.wordpress.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "johnlewis.com": {
+    "GB": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://johnlewis.com/",
+        "http://www.johnlewis.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "jpmorgan-chase": {
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.jpmorgan.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "jquery.cookieBar": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.pp39.cn/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.pp39.cn/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "justgiving.com": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.justgiving.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "justwatch.com": {
+    "GB": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://binmap.uk/",
+        "http://sports.justwatch.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://binmap.uk/"
+      ],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://sports.justwatch.com/",
+        "http://www.justwatch.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 3,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://guides.justwatch.com/",
+        "http://sports.justwatch.com/",
+        "http://www.regierung-mv.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://guides.justwatch.com/",
+        "http://sports.justwatch.com/",
+        "http://www.regierung-mv.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "ketch": {
+    "GB": {
+      "sites": 20,
+      "errors": 0,
+      "selfTestFailures": 3,
+      "exampleSites": [
+        "http://www.accuweather.com/",
+        "http://www.pret.co.uk/",
+        "http://magic.wizards.com/",
+        "http://pluto.tv/",
+        "http://www.dndbeyond.com/"
+      ],
+      "failingSites": [
+        "http://magic.wizards.com/",
+        "http://www.accuweather.com/",
+        "http://www.dndbeyond.com/"
+      ],
+      "unsuccessfulSites": [
+        "http://www.imax.com/"
+      ],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 51,
+      "errors": 0,
+      "selfTestFailures": 3,
+      "exampleSites": [
+        "http://www.wlwt.com/",
+        "http://www.nvcc.edu/",
+        "http://www.buffalowildwings.com/",
+        "http://www.wdsu.com/",
+        "http://www.pbs.org/"
+      ],
+      "failingSites": [
+        "http://magic.wizards.com/",
+        "http://www.accuweather.com/",
+        "http://www.dndbeyond.com/"
+      ],
+      "unsuccessfulSites": [
+        "http://www.arbys.com/",
+        "http://www.sonicdrivein.com/",
+        "http://www.cbinsights.com/",
+        "http://www.dunkindonuts.com/",
+        "http://www.imax.com/"
+      ],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 14,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://bitwarden.com/",
+        "http://tailscale.com/",
+        "http://kinsta.com/",
+        "http://magic.wizards.com/",
+        "http://www.newsweek.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://southpark.cc.com/",
+        "http://www.southpark.de/",
+        "http://kinsta.com/",
+        "http://www.newsweek.com/",
+        "http://pluto.tv/"
+      ],
+      "errorSites": []
+    }
+  },
+  "kickstarter.com": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.kickstarter.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "leafly": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.leafly.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.leafly.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "legislation-gov-uk": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.legislation.gov.uk/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "lego": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.lego.co.uk/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.lego.co.uk/"
+      ],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://lego.com/",
+        "http://www.lego.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://lego.com/",
+        "http://www.lego.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "lia": {
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://community.bosch-smarthome.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://community.bosch-smarthome.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "lta": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.lta.org.uk/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "makitatools": {
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.makitatools.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "microsoft.com": {
+    "GB": {
+      "sites": 32,
+      "errors": 0,
+      "selfTestFailures": 1,
+      "exampleSites": [
+        "http://onedrive.live.com/",
+        "http://www.microsoft.com/",
+        "http://techcommunity.microsoft.com/",
+        "http://help.minecraft.net/",
+        "http://copilot.cloud.microsoft/"
+      ],
+      "failingSites": [
+        "http://windows.microsoft.com/"
+      ],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 28,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://onedrive.live.com/",
+        "http://www.nuget.org/",
+        "http://techcommunity.microsoft.com/",
+        "http://devblogs.microsoft.com/",
+        "http://code.visualstudio.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://m365.cloud.microsoft/",
+        "http://www.nuget.org/",
+        "http://copilot.microsoft.com/",
+        "http://dotnet.microsoft.com/",
+        "http://techcommunity.microsoft.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "midway-usa": {
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "miles-and-more": {
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://account.miles-and-more.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://account.miles-and-more.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "mirasvit-gdpr": {
+    "GB": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://petertyson.co.uk/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "moneysavingexpert.com": {
+    "GB": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://blog.moneysavingexpert.com/",
+        "http://www.moneysavingexpert.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "nhs.uk": {
+    "GB": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://settings.login.nhs.uk/",
+        "http://www.nhs.uk/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.nhs.uk/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.nhs.uk/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.nhs.uk/"
+      ],
+      "errorSites": []
+    }
+  },
+  "nos.nl": {
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://nos.nl/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://nos.nl/"
+      ],
+      "errorSites": []
+    }
+  },
+  "npo-ccm": {
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://npo.nl/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://npo.nl/"
+      ],
+      "errorSites": []
+    }
+  },
+  "obi.de": {
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.obi.at/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.obi.at/"
+      ],
+      "errorSites": []
+    }
+  },
+  "ok": {
+    "GB": {
+      "sites": 3,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://m.ok.ru/",
+        "http://ok.ru/",
+        "http://www.ok.ru/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://m.ok.ru/",
+        "http://ok.ru/",
+        "http://www.ok.ru/"
+      ],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 3,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://m.ok.ru/",
+        "http://ok.ru/",
+        "http://www.ok.ru/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://m.ok.ru/",
+        "http://ok.ru/",
+        "http://www.ok.ru/"
+      ],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 3,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://m.ok.ru/",
+        "http://ok.ru/",
+        "http://www.ok.ru/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://m.ok.ru/",
+        "http://ok.ru/",
+        "http://www.ok.ru/"
+      ],
+      "errorSites": []
+    }
+  },
+  "om": {
+    "DE": {
+      "sites": 7,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.ash-berlin.eu/",
+        "http://www.uni-saarland.de/",
+        "http://www.bht-berlin.de/",
+        "http://www.uni-kiel.de/",
+        "http://www.tedi.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.ash-berlin.eu/",
+        "http://www.uni-saarland.de/",
+        "http://www.bht-berlin.de/",
+        "http://www.uni-kiel.de/",
+        "http://www.tedi.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "onlyFans.com": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://onlyfans.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://onlyfans.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://onlyfans.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://onlyfans.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "openai": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://openai.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://openai.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://openai.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "opera.com": {
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 1,
+      "exampleSites": [
+        "http://www.opera.com/"
+      ],
+      "failingSites": [
+        "http://www.opera.com/"
+      ],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.opera.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.opera.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "osano": {
+    "GB": {
+      "sites": 50,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://ultimateclassicrock.com/",
+        "http://www.clips4sale.com/",
+        "http://www.thriftbooks.com/",
+        "http://www.christianity.com/",
+        "http://www.sportsshoes.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 150,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.ted.com/",
+        "http://pjmedia.com/",
+        "http://www.getepic.com/",
+        "http://www.thriftbooks.com/",
+        "http://na.finalfantasyxiv.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 24,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://de.scribd.com/",
+        "http://www.leagueoflegends.com/",
+        "http://www.mdcalc.com/",
+        "http://www.spokeo.com/",
+        "http://link.aps.org/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://thepornmap.com/",
+        "http://openvpn.net/",
+        "http://www.semanticscholar.org/",
+        "http://www.leagueoflegends.com/",
+        "http://www.spokeo.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "ourworldindata": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://ourworldindata.org/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://ourworldindata.org/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "overleaf": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.overleaf.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.overleaf.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://de.overleaf.com/",
+        "http://www.overleaf.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://de.overleaf.com/",
+        "http://www.overleaf.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "pandectes": {
+    "GB": {
+      "sites": 45,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://the-adviser.co.uk/",
+        "http://www.trysuri.com/",
+        "http://hollandcooper.com/",
+        "http://uk.whogivesacrap.org/",
+        "http://www.celticandco.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://hollandcooper.com/",
+        "http://www.hollandcooper.com/"
+      ],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 7,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://kurufootwear.com/",
+        "http://olukai.com/",
+        "http://www.ryobitools.com/",
+        "http://www.weber.com/",
+        "http://www.fleetfeet.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.fleetfeet.com/"
+      ],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 15,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://alteserien.de/",
+        "http://www.marielove.de/",
+        "http://www.sioux.de/",
+        "http://naturtreu.de/",
+        "http://www.boker.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.fahrrad.de/",
+        "http://naturtreu.de/",
+        "http://de.roborock.com/",
+        "http://de.ugreen.com/",
+        "http://snocks.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "paychex": {
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.paychex.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "paypal-us": {
+    "US": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://venmo.com/",
+        "http://www.paypal.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "paypal.com": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.paypal.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.paypal.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.paypal.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "pikpak": {
+    "GB": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://mypikpak.com/",
+        "http://mypikpak.net/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://mypikpak.com/",
+        "http://mypikpak.net/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://mypikpak.com/",
+        "http://mypikpak.net/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://mypikpak.com/",
+        "http://mypikpak.net/"
+      ],
+      "errorSites": []
+    }
+  },
+  "plos": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://journals.plos.org/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://journals.plos.org/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://journals.plos.org/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://journals.plos.org/"
+      ],
+      "errorSites": []
+    }
+  },
+  "pmc": {
+    "US": {
+      "sites": 11,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.sheknows.com/",
+        "http://www.hollywoodreporter.com/",
+        "http://soaps.sheknows.com/",
+        "http://www.rollingstone.com/",
+        "http://www.billboard.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "pmc-privacy-banner": {
+    "US": {
+      "sites": 5,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://ny.eater.com/",
+        "http://www.bleedinggreennation.com/",
+        "http://www.eater.com/",
+        "http://www.sbnation.com/",
+        "http://www.theverge.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "police-uk": {
+    "GB": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.met.police.uk/",
+        "http://www.police.uk/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "pornhat": {
+    "GB": {
+      "sites": 10,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://hello.porn/",
+        "http://homo.xxx/",
+        "http://many.xxx/",
+        "http://www.pornhat.com/",
+        "http://www.porner.xxx/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 9,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://hello.porn/",
+        "http://www.porn4fans.com/",
+        "http://many.xxx/",
+        "http://ok.xxx/",
+        "http://www.freepornvideos.xxx/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 10,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://hello.porn/",
+        "http://www.pornhat.one/",
+        "http://many.xxx/",
+        "http://www.pornhat.com/",
+        "http://www.porn4fans.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.perfektdamen.co/",
+        "http://homo.xxx/",
+        "http://www.pornhat.one/",
+        "http://max.porn/",
+        "http://www.porner.xxx/"
+      ],
+      "errorSites": []
+    }
+  },
+  "pornhub.com": {
+    "GB": {
+      "sites": 3,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://ww.pornhub.com/",
+        "http://www.pornhub.com/",
+        "http://www.thumbzilla.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://ww.pornhub.com/",
+        "http://www.pornhub.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://ww.pornhub.com/",
+        "http://www.pornhub.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://ww.pornhub.com/",
+        "http://www.pornhub.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "pornpics.de": {
+    "GB": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.pornpics.com/",
+        "http://www.pornpics.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.pornpics.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "posthog": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://posthog.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "povr": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://povr.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://povr.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://povr.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://povr.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "pride.com": {
+    "GB": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.advocate.com/",
+        "http://www.pride.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 4,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.advocate.com/",
+        "http://www.out.com/",
+        "http://www.pride.com/",
+        "http://www.them.us/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "pubtech": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://housesforsaletorent.co.uk/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "quantcast": {
+    "GB": {
+      "sites": 197,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.hulldailymail.co.uk/",
+        "http://www.bubbleshooter.net/",
+        "http://www.chatib.us/",
+        "http://digital-photography-school.com/",
+        "http://www.kentlive.news/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 14,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://myanimelist.net/",
+        "http://www.fieldandstream.com/",
+        "http://www.gamepressure.com/",
+        "http://www.1001fonts.com/",
+        "http://www.chemicalaid.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 88,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.softpedia.com/",
+        "http://amomama.de/",
+        "http://www.techspot.com/",
+        "http://www.1001fonts.com/",
+        "http://www.mathworks.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.mathworks.com/",
+        "http://www.carsized.com/",
+        "http://www.mariowiki.com/",
+        "http://swordmasters.io/",
+        "http://www.chatcrypt.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "raspberrypi.com": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.raspberrypi.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.raspberrypi.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.raspberrypi.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "real-cookie-banner": {
+    "DE": {
+      "sites": 31,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.implantate.com/",
+        "http://www.heimhelden.de/",
+        "http://www.compact-online.de/",
+        "http://www.klinikkompass.com/",
+        "http://www.ostsachsen.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://akademische-jobs.de/",
+        "http://www.weddingstyle.de/",
+        "http://www.deutschesgesundheitsportal.de/",
+        "http://www.adventskalender-paradies.de/",
+        "http://meilenoptimieren.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "ring": {
+    "GB": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://en-uk.ring.com/",
+        "http://ring.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://ring.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://ring.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://ring.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "roblox": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.roblox.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.roblox.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.roblox.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "rspb.org.uk": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.rspb.org.uk/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "ryanair": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.ryanair.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.ryanair.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.ryanair.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "samsung.com": {
+    "US": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://samsung.com/",
+        "http://www.samsung.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "scmp": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.scmp.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.scmp.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "setupad": {
+    "GB": {
+      "sites": 3,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://ezgif.com/",
+        "http://maryberryrecipes.co.uk/",
+        "http://www.ascii-code.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 6,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://2ip.io/",
+        "http://ezgif.com/",
+        "http://www.twoplayergames.org/",
+        "http://www.ascii-code.com/",
+        "http://www.laenderdaten.info/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://2ip.io/",
+        "http://ezgif.com/",
+        "http://kreuzwortraetsel.net/",
+        "http://www.twoplayergames.org/",
+        "http://www.laenderdaten.info/"
+      ],
+      "errorSites": []
+    }
+  },
+  "sex.com": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.sex.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.sex.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.sex.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.sex.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "shein.com": {
+    "US": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://shein.com/",
+        "http://us.shein.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://de.shein.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://de.shein.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "shopify": {
+    "GB": {
+      "sites": 58,
+      "errors": 0,
+      "selfTestFailures": 57,
+      "exampleSites": [
+        "http://hyundaipowerequipment.co.uk/",
+        "http://www.rieker.co.uk/",
+        "http://motoplanet.co.uk/",
+        "http://www.adventcalendarshop.co.uk/",
+        "http://hobbii.co.uk/"
+      ],
+      "failingSites": [
+        "http://afarley.co.uk/",
+        "http://simplybearings.co.uk/",
+        "http://shop.pimoroni.com/",
+        "http://www.denbypottery.com/",
+        "http://merchantandmills.com/"
+      ],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 3,
+      "errors": 0,
+      "selfTestFailures": 3,
+      "exampleSites": [
+        "http://www.goodandbeautiful.com/",
+        "http://www.muji.us/",
+        "http://www.trainz.com/"
+      ],
+      "failingSites": [
+        "http://www.goodandbeautiful.com/",
+        "http://www.muji.us/",
+        "http://www.trainz.com/"
+      ],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 15,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.leuchtmittelmarkt.com/",
+        "http://sonoff.tech/",
+        "http://www.stretta-music.de/",
+        "http://kaffeemacher.de/",
+        "http://www.gl-inet.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://cropsta.de/",
+        "http://www.lanius.com/",
+        "http://www.leuchtmittelmarkt.com/",
+        "http://kaffeemacher.de/",
+        "http://www.gl-inet.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "shopware": {
+    "DE": {
+      "sites": 27,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.heizbude.de/",
+        "http://www.interaquaristik.de/",
+        "http://shkhelden.de/",
+        "http://www.stahl-shop24.de/",
+        "http://www.akkushop.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://agrar-fachversand.com/",
+        "http://www.akkushop.de/",
+        "http://www.highend-hifi-shop.de/",
+        "http://finkhof.de/",
+        "http://gogun.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "simpleview-cookie-banner": {
+    "US": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.iloveny.com/",
+        "http://www.visitflorida.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "snigel": {
+    "GB": {
+      "sites": 6,
+      "errors": 0,
+      "selfTestFailures": 5,
+      "exampleSites": [
+        "http://civitai.com/",
+        "http://www.1001freefonts.com/",
+        "http://www.engineeringtoolbox.com/",
+        "http://www.geoguessr.com/",
+        "http://www.rapidtables.com/"
+      ],
+      "failingSites": [
+        "http://civitai.com/",
+        "http://www.1001freefonts.com/",
+        "http://www.engineeringtoolbox.com/",
+        "http://www.geoguessr.com/",
+        "http://www.trueachievements.com/"
+      ],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 6,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://civitai.com/",
+        "http://de.windfinder.com/",
+        "http://www.rapidtables.com/",
+        "http://www.geoguessr.com/",
+        "http://www.manualslib.tech/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://civitai.com/",
+        "http://de.windfinder.com/",
+        "http://www.rapidtables.com/",
+        "http://www.geoguessr.com/",
+        "http://www.manualslib.tech/"
+      ],
+      "errorSites": []
+    }
+  },
+  "sourcepoint-top": {
+    "GB": {
+      "sites": 256,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.salisburyjournal.co.uk/",
+        "http://www.westerntelegraph.co.uk/",
+        "http://www.herefordtimes.com/",
+        "http://equipboard.com/",
+        "http://minesweeperonline.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 28,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.y8.com/",
+        "http://walterfootball.com/",
+        "http://www.theguardian.com/",
+        "http://www.bikeradar.com/",
+        "http://www.ft.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 354,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.flightconnections.com/",
+        "http://www.grillsportverein.de/",
+        "http://www.watson.de/",
+        "http://www.linux-community.de/",
+        "http://www.menshealth.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.darts1.de/",
+        "http://www.capital.de/",
+        "http://www.luftlinie.org/",
+        "http://www.aponet.de/",
+        "http://ostdeutscheallgemeine.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "squarespace-cookie-banner": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.electriccarscheme.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "squarespace-cookie-notice": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.twistedcasting.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.treelinereview.com/",
+        "http://www.twistedcasting.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.twistedcasting.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.twistedcasting.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "steampowered.com": {
+    "GB": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://steamcommunity.com/",
+        "http://store.steampowered.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://steamcommunity.com/",
+        "http://store.steampowered.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://steamcommunity.com/",
+        "http://store.steampowered.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "strato.de": {
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.strato.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.strato.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "substack": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.natesilver.net/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.natesilver.net/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.natesilver.net/"
+      ],
+      "errorSites": []
+    }
+  },
+  "summitracing": {
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.dxengineering.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "synology": {
+    "GB": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 1,
+      "exampleSites": [
+        "http://kb.synology.com/",
+        "http://www.synology.com/"
+      ],
+      "failingSites": [
+        "http://www.synology.com/"
+      ],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 1,
+      "exampleSites": [
+        "http://kb.synology.com/",
+        "http://www.synology.com/"
+      ],
+      "failingSites": [
+        "http://www.synology.com/"
+      ],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://kb.synology.com/",
+        "http://www.synology.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://kb.synology.com/",
+        "http://www.synology.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "tagconcierge": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.classicstoday.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "tarteaucitron deny": {
+    "GB": {
+      "sites": 4,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://en.geneanet.org/",
+        "http://gw.geneanet.org/",
+        "http://lingvanex.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 3,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://en.geneanet.org/",
+        "http://gw.geneanet.org/",
+        "http://lingvanex.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 5,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://de.geneanet.org/",
+        "http://gw.geneanet.org/",
+        "http://www.ibantest.com/",
+        "http://www.uni-osnabrueck.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://de.geneanet.org/",
+        "http://gw.geneanet.org/",
+        "http://www.ibantest.com/",
+        "http://www.uni-osnabrueck.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "tarteaucitron.js": {
+    "GB": {
+      "sites": 4,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.institut-francais.org.uk/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.institut-francais.org.uk/"
+      ],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 3,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 5,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.stellenangebote.info/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.stellenangebote.info/"
+      ],
+      "errorSites": []
+    }
+  },
+  "taunton": {
+    "US": {
+      "sites": 3,
+      "errors": 0,
+      "selfTestFailures": 3,
+      "exampleSites": [
+        "http://www.finehomebuilding.com/",
+        "http://www.finewoodworking.com/",
+        "http://www.greenbuildingadvisor.com/"
+      ],
+      "failingSites": [
+        "http://www.finehomebuilding.com/",
+        "http://www.finewoodworking.com/",
+        "http://www.greenbuildingadvisor.com/"
+      ],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "tempest-cookie-notice": {
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.visitpensacola.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "termsfeed": {
+    "GB": {
+      "sites": 9,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.counciltax.info/",
+        "http://www.leedsunited.com/",
+        "http://www.londontheatres.com/",
+        "http://www.stockport.gov.uk/",
+        "http://www.warwickshire.gov.uk/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://wikifeet.com/",
+        "http://www.automationdirect.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 3,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.alle-noten.de/",
+        "http://www.ssldragon.com/",
+        "http://www.youtv.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.alle-noten.de/",
+        "http://www.ssldragon.com/",
+        "http://www.youtv.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "termsfeed3": {
+    "DE": {
+      "sites": 3,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.flugplan-flughafen.de/",
+        "http://www.namenfinden.de/",
+        "http://www.songtexte.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.flugplan-flughafen.de/",
+        "http://www.namenfinden.de/",
+        "http://www.songtexte.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "texas-instruments": {
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://education.ti.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "tiktok.com": {
+    "GB": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://m.tiktok.com/",
+        "http://www.tiktok.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.tiktok.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.tiktok.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "tlc-direct": {
+    "GB": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://tlc-direct.co.uk/",
+        "http://www.tlc-direct.co.uk/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "toyota": {
+    "US": {
+      "sites": 3,
+      "errors": 0,
+      "selfTestFailures": 1,
+      "exampleSites": [
+        "http://autoparts.toyota.com/",
+        "http://www.lexus.com/",
+        "http://www.toyota.com/"
+      ],
+      "failingSites": [
+        "http://autoparts.toyota.com/"
+      ],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "tplink": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.tp-link.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://community.tp-link.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://community.tp-link.com/"
+      ],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.tp-link.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.tp-link.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "trader-joes-com": {
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.traderjoes.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "transcend": {
+    "GB": {
+      "sites": 13,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.notion.com/",
+        "http://www.kfc.co.uk/",
+        "http://www.anaconda.com/",
+        "http://www.pizzahut.co.uk/",
+        "http://www.eventbrite.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 54,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.snapfish.com/",
+        "http://askantiqueexperts.com/",
+        "http://iuhoosiers.com/",
+        "http://locations.pizzahut.com/",
+        "http://www.hagerty.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://rx.costco.com/"
+      ],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 9,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.grammarly.com/",
+        "http://ralphlauren.de/",
+        "http://www.anaconda.com/",
+        "http://www.ralphlauren.de/",
+        "http://www.gofundme.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://1password.com/",
+        "http://ralphlauren.de/",
+        "http://www.postman.com/",
+        "http://www.ralphlauren.de/",
+        "http://www.notion.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "truendo": {
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.saturdaydownsouth.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "truevault-polaris": {
+    "US": {
+      "sites": 5,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://orthofeet.com/",
+        "http://thorne.com/",
+        "http://www.amawaterways.com/",
+        "http://www.orthofeet.com/",
+        "http://www.thorne.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "truyo": {
+    "US": {
+      "sites": 3,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://locations.oreillyauto.com/",
+        "http://shopgoodwill.com/",
+        "http://www.oreillyauto.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "tumblr-com": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.tumblr.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.tumblr.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.tumblr.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "twcc": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://wise.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://wise.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://wise.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "twitch.tv": {
+    "GB": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://en-gb.twitch.tv/",
+        "http://www.twitch.tv/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://de.twitch.tv/",
+        "http://www.twitch.tv/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://de.twitch.tv/",
+        "http://www.twitch.tv/"
+      ],
+      "errorSites": []
+    }
+  },
+  "ubuntu.com": {
+    "GB": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://snapcraft.io/",
+        "http://ubuntu.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://snapcraft.io/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://snapcraft.io/"
+      ],
+      "errorSites": []
+    }
+  },
+  "usercentrics-api": {
+    "GB": {
+      "sites": 69,
+      "errors": 0,
+      "selfTestFailures": 1,
+      "exampleSites": [
+        "http://preply.com/",
+        "http://www.tpexpress.co.uk/",
+        "http://www.fortnumandmason.com/",
+        "http://mkm.com/",
+        "http://getyourguide.com/"
+      ],
+      "failingSites": [
+        "http://mytheresa.com/"
+      ],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 32,
+      "errors": 0,
+      "selfTestFailures": 1,
+      "exampleSites": [
+        "http://www.machinerytrader.com/",
+        "http://www.firstenergycorp.com/",
+        "http://www.tractorhouse.com/",
+        "http://www.specialized.com/",
+        "http://preply.com/"
+      ],
+      "failingSites": [
+        "http://playscrabble.com/"
+      ],
+      "unsuccessfulSites": [
+        "http://www.lwvfl.org/"
+      ],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 584,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://eduki.com/",
+        "http://www.wago.com/",
+        "http://www.nextag.de/",
+        "http://www.viessmann.de/",
+        "http://www.oeamtc.at/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://bztrauer.de/",
+        "http://www.az-delivery.de/",
+        "http://www.bettybossi.ch/",
+        "http://www.kfw.de/",
+        "http://www.provinzial.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "usercentrics-button": {
+    "DE": {
+      "sites": 3,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://docs.typo3.org/",
+        "http://www.marburger-bund.de/",
+        "http://www.staerkergegenkrebs.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://docs.typo3.org/",
+        "http://www.marburger-bund.de/",
+        "http://www.staerkergegenkrebs.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "uswitch.com": {
+    "GB": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://uswitch.com/",
+        "http://www.uswitch.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "vodafone.de": {
+    "DE": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://vodafone.de/",
+        "http://www.vodafone.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://vodafone.de/",
+        "http://www.vodafone.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "wbd-legal-terms": {
+    "US": {
+      "sites": 3,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://bleacherreport.com/",
+        "http://www.food.com/",
+        "http://www.golfdigest.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "web.de": {
+    "DE": {
+      "sites": 6,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.gmx.net/",
+        "http://anmelden.web.de/",
+        "http://hilfe.gmx.net/",
+        "http://hilfe.web.de/",
+        "http://web.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://anmelden.gmx.net/",
+        "http://anmelden.web.de/",
+        "http://hilfe.gmx.net/",
+        "http://hilfe.web.de/",
+        "http://www.gmx.net/"
+      ],
+      "errorSites": []
+    }
+  },
+  "webflow": {
+    "GB": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.conservatives.com/",
+        "http://www.ljmu.ac.uk/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.emobility.energy/",
+        "http://www.whk-controlling.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.emobility.energy/",
+        "http://www.whk-controlling.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "wiki.gg": {
+    "GB": {
+      "sites": 8,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://acecombat.wiki.gg/",
+        "http://calamitymod.wiki.gg/",
+        "http://helldivers.wiki.gg/",
+        "http://limbuscompany.wiki.gg/",
+        "http://warcraft.wiki.gg/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 12,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://abioticfactor.wiki.gg/",
+        "http://acecombat.wiki.gg/",
+        "http://arknights.wiki.gg/",
+        "http://warcraft.wiki.gg/",
+        "http://helldivers.wiki.gg/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 8,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://de.pornopedia.com/",
+        "http://de.wiki-aventurica.de/",
+        "http://warcraft.wiki.gg/",
+        "http://pve.proxmox.com/",
+        "http://wuerzburgwiki.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://de.pornopedia.com/",
+        "http://de.wiki-aventurica.de/",
+        "http://warcraft.wiki.gg/",
+        "http://pve.proxmox.com/",
+        "http://thinkwiki.de/"
+      ],
+      "errorSites": []
+    }
+  },
+  "wix": {
+    "GB": {
+      "sites": 5,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://support.wix.com/",
+        "http://www.mytaxaccountant.co.uk/",
+        "http://www.protaxaccountant.co.uk/",
+        "http://www.vector-air.co.uk/",
+        "http://www.wix.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://support.wix.com/",
+        "http://www.wix.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.nachhaltiges-zuhause.de/",
+        "http://www.wix.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://www.nachhaltiges-zuhause.de/",
+        "http://www.wix.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "woo-commerce-com": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://woocommerce.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "wpcc": {
+    "GB": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://thisvid.com/",
+        "http://www.askmid.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "US": {
+      "sites": 3,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://fr.thisvid.com/",
+        "http://it.thisvid.com/",
+        "http://www.thisvid.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://thisvid.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://thisvid.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "xe.com": {
+    "US": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.xe.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "xgroovy": {
+    "US": {
+      "sites": 3,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://anysex.com/",
+        "http://mylust.com/",
+        "http://xgroovy.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 5,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://anysex.com/",
+        "http://de.mylust.com/",
+        "http://de.xgroovy.com/",
+        "http://mylust.com/",
+        "http://xgroovy.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://anysex.com/",
+        "http://de.mylust.com/",
+        "http://de.xgroovy.com/",
+        "http://mylust.com/",
+        "http://xgroovy.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "xhamster-eu": {
+    "GB": {
+      "sites": 5,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://fra.xhamster.com/",
+        "http://m4.xhamster.com/",
+        "http://xhamster.com/",
+        "http://xhamster2.com/",
+        "http://xhamster3.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 11,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://xhamster2.com/",
+        "http://ge.xhamster.com/",
+        "http://ge.xhamster3.com/",
+        "http://ru.xhamster.com/",
+        "http://nl.xhamster.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://fra.xhamster.com/",
+        "http://xhamster.com/",
+        "http://xhamster2.com/",
+        "http://xhamster3.com/",
+        "http://pl.xhamster.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "xhamster-us": {
+    "US": {
+      "sites": 8,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://es.xhamster.com/",
+        "http://fra.xhamster.com/",
+        "http://xhamster3.com/",
+        "http://jp.xhamster.com/",
+        "http://m4.xhamster.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "xnxx-com": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.xnxx.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "xvideos": {
+    "GB": {
+      "sites": 1,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://www.xvideos.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    }
+  },
+  "youtube-desktop": {
+    "GB": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://uk.youtube.com/",
+        "http://www.youtube.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [],
+      "errorSites": []
+    },
+    "DE": {
+      "sites": 2,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://de.youtube.com/",
+        "http://www.youtube.com/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://de.youtube.com/",
+        "http://www.youtube.com/"
+      ],
+      "errorSites": []
+    }
+  },
+  "zdf": {
+    "DE": {
+      "sites": 4,
+      "errors": 0,
+      "selfTestFailures": 0,
+      "exampleSites": [
+        "http://presseportal.zdf.de/",
+        "http://schule.zdf.de/",
+        "http://teletext.zdf.de/",
+        "http://www.3sat.de/"
+      ],
+      "failingSites": [],
+      "unsuccessfulSites": [
+        "http://presseportal.zdf.de/",
+        "http://schule.zdf.de/",
+        "http://teletext.zdf.de/",
+        "http://www.3sat.de/"
+      ],
+      "errorSites": []
+    }
+  }
+}

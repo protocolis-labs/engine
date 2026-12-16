@@ -1,0 +1,9 @@
+{
+  "name": "ua-parser-js",
+  "version": "2.0.10+apc-shim",
+  "description": "Original APC code, written from camoufox-js's call sites and captured outputs; contains no ua-parser-js code; named and versioned only to satisfy camoufox-js's ^2.0.10 dependency.",
+  "type": "module",
+  "exports": "./index.mjs",
+  "private": true,
+  "license": "UNLICENSED"
+}

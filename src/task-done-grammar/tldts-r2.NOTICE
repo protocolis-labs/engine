@@ -1,0 +1,4 @@
+tldts-r2.cjs is a frozen build of tldts 7.4.10 (https://github.com/remusao/tldts), MIT licence
+(tldts-r2.LICENSE beside this file). It embeds the Public Suffix List (https://publicsuffix.org/),
+which is distributed under the Mozilla Public License 2.0. The file is used unmodified by the
+task-contract grammar to read registrable domains; it performs no network access.

@@ -1,0 +1,67 @@
+{
+  "model": "minishlab/potion-base-2M",
+  "revision": "389b9f64be5aa4ae7a6bc6fe95ef20ce485ae5da",
+  "files": [
+    {
+      "path": "vendor/navrank36/.gitattributes",
+      "bytes": 98,
+      "sha256": "76cefb787519ad0bba56606b21355cf913af5225f1fc2caf80dee59666edbb76"
+    },
+    {
+      "path": "vendor/navrank36/README.md",
+      "bytes": 1695,
+      "sha256": "bc4c7590ff80398892d999553d8c32899eb2ea542999fb3c102336088761f1a2"
+    },
+    {
+      "path": "vendor/navrank36/licenses/Apache-2.0.txt",
+      "bytes": 11358,
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    {
+      "path": "vendor/navrank36/licenses/model2vec-MIT.txt",
+      "bytes": 1074,
+      "sha256": "b0214f148eceae739f916209e78cfe15712c4b810c8bc9d44b6c2d1d1616aab6"
+    },
+    {
+      "path": "vendor/navrank36/licenses/tokenizers-Apache-2.0.txt",
+      "bytes": 11357,
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+    },
+    {
+      "path": "vendor/navrank36/package-lock.json",
+      "bytes": 504,
+      "sha256": "8e590a46ad9f9cd798bef16051ccc3801aa04e4b1e776e1faedc937e7253aeea"
+    },
+    {
+      "path": "vendor/navrank36/package.json",
+      "bytes": 67,
+      "sha256": "f5edb81330d6ef0153baa3a8cffb8acec91dd2055fe533cf88b7acccac8f48d6"
+    },
+    {
+      "path": "vendor/navrank36/potion/config.json",
+      "bytes": 200,
+      "sha256": "b2a89173391ca774c2d7323090a993a9a1553faa5b40eb37bb7cec6685fbea47"
+    },
+    {
+      "path": "vendor/navrank36/potion/model.safetensors",
+      "bytes": 7559256,
+      "sha256": "f95ffde02ad06f63ae38eb9d400038cd5ccaf8411ec3cb650c6025113f96cbb8"
+    },
+    {
+      "path": "vendor/navrank36/potion/tokenizer.json",
+      "bytes": 683666,
+      "sha256": "e67e803f624fb4d67dea1c730d06e1067e1b14d830e2c2202569e3ef0f70bb50"
+    },
+    {
+      "path": "vendor/navrank36/potion/tokenizer_config.json",
+      "bytes": 1431,
+      "sha256": "6725995e3ab3039857ff5bd99178a7cdf42863abb04449e7bb31feb1f55fe567"
+    },
+    {
+      "path": "vendor/navrank36/runtime/tokenizers.mjs",
+      "bytes": 98937,
+      "sha256": "1c4a848f86156201c033d6cd08c4cf81ae1088552acec3367f31ef086edf5af0"
+    }
+  ],
+  "totalBytes": 8369643
+}

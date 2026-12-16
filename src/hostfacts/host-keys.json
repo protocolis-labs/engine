@@ -1,0 +1,125 @@
+{
+  "schema": "apc-host-keys.v1",
+  "source": "CAPABILITY-EQUILIBRIUM-DESIGN.md §9",
+  "directory": {
+    "override": "APC_HOSTFACTS_DIR",
+    "default": "<dirname(apcSettingsPath())>/hostfacts",
+    "directoryMode": "0700",
+    "fileMode": "0600"
+  },
+  "filename": {
+    "session": "hostSession",
+    "call": "agentId",
+    "algorithm": "sha256",
+    "encoding": "hex",
+    "suffix": ".json"
+  },
+  "freshness": { "callTtlMs": 1800000, "sessionTtlMs": null, "updatedAt": "both bindings" },
+  "hosts": [
+    {
+      "host": "claude-code",
+      "fileWriter": true,
+      "writer": {
+        "fields": ["session_id", "agent_id"],
+        "records": [
+          { "when": "parent or subagent lifecycle hook", "binding": "session", "hostSession": "session_id", "agentId": null },
+          { "when": "non-lifecycle hook carrying agent_id", "binding": "call", "hostSession": "session_id", "agentId": "agent_id" }
+        ],
+        "model": "SessionStart.model or PostModelSwitch.to_model for this agent only"
+      },
+      "reader": {
+        "keys": ["APC_CONSUMER_ID", "CLAUDE_CODE_SESSION_ID"],
+        "binding": ["call", "session"],
+        "selection": "APC_CONSUMER_ID when PreToolUse updatedInput prefixed the simple Bash command; else CLAUDE_CODE_SESSION_ID"
+      },
+      "caveats": [
+        "Desktop entrypoint hooks require a probe; whether updatedInput forces auto-allow is unverified.",
+        "Fallback chains may fire no event.",
+        "Compound commands and pipelines are not rewritten and remain session-bound/shared tier.",
+        "An agent without its own reported model has requestModel null; never borrow the parent model.",
+        "Inherited Claude markers do not make another host's call eligible for Claude facts."
+      ]
+    },
+    {
+      "host": "codex",
+      "fileWriter": true,
+      "writer": {
+        "fields": ["model", "session_id", "turn_id", "agent_id"],
+        "records": [
+          { "when": "parent or subagent lifecycle hook", "binding": "session", "hostSession": "session_id", "agentId": null },
+          { "when": "non-lifecycle hook carrying agent_id", "binding": "call", "hostSession": "session_id", "agentId": "agent_id" }
+        ],
+        "model": "model reported by this agent's hook; absent is null, never the parent model"
+      },
+      "reader": {
+        "keys": ["CODEX_THREAD_ID"],
+        "binding": ["session"],
+        "selection": "CODEX_THREAD_ID; equality with hook session_id remains unverified"
+      },
+      "caveats": [
+        "Optional agent_id is available on PreToolUse; stored call records do not manufacture a reader-side consumer id.",
+        "No command rewrite: updatedInput requires permissionDecision:allow and ask is unsupported.",
+        "Call binding would require a rewrite or an independently supplied matching consumer id.",
+        "Effort is absent from hooks."
+      ]
+    },
+    {
+      "host": "opencode",
+      "fileWriter": true,
+      "writer": {
+        "fields": ["shell.env.cwd", "shell.env.sessionID", "shell.env.callID", "chat.params.model"],
+        "records": [
+          { "when": "chat hook with sessionID and model", "binding": "call", "hostSession": "sessionID", "agentId": "sessionID" }
+        ],
+        "model": "chat.params model or chat.message model for this sessionID only"
+      },
+      "reader": {
+        "keys": ["APC_CONSUMER_ID"],
+        "binding": ["call"],
+        "selection": "shell.env sets APC_CONSUMER_ID to sessionID when present",
+        "declarations": ["APC_AGENT_MODEL", "APC_AGENT_EFFORT", "APC_HOST"]
+      },
+      "caveats": [
+        "Prefer the per-command environment set by the host over files.",
+        "Children have their own sessionID; unknown child declarations must shadow inherited parent values.",
+        "No call binding without sessionID."
+      ]
+    },
+    {
+      "host": "hermes",
+      "fileWriter": true,
+      "writer": {
+        "fields": ["session_id", "parent_session_id", "child_session_id", "HERMES_SESSION_ID"],
+        "records": [
+          { "when": "ordinary request hook", "binding": "session", "hostSession": "session_id", "agentId": null },
+          { "when": "ordinary request or subagent parent hook missing its explicit session identity", "binding": "session", "hostSession": "HERMES_SESSION_ID", "agentId": null },
+          { "when": "subagent lifecycle parent activity", "binding": "session", "hostSession": "parent_session_id", "agentId": null },
+          { "when": "subagent_start child initialization", "binding": "session", "hostSession": "child_session_id", "agentId": null }
+        ],
+        "model": "pre_api_request.model for this session; child initialization is null"
+      },
+      "reader": {
+        "keys": ["HERMES_SESSION_ID"],
+        "binding": ["session"],
+        "selection": "command environment HERMES_SESSION_ID; the child has a distinct session id",
+        "hostMarkers": ["AI_AGENT", "HERMES_AGENT"]
+      },
+      "caveats": [
+        "Explicit session_id (ordinary hooks) or parent_session_id (lifecycle hooks) takes precedence over HERMES_SESSION_ID; child initialization always uses child_session_id.",
+        "Child ContextVar binding is code-read evidence; end-to-end behavior remains unverified.",
+        "A child without its own model report has requestModel null, never the parent model."
+      ]
+    },
+    {
+      "host": "harness",
+      "fileWriter": false,
+      "writer": { "fields": ["meter-resolved id"], "records": [] },
+      "reader": {
+        "keys": ["APC_AGENT_MODEL", "APC_CONSUMER_ID"],
+        "binding": ["arm"],
+        "selection": "loop environment; H2H_DECLARE_AGENT_MODEL defined at owner startup selects ARM"
+      },
+      "caveats": ["Configured model identity is attribution, not proof; the harness does not write hostfacts files."]
+    }
+  ]
+}

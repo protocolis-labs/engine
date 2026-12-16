@@ -1,0 +1,279 @@
+// Challenge Solver Models — the lazy, offline adapter between the pure
+// solver (src/pure/challenge-solver.mjs) and the local model stack. The
+// engine's package.json stays dependency-clean: nothing here is imported
+// at startup, and the heavy packages (@huggingface/transformers, sharp)
+// live INSIDE the model store under the engine's stateRoot, installed by
+// `apc setup` (src/challenge-solver-setup.mjs; tools/captcha-solver-setup.mjs
+// runs the same installer for images). The store also holds the pinned model
+// files (CLIP ViT-B/32 q8 for grid classification, OWL-ViT b32 q8 for
+// detection), so a machine without the store runs exactly as before: every
+// entry point reports unavailable and the gate treats that as a named
+// refusal, never an error state.
+//
+// Loading is strictly offline once installed: transformers.js is pinned to
+// env.allowRemoteModels=false with env.localModelPath inside the store, so
+// no model or tokenizer byte ever leaves this machine. Model revisions are
+// content-addressed HuggingFace commit SHAs, pinned in SOLVER_MODEL_PIN
+// with each file's bytes and sha256, checked by the installer before a
+// download is kept; the runtime check re-reads the manifest and re-verifies
+// sizes cheaply.
+//
+// No vendor, site or service names appear in any answer: the models see
+// only image crops and the challenge's own instruction words.
+//
+// 1.0.0 (the owner, 16 Dec 2026: the models come with the release): the release package also carries the pinned model
+// files under vendor/solver-models/<repo>/. `apc setup` copies each into the store when it matches its pin (bytes and
+// SHA-256) instead of downloading it; the runtime packages stay in the store as before (the engine's own dependency
+// closure keeps out the image library's LGPL binaries, which the release licence policy refuses).
+
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+export { SOLVER_MODEL_STORE } from './challenge-solver-store-path.mjs';
+import { SOLVER_MODEL_STORE } from './challenge-solver-store-path.mjs';
+export const SOLVER_MODEL_MANIFEST = 'manifest.json';
+export const SOLVER_MODEL_SHIM = 'adapter-deps.mjs';
+// The shim's code lines, as every installer version writes them.
+export const SOLVER_SHIM_CODE = Object.freeze([
+  "export * from '@huggingface/transformers';",
+  "export { default as sharp } from 'sharp';",
+]);
+
+export const SOLVER_MODEL_PIN = Object.freeze({
+  schema: 'apc-challenge-solver-models.v1',
+  // The packages the setup tool installs into the store's own node_modules.
+  packages: Object.freeze({ transformers: '4.3.2', sharp: '0.35.5' }),
+  models: Object.freeze({
+    // Grid classification: per-cell zero-shot, positive minus negative.
+    clip: Object.freeze({
+      repo: 'Xenova/clip-vit-base-patch32', revision: '6b7c523703ae26e39be4b03774966f8571c7f523',
+      task: 'zero-shot-image-classification', dtype: 'q8',
+      files: Object.freeze(['config.json', 'preprocessor_config.json', 'special_tokens_map.json',
+        'tokenizer.json', 'tokenizer_config.json', 'vocab.json', 'merges.txt', 'onnx/model_quantized.onnx']),
+      // bytes + sha256 per file, equal to Hugging Face's published values for this revision (the LFS sha256 for the
+      // ONNX file, size and git blob id for the rest; cross-checked 4 Dec 2026). Checked BEFORE a download is kept.
+      pins: Object.freeze({
+        'config.json': Object.freeze({ bytes: 4524, sha256: '493ef57ff783e42d1530c91b53469b7fdf8db8a9c1408e86998fcb7899a4f495' }),
+        'preprocessor_config.json': Object.freeze({ bytes: 520, sha256: '6f638fb9401a6d6296feff533ee7efe657b787c49f954f82f5906b36ef2a1b1f' }),
+        'special_tokens_map.json': Object.freeze({ bytes: 472, sha256: 'c4864a9376a8401918425bed71fc14fc0e81f9b59ec45c1cf96cccb2df508eac' }),
+        'tokenizer.json': Object.freeze({ bytes: 2224119, sha256: 'f7f3b7af117d467b58374797691a6438d3e6b9e9cef800dfd5dced7f697a90cd' }),
+        'tokenizer_config.json': Object.freeze({ bytes: 775, sha256: '60ba2912bc6344c94bc16bbdec27fa1209409167b6f2fdf3cfe9e65462ea3967' }),
+        'vocab.json': Object.freeze({ bytes: 862328, sha256: '5047b556ce86ccaf6aa22b3ffccfc52d391ea4accdab9c2f2407da5b742d4363' }),
+        'merges.txt': Object.freeze({ bytes: 524619, sha256: '9fd691f7c8039210e0fced15865466c65820d09b63988b0174bfe25de299051a' }),
+        'onnx/model_quantized.onnx': Object.freeze({ bytes: 153695702, sha256: '0898a3facfdb27f0a041e57649b4989cfd094e4a0040d6ae75ed69917dfc7328' }),
+      }),
+    }),
+    // Point-select and whole-image grid detection.
+    owl: Object.freeze({
+      repo: 'Xenova/owlvit-base-patch32', revision: 'b75f4e52949639c3bb0b96546ea4149482f6e7ef',
+      task: 'zero-shot-object-detection', dtype: 'q8',
+      files: Object.freeze(['config.json', 'preprocessor_config.json', 'quantize_config.json',
+        'special_tokens_map.json', 'tokenizer.json', 'tokenizer_config.json', 'vocab.json',
+        'merges.txt', 'onnx/model_quantized.onnx']),
+      // bytes + sha256 per file, equal to Hugging Face's published values for this revision (the LFS sha256 for the
+      // ONNX file, size and git blob id for the rest; cross-checked 4 Dec 2026). Checked BEFORE a download is kept.
+      pins: Object.freeze({
+        'config.json': Object.freeze({ bytes: 583, sha256: 'd64b634b32bcc85f1580d103f731a6949d9cbb9749f19eb75b6e06c86b81eb28' }),
+        'preprocessor_config.json': Object.freeze({ bytes: 576, sha256: '7f1386f6b36981b62f76447375ec20470656179fea4e47b6e22e2d896376e8ce' }),
+        'quantize_config.json': Object.freeze({ bytes: 1170, sha256: 'b401405c18e8a2030885081b4d0cb1e12b2cf68974756d8b016594273d63c2ed' }),
+        'special_tokens_map.json': Object.freeze({ bytes: 460, sha256: 'f118ab3a983206e4f32583448de6bd6aae4ee21869135cef1f5848a753cdaab6' }),
+        'tokenizer.json': Object.freeze({ bytes: 2224253, sha256: '50b24e94079fb11cb1503f65fef0ed08044186a1cd118c79683991554d9a5b23' }),
+        'tokenizer_config.json': Object.freeze({ bytes: 925, sha256: '2c49c1bc8de9f6f5189fb3e6cbadfe656431174a83064be3aac4f6e0f131f7d0' }),
+        'vocab.json': Object.freeze({ bytes: 862328, sha256: '5047b556ce86ccaf6aa22b3ffccfc52d391ea4accdab9c2f2407da5b742d4363' }),
+        'merges.txt': Object.freeze({ bytes: 524619, sha256: '9fd691f7c8039210e0fced15865466c65820d09b63988b0174bfe25de299051a' }),
+        'onnx/model_quantized.onnx': Object.freeze({ bytes: 155431700, sha256: '06af49bd5db977936bcddad2b45d0031072673517579d15b8cb42bf015a94156' }),
+      }),
+    }),
+  }),
+});
+
+class SolverModelsError extends Error {
+  constructor(code, message) {
+    super(message);
+    this.name = 'SolverModelsError';
+    this.code = code;
+  }
+}
+
+const fail = (code, message) => { throw new SolverModelsError(code, message); };
+
+export function solverStoreRoot({ stateRoot } = {}) {
+  if (typeof stateRoot !== 'string' || !stateRoot) fail('solver_store_invalid', 'the model store needs the engine stateRoot');
+  return join(stateRoot, SOLVER_MODEL_STORE);
+}
+
+function readManifest(storeRoot) {
+  try {
+    const manifest = JSON.parse(readFileSync(join(storeRoot, SOLVER_MODEL_MANIFEST), 'utf8'));
+    if (manifest?.schema !== SOLVER_MODEL_PIN.schema) return null;
+    return manifest;
+  } catch { return null; }
+}
+
+// Installed and consistent: every pinned file present with the recorded
+// byte length (sizes are cheap; full sha256 is the setup tool's job at
+// install time), the dependency shim beside the manifest.
+// The release's own copy of the pinned model files (1.0.0): `apc setup` takes them from here instead of downloading them.
+export const SOLVER_PACKAGED_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', 'vendor', 'solver-models');
+
+export function solverModelStatus({ stateRoot } = {}) {
+  const storeRoot = solverStoreRoot({ stateRoot });
+  if (!existsSync(storeRoot)) return { available: false, reason: 'not_installed' };
+  const manifest = readManifest(storeRoot);
+  if (manifest === null) return { available: false, reason: 'manifest_missing' };
+  for (const [name, pin] of Object.entries(SOLVER_MODEL_PIN.models)) {
+    const recorded = manifest.models?.[name];
+    if (recorded?.repo !== pin.repo || recorded?.revision !== pin.revision) {
+      return { available: false, reason: 'stale_manifest', model: name };
+    }
+    for (const file of pin.files) {
+      const path = join(storeRoot, pin.repo, file);
+      if (!existsSync(path)) return { available: false, reason: 'file_missing', model: name, file };
+      const expected = recorded.files?.[file];
+      try {
+        if (Number.isFinite(expected?.bytes) && statSync(path).size !== expected.bytes) {
+          return { available: false, reason: 'file_corrupt', model: name, file };
+        }
+      } catch { return { available: false, reason: 'file_missing', model: name, file }; }
+    }
+  }
+  if (!existsSync(join(storeRoot, SOLVER_MODEL_SHIM))) return { available: false, reason: 'shim_missing' };
+  // SOLVERINSTALL01431 (security review): the shim is imported as code, so it must say exactly what the installer
+  // writes (its comment lines aside, which differ between installer versions), nothing more.
+  try {
+    // Every line ending JavaScript knows (CR, LF, U+2028, U+2029): a comment line cannot hide a code line.
+    const code = readFileSync(join(storeRoot, SOLVER_MODEL_SHIM), 'utf8').split(/\r\n|[\n\r\u2028\u2029]/u)
+      .map(line => line.trim()).filter(line => line && !line.startsWith('//'));
+    if (code.join('\n') !== SOLVER_SHIM_CODE.join('\n')) return { available: false, reason: 'shim_unexpected' };
+  } catch { return { available: false, reason: 'shim_missing' }; }
+  if (!existsSync(join(storeRoot, 'node_modules', '@huggingface', 'transformers'))) {
+    return { available: false, reason: 'packages_missing' };
+  }
+  return { available: true, storeRoot,
+    models: { clip: SOLVER_MODEL_PIN.models.clip.repo, owl: SOLVER_MODEL_PIN.models.owl.repo } };
+}
+
+// The loaded stack, one per stateRoot per process. The pipeline options
+// hold the offline pins; model ids resolve inside env.localModelPath.
+const loaded = new Map();
+
+export async function loadSolverModels({ stateRoot } = {}) {
+  const cached = loaded.get(stateRoot);
+  if (cached) return cached;
+  const status = solverModelStatus({ stateRoot });
+  if (!status.available) fail('solver_models_unavailable', `local solver models are unavailable: ${status.reason}`);
+  const storeRoot = status.storeRoot;
+  let deps;
+  try {
+    deps = await import(pathToFileURL(join(storeRoot, SOLVER_MODEL_SHIM)).href);
+  } catch (error) {
+    fail('solver_models_unavailable', `the solver dependency shim did not load: ${String(error?.message ?? error).slice(0, 120)}`);
+  }
+  const { pipeline, env, RawImage } = deps;
+  if (typeof pipeline !== 'function' || !env || typeof RawImage !== 'function') {
+    fail('solver_models_unavailable', 'the solver dependency shim is incomplete');
+  }
+  // Strictly offline: a solve must never fetch. Backends are the default
+  // local onnxruntime the package ships.
+  env.allowRemoteModels = false;
+  env.allowLocalModels = true;
+  env.localModelPath = storeRoot;
+  const entry = {
+    storeRoot, sharp: deps.sharp, RawImage,
+    clip: await pipeline(SOLVER_MODEL_PIN.models.clip.task, SOLVER_MODEL_PIN.models.clip.repo,
+      { dtype: SOLVER_MODEL_PIN.models.clip.dtype, progress_callback: false }),
+    owl: await pipeline(SOLVER_MODEL_PIN.models.owl.task, SOLVER_MODEL_PIN.models.owl.repo,
+      { dtype: SOLVER_MODEL_PIN.models.owl.dtype, progress_callback: false }),
+  };
+  loaded.set(stateRoot, entry);
+  return entry;
+}
+
+// PNG bytes -> {data, width, height} raw RGBA, the one decode the adapter
+// does (sharp, from the store). Every crop is clamped to the decoded plane.
+async function decodePng(entry, bytes) {
+  const image = entry.sharp(bytes).ensureAlpha();
+  const { data, info } = await image.raw().toBuffer({ resolveWithObject: true });
+  return { data, width: info.width, height: info.height };
+}
+
+async function cropRaw(entry, bytes, crop) {
+  const image = entry.sharp(bytes).ensureAlpha()
+    .extract({ left: Math.max(0, Math.round(crop.x)), top: Math.max(0, Math.round(crop.y)),
+      width: Math.max(1, Math.round(crop.width)), height: Math.max(1, Math.round(crop.height)) });
+  const { data, info } = await image.raw().toBuffer({ resolveWithObject: true });
+  return new entry.RawImage(new Uint8ClampedArray(data), info.width, info.height, 4);
+}
+
+/**
+ * GRID route evidence: per-cell zero-shot scores. `crops` are image-space
+ * rectangles (pure cellCrops output); `prompts` the pure clipPrompts pair.
+ * Returns one {positive, negative} per crop, in order.
+ */
+export async function classifyCells({ stateRoot, image, crops, prompts } = {}) {
+  if (!Buffer.isBuffer(image) || !Array.isArray(crops) || !prompts?.positive || !prompts?.negative) {
+    fail('solver_classify_input_invalid', 'cell classification needs the region capture, crops and prompts');
+  }
+  const entry = await loadSolverModels({ stateRoot });
+  const labels = [prompts.positive, prompts.negative];
+  const scores = [];
+  for (const crop of crops) {
+    const raw = await cropRaw(entry, image, crop);
+    const verdict = await entry.clip(raw, labels);
+    const byLabel = Object.fromEntries((verdict ?? []).map(row => [row.label, Number(row.score)]));
+    scores.push({ positive: byLabel[prompts.positive] ?? 0, negative: byLabel[prompts.negative] ?? 0 });
+  }
+  return scores;
+}
+
+/**
+ * POINT/GRID detection evidence: boxes for the keyword's things, in IMAGE
+ * pixel coordinates (the pure solver shifts them into page coordinates).
+ * `queries` is one or more keyword strings (the challenge's own words).
+ */
+export async function detectObjects({ stateRoot, image, queries } = {}) {
+  if (!Buffer.isBuffer(image) || !Array.isArray(queries) || queries.length < 1 || queries.length > 4) {
+    fail('solver_detect_input_invalid', 'detection needs the region capture and one to four queries');
+  }
+  const entry = await loadSolverModels({ stateRoot });
+  const meta = await entry.sharp(image).metadata();
+  const raw = await cropRaw(entry, image, { x: 0, y: 0, width: meta.width, height: meta.height });
+  const text = queries.join(' ');
+  const verdict = await entry.owl(raw, text, { threshold: 0.01 });
+  return (verdict ?? []).map(row => ({
+    score: Number(row.score),
+    label: `${row.label ?? ''}`,
+    box: { x: Number(row.box?.xmin), y: Number(row.box?.ymin),
+      width: Number(row.box?.xmax) - Number(row.box?.xmin),
+      height: Number(row.box?.ymax) - Number(row.box?.ymin) },
+  })).filter(row => Number.isFinite(row.box.x) && Number.isFinite(row.box.y)
+    && Number.isFinite(row.box.width) && Number.isFinite(row.box.height) && row.box.width > 0);
+}
+
+/**
+ * SLIDER route evidence: the piece's matched home, from the region capture
+ * and the piece's own measured box (both crops in IMAGE coordinates — page
+ * minus the region origin). Pure geometry on Sobel edge planes; no model.
+ */
+export async function templateMatchPiece({ stateRoot, image, pieceCrop, searchBand } = {}) {
+  if (!Buffer.isBuffer(image) || !pieceCrop || !searchBand) {
+    fail('solver_match_input_invalid', 'template matching needs the capture, the piece crop and the search band');
+  }
+  const entry = await loadSolverModels({ stateRoot });
+  const { toGrayscale, sobel, matchTemplateX } = await import('./pure/challenge-solver.mjs');
+  const regionRaw = await decodePng(entry, image);
+  const plane = { data: sobel(toGrayscale(regionRaw.data, regionRaw.width, regionRaw.height), regionRaw.width, regionRaw.height),
+    width: regionRaw.width, height: regionRaw.height };
+  const pieceRaw = await cropRaw(entry, image, pieceCrop);
+  const piece = { data: sobel(toGrayscale(pieceRaw.data, pieceRaw.width, pieceRaw.height), pieceRaw.width, pieceRaw.height),
+    width: pieceRaw.width, height: pieceRaw.height };
+  return matchTemplateX({ plane, template: piece, yBand: searchBand });
+}
+
+// The sha256 of a store file, for the setup tool's manifest and any future
+// full re-verification. Exported because the installer shares the pin.
+export function sha256File(path) {
+  return createHash('sha256').update(readFileSync(path)).digest('hex');
+}

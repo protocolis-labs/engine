@@ -1,0 +1,2210 @@
+{
+  "schema": "apc-entity-constituents.r4",
+  "revision": "TDG-r7",
+  "scope": "Short ENTITY/ATTRIBUTE constituents and role-checked readback frames; no site dictionary or corpus lookup.",
+  "lexicons": {
+    "name_connectors": [
+      "of",
+      "the",
+      "de",
+      "van",
+      "von",
+      "del",
+      "la",
+      "du",
+      "des",
+      "da",
+      "di",
+      "for"
+    ],
+    "name_units": [
+      "museum",
+      "museums",
+      "restaurant",
+      "head",
+      "office",
+      "headquarters",
+      "press",
+      "box",
+      "visitor",
+      "center",
+      "centre",
+      "library",
+      "department",
+      "admissions",
+      "registrar",
+      "main",
+      "international",
+      "undergraduate",
+      "graduate",
+      "media",
+      "relations",
+      "disability",
+      "liaison",
+      "public",
+      "information",
+      "national",
+      "building",
+      "campus",
+      "reading",
+      "rooms",
+      "gardens",
+      "secretariat",
+      "registry",
+      "contact",
+      "switchboard",
+      "history",
+      "branch",
+      "finance",
+      "human",
+      "resources",
+      "membership",
+      "customer",
+      "service",
+      "services",
+      "supporter",
+      "enquiries"
+    ],
+    "contact_purpose_words": [
+      "main",
+      "public",
+      "general",
+      "enquiries",
+      "inquiries",
+      "information",
+      "info",
+      "contact",
+      "switchboard",
+      "customer",
+      "service",
+      "services",
+      "supporter",
+      "care",
+      "press",
+      "office",
+      "international",
+      "museum",
+      "restaurant",
+      "box",
+      "visitor",
+      "entrance",
+      "undergraduate",
+      "graduate",
+      "admissions",
+      "media",
+      "relations",
+      "membership",
+      "disability",
+      "liaison",
+      "secretariat",
+      "animal",
+      "cruelty",
+      "reporting",
+      "reservations",
+      "team",
+      "university"
+    ],
+    "source_adjectives": [
+      "published",
+      "listed",
+      "official",
+      "stated",
+      "recorded",
+      "shown"
+    ],
+    "phone_heads": [
+      "phone number",
+      "telephone number",
+      "contact phone number",
+      "phone",
+      "telephone"
+    ],
+    "title_heads": [
+      "title",
+      "job title",
+      "institutional title",
+      "organizational title",
+      "role",
+      "leadership title",
+      "university leadership title",
+      "university title"
+    ],
+    "weekdays": [
+      "monday",
+      "tuesday",
+      "wednesday",
+      "thursday",
+      "friday",
+      "saturday",
+      "sunday"
+    ],
+    "never_entity_words": [
+      "not",
+      "no",
+      "never",
+      "without",
+      "except",
+      "excluding",
+      "only",
+      "neither",
+      "nor",
+      "unless",
+      "or",
+      "either",
+      "all",
+      "every",
+      "each",
+      "any",
+      "both",
+      "some",
+      "most",
+      "least",
+      "first",
+      "last",
+      "next",
+      "top",
+      "bottom",
+      "exactly",
+      "approximately",
+      "more",
+      "less",
+      "best",
+      "highest",
+      "cheapest",
+      "newest",
+      "latest",
+      "recent",
+      "popular",
+      "today",
+      "tonight",
+      "tomorrow",
+      "upcoming",
+      "current",
+      "past",
+      "ago",
+      "before",
+      "after",
+      "since",
+      "between",
+      "within",
+      "during",
+      "week",
+      "month",
+      "year",
+      "total",
+      "per",
+      "nightly",
+      "including",
+      "taxes",
+      "fees",
+      "buy",
+      "book",
+      "reserve",
+      "secure",
+      "order",
+      "submit",
+      "subscribe",
+      "register",
+      "sign",
+      "login",
+      "purchase",
+      "apply",
+      "add",
+      "download",
+      "open",
+      "click",
+      "compare",
+      "then",
+      "sum",
+      "average",
+      "count",
+      "and",
+      "if",
+      "that",
+      "which",
+      "with",
+      "from",
+      "by",
+      "to",
+      "at",
+      "in",
+      "on",
+      "as",
+      "using",
+      "according",
+      "email",
+      "send",
+      "call",
+      "delete",
+      "cancel",
+      "recommend",
+      "suggest",
+      "look",
+      "tell",
+      "give",
+      "show",
+      "list",
+      "what",
+      "where",
+      "does",
+      "is",
+      "are",
+      "have",
+      "hold",
+      "should",
+      "must",
+      "can",
+      "could",
+      "would",
+      "will",
+      "please",
+      "kindly",
+      "search",
+      "find",
+      "report",
+      "need",
+      "get",
+      "title",
+      "address",
+      "phone",
+      "number",
+      "hours",
+      "start",
+      "end",
+      "when",
+      "whenever",
+      "wherever",
+      "whether",
+      "provided",
+      "providing",
+      "than",
+      "cheaper",
+      "newer",
+      "older",
+      "earlier",
+      "later",
+      "fewer",
+      "larger",
+      "smaller",
+      "better",
+      "worse",
+      "rated",
+      "top-rated",
+      "recommended",
+      "nearest",
+      "closest",
+      "free",
+      "fee",
+      "cost",
+      "maximum",
+      "minimum",
+      "lesser",
+      "greater",
+      "equal",
+      "same",
+      "different",
+      "else",
+      "otherwise",
+      "instead",
+      "until",
+      "over",
+      "under",
+      "above",
+      "below",
+      "exclude",
+      "excepting",
+      "exclusive",
+      "limited",
+      "limit",
+      "conditional",
+      "subject"
+    ],
+    "attribute_modifiers": [
+      "published",
+      "listed",
+      "official",
+      "stated",
+      "recorded",
+      "shown",
+      "full",
+      "complete"
+    ],
+    "title_modifiers": [
+      "current",
+      "exact",
+      "official",
+      "listed",
+      "published"
+    ],
+    "address_heads": [
+      "address",
+      "street address",
+      "postal address"
+    ],
+    "address_bases": [
+      "visitor",
+      "visitor entrance",
+      "postal",
+      "public entrance"
+    ],
+    "address_purposes": [
+      "main",
+      "head office",
+      "headquarters",
+      "national headquarters",
+      "main campus",
+      "visitor center",
+      "main visitor center"
+    ],
+    "address_branch_heads": [
+      "Library",
+      "Building",
+      "Campus",
+      "Museum",
+      "Center",
+      "Centre",
+      "Office"
+    ],
+    "phone_branch_heads": [
+      "Library",
+      "Office",
+      "Center",
+      "Centre",
+      "Secretariat",
+      "Building"
+    ],
+    "hours_heads": [
+      "hours",
+      "opening hours",
+      "business hours",
+      "operating hours"
+    ],
+    "office_qualifiers": [
+      "admissions office",
+      "undergraduate admissions office",
+      "graduate admissions office",
+      "registrar office",
+      "registrar",
+      "head office",
+      "main office",
+      "press office",
+      "media relations office",
+      "public information office",
+      "international press office",
+      "international secretariat",
+      "secretariat",
+      "academic registry",
+      "registry",
+      "disability liaison office",
+      "box office",
+      "visitor center",
+      "visitor centre",
+      "main visitor center",
+      "main visitor centre",
+      "customer service department",
+      "customer services department",
+      "membership office",
+      "finance department",
+      "human resources department",
+      "department of admissions",
+      "media office",
+      "media relations department",
+      "public relations department",
+      "student services office",
+      "student admissions office",
+      "membership department",
+      "finance office",
+      "human resources office",
+      "customer enquiries office",
+      "supporter services department",
+      "central branch",
+      "main branch"
+    ],
+    "identity_address_qualifiers": [
+      "head office",
+      "headquarters",
+      "national headquarters",
+      "main campus",
+      "visitor center",
+      "main visitor center"
+    ],
+    "main_contact_purposes_r7": [
+      "main public",
+      "main visitor",
+      "main public visitor",
+      "main public customer enquiries",
+      "main public customer inquiries",
+      "main university switchboard"
+    ]
+  },
+  "slots": {
+    "entityR3": {
+      "reader": "readEntityR3Slot",
+      "constraint": "Typed complete constituent; unsupported modifiers consume nothing."
+    },
+    "entityPlaceR3": {
+      "reader": "readEntityR3Slot",
+      "constraint": "Typed complete constituent; unsupported modifiers consume nothing."
+    },
+    "entityUnpossessedR3": {
+      "reader": "readEntityR3Slot",
+      "constraint": "Typed complete constituent; unsupported modifiers consume nothing."
+    },
+    "entityAttributesR3": {
+      "reader": "readEntityR3Slot",
+      "constraint": "Typed complete constituent; unsupported modifiers consume nothing."
+    },
+    "entityPlainAttributesR3": {
+      "reader": "readEntityR3Slot",
+      "constraint": "Typed complete constituent; unsupported modifiers consume nothing."
+    },
+    "entityPurposeR3": {
+      "reader": "readEntityR3Slot",
+      "constraint": "Typed complete constituent; unsupported modifiers consume nothing."
+    },
+    "entityUnpossessedAttributesR3": {
+      "reader": "readEntityR3Slot",
+      "constraint": "Complete attribute with no capitalized branch/locality prefix; those require a possessive or relational boundary."
+    },
+    "entityQuestionNameR3": {
+      "reader": "readEntityR3Slot",
+      "constraint": "Named question subject; an explicit possessive contact purpose is reserved for the purpose constituent."
+    },
+    "entityOfficeNameR4": {
+      "reader": "readEntityR3Slot",
+      "constraint": "A complete member of the closed office/departments qualifier list; bound to an explicit named organization by the entitySubjectR3 relation."
+    },
+    "entityDayHoursR4": {
+      "reader": "readEntityR3Slot",
+      "constraint": "Closed weekday only, carried as regular schedule day with closed status and qualifications."
+    },
+    "entityDeterminerR4": {
+      "reader": "readEntityR3Slot",
+      "constraint": "Exactly lowercase grammatical the; capital The remains a verbatim entity-name component."
+    }
+  },
+  "rules": {
+    "entityPossessiveR3": [
+      {
+        "seq": [
+          "'s"
+        ]
+      },
+      {
+        "seq": [
+          "'"
+        ]
+      }
+    ],
+    "entityOfForR3": [
+      {
+        "seq": [
+          "of"
+        ]
+      },
+      {
+        "seq": [
+          "for"
+        ]
+      },
+      {
+        "seq": [
+          "at"
+        ]
+      }
+    ],
+    "entityNamedR3": [
+      {
+        "seq": [
+          {
+            "slot": "entityR3",
+            "as": "entityName"
+          }
+        ]
+      },
+      {
+        "seq": [
+          {
+            "slot": "entityDeterminerR4",
+            "as": "entityDeterminerR4"
+          },
+          {
+            "slot": "entityR3",
+            "as": "entityName"
+          }
+        ]
+      },
+      {
+        "seq": [
+          {
+            "slot": "quoted",
+            "as": "entityName"
+          }
+        ]
+      }
+    ],
+    "entityOrganizationR3": [
+      {
+        "seq": [
+          {
+            "slot": "entityR3",
+            "as": "organization"
+          }
+        ]
+      },
+      {
+        "seq": [
+          {
+            "slot": "entityDeterminerR4",
+            "as": "entityDeterminerR4"
+          },
+          {
+            "slot": "entityR3",
+            "as": "organization"
+          }
+        ]
+      }
+    ],
+    "entitySubjectR3": [
+      {
+        "seq": [
+          {
+            "ref": "entityNamedR3"
+          }
+        ]
+      },
+      {
+        "seq": [
+          {
+            "ref": "entityNamedR3"
+          },
+          "in",
+          {
+            "slot": "entityPlaceR3",
+            "as": "entityCity"
+          }
+        ]
+      },
+      {
+        "seq": [
+          {
+            "ref": "entityNamedR3"
+          },
+          "on",
+          {
+            "slot": "entityPlaceR3",
+            "as": "entityStreet"
+          },
+          "in",
+          {
+            "slot": "entityPlaceR3",
+            "as": "entityCity"
+          }
+        ]
+      },
+      {
+        "seq": [
+          {
+            "slot": "entityOfficeNameR4",
+            "as": "entityName"
+          },
+          "at",
+          {
+            "ref": "entityOrganizationR3"
+          }
+        ]
+      },
+      {
+        "seq": [
+          {
+            "slot": "entityDeterminerR4",
+            "as": "entityDeterminerR4"
+          },
+          {
+            "slot": "entityOfficeNameR4",
+            "as": "entityName"
+          },
+          "at",
+          {
+            "ref": "entityOrganizationR3"
+          }
+        ]
+      },
+      {
+        "seq": [
+          {
+            "slot": "entityOfficeNameR4",
+            "as": "entityName"
+          },
+          "of",
+          {
+            "ref": "entityOrganizationR3"
+          }
+        ]
+      },
+      {
+        "seq": [
+          {
+            "slot": "entityDeterminerR4",
+            "as": "entityDeterminerR4"
+          },
+          {
+            "slot": "entityOfficeNameR4",
+            "as": "entityName"
+          },
+          "of",
+          {
+            "ref": "entityOrganizationR3"
+          }
+        ]
+      }
+    ],
+    "entityAttrR3": [
+      {
+        "seq": [
+          {
+            "slot": "entityAttributesR3",
+            "as": "attributes"
+          }
+        ]
+      }
+    ],
+    "entityAtOrganizationR3": [
+      {
+        "seq": [
+          "at",
+          {
+            "ref": "entityOrganizationR3"
+          }
+        ]
+      }
+    ],
+    "entityPurposeR3": [
+      {
+        "seq": [
+          "for",
+          {
+            "slot": "entityPurposeR3",
+            "as": "entityAttributePurpose"
+          }
+        ]
+      },
+      {
+        "seq": [
+          "for its",
+          {
+            "slot": "entityPurposeR3",
+            "as": "entityAttributePurpose"
+          }
+        ]
+      }
+    ],
+    "entityLocationR3": [
+      {
+        "seq": [
+          "in",
+          {
+            "slot": "entityPlaceR3",
+            "as": "entityCity"
+          }
+        ]
+      },
+      {
+        "seq": [
+          "for its",
+          {
+            "slot": "entityPlaceR3",
+            "as": "entityCity"
+          },
+          "location"
+        ]
+      },
+      {
+        "seq": [
+          "for its",
+          {
+            "slot": "entityPlaceR3",
+            "as": "entityCity"
+          },
+          "site"
+        ]
+      }
+    ],
+    "entityPublicationVerbR3": [
+      {
+        "seq": [
+          "give"
+        ]
+      },
+      {
+        "seq": [
+          "publish"
+        ]
+      },
+      {
+        "seq": [
+          "list"
+        ]
+      },
+      {
+        "seq": [
+          "show"
+        ]
+      },
+      {
+        "seq": [
+          "state"
+        ]
+      }
+    ],
+    "entityTitleVerbR3": [
+      {
+        "seq": [
+          "hold"
+        ]
+      },
+      {
+        "seq": [
+          "have"
+        ]
+      }
+    ],
+    "entityFactR3": [
+      {
+        "seq": [
+          {
+            "ref": "entityAttrR3"
+          },
+          {
+            "ref": "entityOfForR3"
+          },
+          {
+            "ref": "entitySubjectR3"
+          }
+        ]
+      },
+      {
+        "seq": [
+          {
+            "ref": "entitySubjectR3"
+          },
+          {
+            "ref": "entityPossessiveR3"
+          },
+          {
+            "ref": "entityAttrR3"
+          },
+          {
+            "optional": {
+              "ref": "entityAtOrganizationR3"
+            }
+          },
+          {
+            "optional": {
+              "ref": "entityLocationR3"
+            }
+          }
+        ]
+      },
+      {
+        "seq": [
+          {
+            "slot": "entityUnpossessedR3",
+            "as": "entityName"
+          },
+          {
+            "slot": "entityUnpossessedAttributesR3",
+            "as": "attributes"
+          }
+        ]
+      },
+      {
+        "seq": [
+          {
+            "ref": "entityAttrR3"
+          },
+          "does",
+          {
+            "ref": "entitySubjectR3"
+          },
+          {
+            "ref": "entityPublicationVerbR3"
+          },
+          {
+            "optional": {
+              "ref": "entityPurposeR3"
+            }
+          },
+          {
+            "optional": {
+              "ref": "entityLocationR3"
+            }
+          }
+        ]
+      },
+      {
+        "seq": [
+          {
+            "ref": "entityAttrR3"
+          },
+          "does",
+          {
+            "ref": "entitySubjectR3"
+          },
+          {
+            "ref": "entityTitleVerbR3"
+          },
+          {
+            "optional": {
+              "ref": "entityAtOrganizationR3"
+            }
+          }
+        ]
+      },
+      {
+        "seq": [
+          {
+            "ref": "entityAttrR3"
+          },
+          "is listed for",
+          {
+            "ref": "entitySubjectR3"
+          }
+        ]
+      },
+      {
+        "seq": [
+          {
+            "ref": "entityAttrR3"
+          },
+          "is published for",
+          {
+            "slot": "entityPurposeR3",
+            "as": "entityAttributePurpose"
+          },
+          "at",
+          {
+            "ref": "entitySubjectR3"
+          }
+        ]
+      },
+      {
+        "seq": [
+          {
+            "ref": "entityAttrR3"
+          },
+          "is listed for",
+          {
+            "slot": "entityPurposeR3",
+            "as": "entityAttributePurpose"
+          },
+          "at",
+          {
+            "ref": "entitySubjectR3"
+          }
+        ]
+      },
+      {
+        "seq": [
+          {
+            "ref": "entityAttrR3"
+          },
+          "assigned to",
+          {
+            "ref": "entitySubjectR3"
+          }
+        ]
+      },
+      {
+        "seq": [
+          {
+            "ref": "entityAttrR3"
+          },
+          "used for",
+          {
+            "ref": "entitySubjectR3"
+          }
+        ]
+      },
+      {
+        "seq": [
+          {
+            "ref": "entityAttrR3"
+          },
+          "—",
+          {
+            "ref": "entitySubjectR3"
+          }
+        ]
+      },
+      {
+        "seq": [
+          {
+            "ref": "entityAttrR3"
+          },
+          {
+            "ref": "entityOfForR3"
+          },
+          {
+            "ref": "entitySubjectR3"
+          },
+          {
+            "optional": {
+              "ref": "entityAtOrganizationR3"
+            }
+          }
+        ]
+      },
+      {
+        "seq": [
+          {
+            "ref": "entityHourNounR4"
+          },
+          {
+            "ref": "entityOfForR3"
+          },
+          {
+            "ref": "entitySubjectR3"
+          },
+          {
+            "ref": "entityOnDayR4"
+          }
+        ]
+      }
+    ],
+    "constituentEntityR3": [
+      {
+        "seq": [
+          {
+            "ref": "entityFactR3"
+          }
+        ],
+        "set": {
+          "mode": "entity"
+        }
+      }
+    ],
+    "constituentEntityFrameR3": [
+      {
+        "seq": [
+          "including the postcode"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityIncludePostalCode": true,
+          "entityFrameRole": "address"
+        }
+      },
+      {
+        "seq": [
+          "including its postcode"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityIncludePostalCode": true,
+          "entityFrameRole": "address"
+        }
+      },
+      {
+        "seq": [
+          "including postcode"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityIncludePostalCode": true,
+          "entityFrameRole": "address"
+        }
+      },
+      {
+        "seq": [
+          "including the postal code"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityIncludePostalCode": true,
+          "entityFrameRole": "address"
+        }
+      },
+      {
+        "seq": [
+          "including the ZIP code"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityIncludePostalCode": true,
+          "entityFrameRole": "address"
+        }
+      },
+      {
+        "seq": [
+          "with the postcode"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityIncludePostalCode": true,
+          "entityFrameRole": "address"
+        }
+      },
+      {
+        "seq": [
+          "with postcode"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityIncludePostalCode": true,
+          "entityFrameRole": "address"
+        }
+      },
+      {
+        "seq": [
+          "with the postcode also"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityIncludePostalCode": true,
+          "entityFrameRole": "address"
+        }
+      },
+      {
+        "seq": [
+          "with the postal code"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityIncludePostalCode": true,
+          "entityFrameRole": "address"
+        }
+      },
+      {
+        "seq": [
+          "with the ZIP code"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityIncludePostalCode": true,
+          "entityFrameRole": "address"
+        }
+      },
+      {
+        "seq": [
+          "postcode too"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityIncludePostalCode": true,
+          "entityFrameRole": "address"
+        }
+      },
+      {
+        "seq": [
+          "incl postcode"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityIncludePostalCode": true,
+          "entityFrameRole": "address"
+        }
+      },
+      {
+        "seq": [
+          "and postcode"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityIncludePostalCode": true,
+          "entityFrameRole": "address"
+        }
+      },
+      {
+        "seq": [
+          "and postal code"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityIncludePostalCode": true,
+          "entityFrameRole": "address"
+        }
+      },
+      {
+        "seq": [
+          "include the postcode"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityIncludePostalCode": true,
+          "entityFrameRole": "address"
+        }
+      },
+      {
+        "seq": [
+          "include the postal code"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityIncludePostalCode": true,
+          "entityFrameRole": "address"
+        }
+      },
+      {
+        "seq": [
+          "include the ZIP code"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityIncludePostalCode": true,
+          "entityFrameRole": "address"
+        }
+      },
+      {
+        "seq": [
+          "include the Singapore postal code"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityIncludePostalCode": true,
+          "entityFrameRole": "address"
+        }
+      },
+      {
+        "seq": [
+          "with all the address parts shown there"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityFullAddress": true,
+          "entityFrameRole": "address"
+        }
+      },
+      {
+        "seq": [
+          "give me the full address"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityFullAddress": true,
+          "entityFrameRole": "address"
+        }
+      },
+      {
+        "seq": [
+          "give the full address"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityFullAddress": true,
+          "entityFrameRole": "address"
+        }
+      },
+      {
+        "seq": [
+          "provide the full address"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityFullAddress": true,
+          "entityFrameRole": "address"
+        }
+      },
+      {
+        "seq": [
+          "tell me the full address"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityFullAddress": true,
+          "entityFrameRole": "address"
+        }
+      },
+      {
+        "seq": [
+          "just address"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityOnlyRole": "address",
+          "entityFrameRole": "address"
+        }
+      },
+      {
+        "seq": [
+          "just the address"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityOnlyRole": "address",
+          "entityFrameRole": "address"
+        }
+      },
+      {
+        "seq": [
+          "the address only"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityOnlyAddressLikeR3": true
+        }
+      },
+      {
+        "seq": [
+          "address only"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityOnlyAddressLikeR3": true
+        }
+      },
+      {
+        "seq": [
+          "give the address only"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityOnlyAddressLikeR3": true
+        }
+      },
+      {
+        "seq": [
+          "number only"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityOnlyRole": "phone",
+          "entityFrameRole": "phone"
+        }
+      },
+      {
+        "seq": [
+          "just the number"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityOnlyRole": "phone",
+          "entityFrameRole": "phone"
+        }
+      },
+      {
+        "seq": [
+          "just this number"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityOnlyRole": "phone",
+          "entityFrameRole": "phone"
+        }
+      },
+      {
+        "seq": [
+          "just the number is enough for me"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityOnlyRole": "phone",
+          "entityFrameRole": "phone"
+        }
+      },
+      {
+        "seq": [
+          "show the number"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityOnlyRole": "phone",
+          "entityFrameRole": "phone"
+        }
+      },
+      {
+        "seq": [
+          "tell me the number"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityOnlyRole": "phone",
+          "entityFrameRole": "phone"
+        }
+      },
+      {
+        "seq": [
+          "give me the number"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityOnlyRole": "phone",
+          "entityFrameRole": "phone"
+        }
+      },
+      {
+        "seq": [
+          "reproduce the number"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityOnlyRole": "phone",
+          "entityFrameRole": "phone"
+        }
+      },
+      {
+        "seq": [
+          "with its country code, if shown"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityRetainCountryCode": true,
+          "entityFrameRole": "phone"
+        }
+      },
+      {
+        "seq": [
+          "with the country code, if shown"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityRetainCountryCode": true,
+          "entityFrameRole": "phone"
+        }
+      },
+      {
+        "seq": [
+          "preserving the country code if displayed"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityRetainCountryCode": true,
+          "entityFrameRole": "phone"
+        }
+      },
+      {
+        "seq": [
+          "retain the country code if shown"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityRetainCountryCode": true,
+          "entityFrameRole": "phone"
+        }
+      },
+      {
+        "seq": [
+          "just listed title"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityExactWording": true,
+          "entityFrameRole": "person_title"
+        }
+      },
+      {
+        "seq": [
+          "quote it"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityExactWording": true,
+          "entityFrameRole": "person_title"
+        }
+      },
+      {
+        "seq": [
+          "reproduce the title as written"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityExactWording": true,
+          "entityFrameRole": "person_title"
+        }
+      },
+      {
+        "seq": [
+          "use the wording on the official site"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityExactWording": true,
+          "entityFrameRole": "person_title"
+        }
+      },
+      {
+        "seq": [
+          "as the university writes it"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityExactWording": true,
+          "entityFrameRole": "person_title"
+        }
+      },
+      {
+        "seq": [
+          "tell me the wording there"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityExactWording": true,
+          "entityFrameRole": "person_title"
+        }
+      },
+      {
+        "seq": [
+          "using what the organization itself calls her"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityExactWording": true,
+          "entityFrameRole": "person_title"
+        }
+      },
+      {
+        "seq": [
+          "give me the wording for a school report"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityExactWording": true,
+          "entityFrameRole": "person_title"
+        }
+      },
+      {
+        "seq": [
+          "tell me the email address"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityFrameRole": "organizational_email"
+        }
+      },
+      {
+        "seq": [
+          "show the email address"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityFrameRole": "organizational_email"
+        }
+      },
+      {
+        "seq": [
+          "give me the email address"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityFrameRole": "organizational_email"
+        }
+      },
+      {
+        "seq": [
+          "give it to me"
+        ],
+        "set": {
+          "requiredMode": "entity"
+        }
+      },
+      {
+        "seq": [
+          "give it"
+        ],
+        "set": {
+          "requiredMode": "entity"
+        }
+      },
+      {
+        "seq": [
+          "tell me it"
+        ],
+        "set": {
+          "requiredMode": "entity"
+        }
+      },
+      {
+        "seq": [
+          "tell me what it is"
+        ],
+        "set": {
+          "requiredMode": "entity"
+        }
+      },
+      {
+        "seq": [
+          "report it"
+        ],
+        "set": {
+          "requiredMode": "entity"
+        }
+      },
+      {
+        "seq": [
+          "show it"
+        ],
+        "set": {
+          "requiredMode": "entity"
+        }
+      },
+      {
+        "seq": [
+          "reproduce it"
+        ],
+        "set": {
+          "requiredMode": "entity"
+        }
+      },
+      {
+        "seq": [
+          "if it isn't published, say so"
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "answerPolicy": "report_unavailable_without_certifying_absence"
+        }
+      },
+      {
+        "seq": [
+          {
+            "ref": "entityTitleSourceRelationR4"
+          },
+          {
+            "ref": "entitySourceBrandR4"
+          },
+          {
+            "ref": "entityOfficialSourceHeadR4"
+          },
+          {
+            "ref": "entitySourceHostBinderR4"
+          },
+          {
+            "slot": "siteHostR3",
+            "as": "siteMention"
+          }
+        ],
+        "set": {
+          "requiredMode": "entity",
+          "entityFrameRole": "person_title"
+        }
+      }
+    ],
+    "entitySeparatedAttributeR3": [
+      {
+        "seq": [
+          {
+            "ref": "entityAttrR3"
+          }
+        ],
+        "set": {
+          "mode": "entity"
+        }
+      }
+    ],
+    "entitySeparatedSubjectR3": [
+      {
+        "seq": [
+          {
+            "ref": "entitySubjectR3"
+          }
+        ],
+        "set": {
+          "mode": "entity"
+        }
+      }
+    ],
+    "constituentEntityQuestionAttributeR3": [
+      {
+        "seq": [
+          {
+            "ref": "entityAttrR3"
+          },
+          "does"
+        ],
+        "set": {
+          "mode": "entity",
+          "entityQuestionAttributeR3": true
+        }
+      }
+    ],
+    "constituentEntityQuestionSubjectR3": [
+      {
+        "seq": [
+          "give for",
+          {
+            "ref": "entityQuestionSubjectR3"
+          }
+        ],
+        "set": {
+          "mode": "entity",
+          "entityQuestionSubjectR3": true
+        }
+      },
+      {
+        "seq": [
+          "give to",
+          {
+            "ref": "entityQuestionSubjectR3"
+          }
+        ],
+        "set": {
+          "mode": "entity",
+          "entityQuestionSubjectR3": true
+        }
+      },
+      {
+        "seq": [
+          "give",
+          {
+            "ref": "entityQuestionSubjectR3"
+          }
+        ],
+        "set": {
+          "mode": "entity",
+          "entityQuestionSubjectR3": true
+        }
+      },
+      {
+        "seq": [
+          "give for",
+          {
+            "slot": "entityPurposeR3",
+            "as": "entityAttributePurpose"
+          },
+          "to",
+          {
+            "ref": "entityQuestionSubjectR3"
+          }
+        ],
+        "set": {
+          "mode": "entity",
+          "entityQuestionSubjectR3": true
+        }
+      },
+      {
+        "seq": [
+          "publish for",
+          {
+            "ref": "entityQuestionSubjectR3"
+          }
+        ],
+        "set": {
+          "mode": "entity",
+          "entityQuestionSubjectR3": true
+        }
+      },
+      {
+        "seq": [
+          "publish to",
+          {
+            "ref": "entityQuestionSubjectR3"
+          }
+        ],
+        "set": {
+          "mode": "entity",
+          "entityQuestionSubjectR3": true
+        }
+      },
+      {
+        "seq": [
+          "publish",
+          {
+            "ref": "entityQuestionSubjectR3"
+          }
+        ],
+        "set": {
+          "mode": "entity",
+          "entityQuestionSubjectR3": true
+        }
+      },
+      {
+        "seq": [
+          "publish for",
+          {
+            "slot": "entityPurposeR3",
+            "as": "entityAttributePurpose"
+          },
+          "to",
+          {
+            "ref": "entityQuestionSubjectR3"
+          }
+        ],
+        "set": {
+          "mode": "entity",
+          "entityQuestionSubjectR3": true
+        }
+      },
+      {
+        "seq": [
+          "list for",
+          {
+            "ref": "entityQuestionSubjectR3"
+          }
+        ],
+        "set": {
+          "mode": "entity",
+          "entityQuestionSubjectR3": true
+        }
+      },
+      {
+        "seq": [
+          "list to",
+          {
+            "ref": "entityQuestionSubjectR3"
+          }
+        ],
+        "set": {
+          "mode": "entity",
+          "entityQuestionSubjectR3": true
+        }
+      },
+      {
+        "seq": [
+          "list",
+          {
+            "ref": "entityQuestionSubjectR3"
+          }
+        ],
+        "set": {
+          "mode": "entity",
+          "entityQuestionSubjectR3": true
+        }
+      },
+      {
+        "seq": [
+          "list for",
+          {
+            "slot": "entityPurposeR3",
+            "as": "entityAttributePurpose"
+          },
+          "to",
+          {
+            "ref": "entityQuestionSubjectR3"
+          }
+        ],
+        "set": {
+          "mode": "entity",
+          "entityQuestionSubjectR3": true
+        }
+      },
+      {
+        "seq": [
+          "show for",
+          {
+            "ref": "entityQuestionSubjectR3"
+          }
+        ],
+        "set": {
+          "mode": "entity",
+          "entityQuestionSubjectR3": true
+        }
+      },
+      {
+        "seq": [
+          "show to",
+          {
+            "ref": "entityQuestionSubjectR3"
+          }
+        ],
+        "set": {
+          "mode": "entity",
+          "entityQuestionSubjectR3": true
+        }
+      },
+      {
+        "seq": [
+          "show",
+          {
+            "ref": "entityQuestionSubjectR3"
+          }
+        ],
+        "set": {
+          "mode": "entity",
+          "entityQuestionSubjectR3": true
+        }
+      },
+      {
+        "seq": [
+          "show for",
+          {
+            "slot": "entityPurposeR3",
+            "as": "entityAttributePurpose"
+          },
+          "to",
+          {
+            "ref": "entityQuestionSubjectR3"
+          }
+        ],
+        "set": {
+          "mode": "entity",
+          "entityQuestionSubjectR3": true
+        }
+      },
+      {
+        "seq": [
+          "state for",
+          {
+            "ref": "entityQuestionSubjectR3"
+          }
+        ],
+        "set": {
+          "mode": "entity",
+          "entityQuestionSubjectR3": true
+        }
+      },
+      {
+        "seq": [
+          "state to",
+          {
+            "ref": "entityQuestionSubjectR3"
+          }
+        ],
+        "set": {
+          "mode": "entity",
+          "entityQuestionSubjectR3": true
+        }
+      },
+      {
+        "seq": [
+          "state",
+          {
+            "ref": "entityQuestionSubjectR3"
+          }
+        ],
+        "set": {
+          "mode": "entity",
+          "entityQuestionSubjectR3": true
+        }
+      },
+      {
+        "seq": [
+          "state for",
+          {
+            "slot": "entityPurposeR3",
+            "as": "entityAttributePurpose"
+          },
+          "to",
+          {
+            "ref": "entityQuestionSubjectR3"
+          }
+        ],
+        "set": {
+          "mode": "entity",
+          "entityQuestionSubjectR3": true
+        }
+      },
+      {
+        "seq": [
+          "give for",
+          {
+            "ref": "entityNamedR3"
+          },
+          {
+            "ref": "entityPossessiveR3"
+          },
+          {
+            "slot": "entityPurposeR3",
+            "as": "entityAttributePurpose"
+          }
+        ],
+        "set": {
+          "mode": "entity",
+          "entityQuestionSubjectR3": true
+        }
+      },
+      {
+        "seq": [
+          "publish for",
+          {
+            "ref": "entityNamedR3"
+          },
+          {
+            "ref": "entityPossessiveR3"
+          },
+          {
+            "slot": "entityPurposeR3",
+            "as": "entityAttributePurpose"
+          }
+        ],
+        "set": {
+          "mode": "entity",
+          "entityQuestionSubjectR3": true
+        }
+      },
+      {
+        "seq": [
+          "list for",
+          {
+            "ref": "entityNamedR3"
+          },
+          {
+            "ref": "entityPossessiveR3"
+          },
+          {
+            "slot": "entityPurposeR3",
+            "as": "entityAttributePurpose"
+          }
+        ],
+        "set": {
+          "mode": "entity",
+          "entityQuestionSubjectR3": true
+        }
+      },
+      {
+        "seq": [
+          "show for",
+          {
+            "ref": "entityNamedR3"
+          },
+          {
+            "ref": "entityPossessiveR3"
+          },
+          {
+            "slot": "entityPurposeR3",
+            "as": "entityAttributePurpose"
+          }
+        ],
+        "set": {
+          "mode": "entity",
+          "entityQuestionSubjectR3": true
+        }
+      },
+      {
+        "seq": [
+          "state for",
+          {
+            "ref": "entityNamedR3"
+          },
+          {
+            "ref": "entityPossessiveR3"
+          },
+          {
+            "slot": "entityPurposeR3",
+            "as": "entityAttributePurpose"
+          }
+        ],
+        "set": {
+          "mode": "entity",
+          "entityQuestionSubjectR3": true
+        }
+      }
+    ],
+    "constituentEntityWhereSubjectR3": [
+      {
+        "seq": [
+          "where is",
+          {
+            "ref": "entitySubjectR3"
+          }
+        ],
+        "set": {
+          "mode": "entity",
+          "entityWhereQuestionR3": true
+        }
+      }
+    ],
+    "constituentEntityWhereAttributeR3": [
+      {
+        "seq": [
+          "street address listed"
+        ],
+        "set": {
+          "mode": "entity",
+          "attributes": [
+            {
+              "role": "address"
+            }
+          ],
+          "entityWhereAnswerR3": true
+        }
+      },
+      {
+        "seq": [
+          "address listed"
+        ],
+        "set": {
+          "mode": "entity",
+          "attributes": [
+            {
+              "role": "address"
+            }
+          ],
+          "entityWhereAnswerR3": true
+        }
+      }
+    ],
+    "entityQuestionSubjectR3": [
+      {
+        "seq": [
+          {
+            "slot": "entityQuestionNameR3",
+            "as": "entityName"
+          }
+        ]
+      },
+      {
+        "seq": [
+          {
+            "slot": "entityDeterminerR4",
+            "as": "entityDeterminerR4"
+          },
+          {
+            "slot": "entityQuestionNameR3",
+            "as": "entityName"
+          }
+        ]
+      }
+    ],
+    "constituentEntityAdditionalAttributeR3": [
+      {
+        "seq": [
+          "along with its",
+          {
+            "ref": "entityAttrR3"
+          }
+        ],
+        "set": {
+          "mode": "entity",
+          "entityAnaphorAttributeR3": true
+        }
+      },
+      {
+        "seq": [
+          "and its",
+          {
+            "ref": "entityAttrR3"
+          }
+        ],
+        "set": {
+          "mode": "entity",
+          "entityAnaphorAttributeR3": true
+        }
+      }
+    ],
+    "entityHourNounR4": [
+      {
+        "seq": [
+          "hours"
+        ]
+      },
+      {
+        "seq": [
+          "opening hours"
+        ]
+      },
+      {
+        "seq": [
+          "business hours"
+        ]
+      },
+      {
+        "seq": [
+          "operating hours"
+        ]
+      }
+    ],
+    "entityOnDayR4": [
+      {
+        "seq": [
+          "on",
+          {
+            "slot": "entityDayHoursR4",
+            "as": "attributes"
+          }
+        ]
+      },
+      {
+        "seq": [
+          "for",
+          {
+            "slot": "entityDayHoursR4",
+            "as": "attributes"
+          }
+        ]
+      }
+    ],
+    "entityTitleSourceRelationR4": [
+      {
+        "seq": [
+          "from"
+        ]
+      },
+      {
+        "seq": [
+          "on"
+        ]
+      },
+      {
+        "seq": [
+          "using"
+        ]
+      },
+      {
+        "seq": [
+          "according to"
+        ]
+      },
+      {
+        "seq": [
+          "as listed on"
+        ]
+      },
+      {
+        "seq": [
+          "as published on"
+        ]
+      }
+    ],
+    "entityOfficialSourceHeadR4": [
+      {
+        "seq": [
+          "'s own website"
+        ]
+      },
+      {
+        "seq": [
+          "'s official website"
+        ]
+      },
+      {
+        "seq": [
+          "'s website"
+        ]
+      },
+      {
+        "seq": [
+          "website"
+        ]
+      },
+      {
+        "seq": [
+          "official website"
+        ]
+      }
+    ],
+    "entitySourceHostBinderR4": [
+      {
+        "seq": [
+          ","
+        ]
+      },
+      {
+        "seq": [
+          "at"
+        ]
+      }
+    ],
+    "entitySourceBrandR4": [
+      {
+        "seq": [
+          {
+            "slot": "brand",
+            "as": "siteMention"
+          }
+        ]
+      },
+      {
+        "seq": [
+          {
+            "slot": "entityDeterminerR4",
+            "as": "entityDeterminerR4"
+          },
+          {
+            "slot": "brand",
+            "as": "siteMention"
+          }
+        ]
+      }
+    ]
+  }
+}

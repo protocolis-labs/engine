@@ -1,0 +1,21 @@
+{
+  "schema": "apc-activation-verbs.v1",
+  "version": 1,
+  "description": "Bounded English UI step-verbs for form-step activation binding. Data, not engine code: adding a phrase here binds new wizard verbs with zero engine changes. Phrases are whole-button accessible surfaces (normalized, lowercase), matched exactly after structural binding (explicit submit types, HTML default-submit buttons) fails.",
+  "phrases": [
+    "continue",
+    "next",
+    "submit",
+    "submit request",
+    "request quote",
+    "get quote",
+    "get quotes",
+    "create quote",
+    "finish",
+    "book",
+    "book shipment",
+    "review request",
+    "review",
+    "install"
+  ]
+}

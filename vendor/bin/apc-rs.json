@@ -1,0 +1,31 @@
+{
+  "schema": "apc-native.v1",
+  "binary": "apc-rs",
+  "version": "0.10.10",
+  "release": "0.10.15.33",
+  "toolchain": "1.99.1",
+  "platforms": {
+    "darwin-arm64": {
+      "target": "aarch64-apple-darwin",
+      "linkage": "dynamic: /usr/lib/libSystem.B.dylib only; macOS 11.0 or later",
+      "glibcFloor": null,
+      "path": "darwin-arm64/apc-rs",
+      "type": "file",
+      "bytes": 1777856,
+      "sha256": "7c25a4bdbd265d115e81e6a468891a8b7eee4f58b22757118fa0fb5b1120507f",
+      "mode": "0755",
+      "build": "cee0b932500555ec"
+    },
+    "linux-x64-gnu": {
+      "target": "x86_64-unknown-linux-musl",
+      "linkage": "static-pie (musl, no interpreter, no shared library); runs on x86-64 Linux with kernel 3.2 or later (Rust std's floor), whatever its C library",
+      "glibcFloor": null,
+      "path": "linux-x64/apc-rs",
+      "type": "file",
+      "bytes": 2366048,
+      "sha256": "ad26ca6d0708e597503f108d965c24d61b0b99f04b005fe76dc0bafc2744e2a6",
+      "mode": "0755",
+      "build": "a67572d8f3de2966"
+    }
+  }
+}

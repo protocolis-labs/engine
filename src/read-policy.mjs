@@ -1,0 +1,2 @@
+export const MAX_VERIFIED_READ_RESPONSE_BYTES = 2 * 1024 * 1024;
+export const VERIFIED_READ_SECURITY_POLICY_VERSION = 'verified-read-v2';

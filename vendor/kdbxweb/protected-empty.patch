@@ -1,0 +1,7 @@
+--- a/lib/utils/xml-utils.ts
++++ b/lib/utils/xml-utils.ts
+@@ -337,2 +337,3 @@
+-                if (value.byteLength) {
++                const emptyStringField = node.nodeName === 'Value' && node.parentNode?.nodeName === 'String' && node.textContent === '';
++                if (value.byteLength || emptyStringField) {
+                     const salt = protectSaltGenerator.getSalt(value.byteLength);

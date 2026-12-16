@@ -1,0 +1,12 @@
+/*
+ * The code in this file is licensed under the CC0 license.
+ * http://creativecommons.org/publicdomain/zero/1.0/
+ * It is free to use for any purpose. No attribution, permission, or reproduction of this license is required.
+ */
+
+// Original at https://github.com/tabatkins/parse-css
+// Changes:
+//   - JS is replaced with TS.
+//   - Universal Module Definition wrapper is removed.
+//   - Everything not related to tokenizing - below the first exports block - is removed.
+
