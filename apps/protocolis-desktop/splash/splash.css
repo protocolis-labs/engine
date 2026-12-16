@@ -1,0 +1,22 @@
+:root{font:14px -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--background-color);color:var(--text-color)}
+body{margin:0;display:grid;min-height:100vh;place-items:center}
+.drag{position:fixed;inset:0 0 auto;height:38px}
+main{width:min(560px,84vw);padding:48px 0}
+.wordmark{display:flex;align-items:flex-end;margin:0 0 22px;font-size:40px;font-weight:400;line-height:1;letter-spacing:-.035em;color:var(--medium-color)}
+/* The letters are drawn artwork (letters.svg: Libre Baskerville outlines), identical on every OS, sized as on the home screen. */
+.wordmark .letters{height:.6795em;aspect-ratio:4462/840;margin:0 0 .2052em;background:currentColor;mask:url(letters.svg) center/contain no-repeat;-webkit-mask:url(letters.svg) center/contain no-repeat}
+.wordmark .glyph{height:1.62em;aspect-ratio:587/927;margin:0 .01em -.43em 0;background:currentColor;mask:url(glyph.svg) center/contain no-repeat;-webkit-mask:url(glyph.svg) center/contain no-repeat}
+p{margin:0 0 14px}
+pre{margin:0;padding:12px 14px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:35vh;overflow:auto;color:var(--medium-color);background:var(--secondary-background-color);border-radius:4px;font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace}
+pre:empty{display:none}
+a{display:inline-block;margin-top:18px;padding:9px 22px;border-radius:4px;background:var(--action-color);color:var(--action-text-color);font-weight:600;text-decoration:none}
+a[hidden]{display:none}
+a:focus-visible,button:focus-visible,article:focus-visible{outline:2px solid var(--medium-color);outline-offset:3px}
+main:has(#terms-review:not([hidden])){width:min(780px,88vw)}
+#terms-review article{max-height:45vh;overflow:auto;border:1px solid var(--medium-color);border-radius:6px;padding:0 16px;margin-bottom:16px}
+#terms-review pre{font:inherit;line-height:1.5;max-height:none;overflow:visible;padding:0;color:inherit;background:none;user-select:text}
+.decisions{display:flex;gap:12px;flex-wrap:wrap}
+.decisions button{padding:9px 16px;border:1px solid currentColor;border-radius:5px;color:inherit;background:transparent;font:inherit;cursor:pointer}
+.decisions button:disabled{opacity:.6;cursor:default}
+#agree{margin-left:auto;background:var(--action-color);color:var(--action-text-color);font-weight:600}
+#terms-result{margin-top:12px}

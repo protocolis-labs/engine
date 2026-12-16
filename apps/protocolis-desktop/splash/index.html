@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en" class="th-sd"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Protocolis</title><script src="theme.js"></script><link rel="stylesheet" href="themes.css"><link rel="stylesheet" href="splash.css"><script src="splash.js" defer></script></head>
+<body><div class="drag" data-tauri-drag-region></div><main><h1 class="wordmark" aria-label="Protocolis"><span class="glyph" aria-hidden="true"></span><span class="letters" aria-hidden="true"></span></h1><p id="status" role="status">Connecting to APC…</p><pre id="detail"></pre><a id="retry" href="protocolis://retry" hidden>Retry</a>
+<section id="terms-review" aria-labelledby="terms-title" hidden>
+  <h2 id="terms-title"></h2>
+  <p>Review both documents before using the local engine. If acting for an organization, you confirm you have authority to bind it.</p>
+  <article tabindex="0" aria-label="Terms and license">
+    <h3>Terms</h3><pre id="terms-text"></pre>
+    <h3>License</h3><pre id="license-text"></pre>
+  </article>
+  <p>By selecting “I agree”, you accept these terms and the license.</p>
+  <div class="decisions">
+    <button type="button" id="save-terms">Save a copy</button>
+    <button type="button" id="decline">Decline and quit</button>
+    <button type="button" id="agree" disabled>I agree</button>
+  </div>
+  <p id="terms-result" role="status"></p>
+</section></main></body></html>

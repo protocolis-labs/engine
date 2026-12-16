@@ -1,0 +1,50 @@
+{
+  "dark": {
+    "background": "#1e1e1e",
+    "scheme": "dark"
+  },
+  "light": {
+    "background": "#f6f6f6",
+    "scheme": "light"
+  },
+  "sd": {
+    "background": "#002b36",
+    "scheme": "dark"
+  },
+  "sl": {
+    "background": "#fdf6e3",
+    "scheme": "light"
+  },
+  "fb": {
+    "background": "#282c34",
+    "scheme": "dark"
+  },
+  "bl": {
+    "background": "#e5e8ec",
+    "scheme": "light"
+  },
+  "db": {
+    "background": "#342f2e",
+    "scheme": "dark"
+  },
+  "lb": {
+    "background": "#fcf0e8",
+    "scheme": "light"
+  },
+  "te": {
+    "background": "#222222",
+    "scheme": "dark"
+  },
+  "lt": {
+    "background": "#eeeeee",
+    "scheme": "light"
+  },
+  "dc": {
+    "background": "#050505",
+    "scheme": "dark"
+  },
+  "hc": {
+    "background": "#fafafa",
+    "scheme": "light"
+  }
+}

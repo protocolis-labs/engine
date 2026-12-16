@@ -1,0 +1,42 @@
+[package]
+name = "protocolis-desktop"
+version = "1.0.0"
+description = "Protocolis local Broker desktop viewer"
+edition = "2021"
+rust-version = "1.90"
+publish = false
+
+[target.'cfg(target_os = "macos")'.build-dependencies]
+cc = "1"
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+tauri = "2"
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = "2"
+dirs = "6"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk = "2.0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]
+
+[profile.dev]
+debug = 0
+incremental = false
+
+[profile.release]
+strip = true
+debug = 0
+incremental = false

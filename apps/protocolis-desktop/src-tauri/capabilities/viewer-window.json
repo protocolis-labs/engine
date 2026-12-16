@@ -1,0 +1,24 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "viewer-window",
+  "description": "The splash and the local viewer page may move their own window, toggle its zoom and ask whether it is visible. The viewer may reveal a checked KDBX path with reveal_vault, and acknowledge a pending save-before-close request with close_ready. The latter also checks the main window's exact active viewer origin and request ID. No vault contents cross that handshake. remember_theme mirrors only a validated theme ID and automatic-switch preference from the exact active viewer origin. remember_preferences keeps only the listed interface preference keys, each validated, from the same origin; no vault, session or token data crosses it.",
+  "windows": [
+    "main"
+  ],
+  "local": true,
+  "remote": {
+    "urls": [
+      "http://127.0.0.1:*/*"
+    ]
+  },
+  "permissions": [
+    "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize",
+    "core:window:allow-is-visible",
+    "allow-reveal-vault",
+    "allow-desktop-frame",
+    "allow-close-ready",
+    "allow-remember-theme",
+    "allow-remember-preferences"
+  ]
+}
