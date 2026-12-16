@@ -1,0 +1,140 @@
+name: Smoke test published desktop
+
+on:
+  workflow_dispatch:
+
+# Exercise the public npm package, not a checkout, a build or a release job.
+permissions: {}
+
+jobs:
+  desktop-smoke:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            platform: darwin-arm64
+            executable: Protocolis.app/Contents/MacOS/protocolis-desktop
+          - os: windows-latest
+            platform: win32-x64
+            executable: protocolis-desktop.exe
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Fresh npm install, launch and visible window check
+        shell: pwsh
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          EXECUTABLE: ${{ matrix.executable }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $native = node -p "process.platform + '-' + process.arch"
+          if ($LASTEXITCODE -ne 0 -or $native -ne $env:PLATFORM) { throw "Unexpected host: $native" }
+          $root = Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString())
+          $prefix = Join-Path $root 'prefix'
+          $env:APC_SETTINGS_ROOT = Join-Path $root 'settings'
+          $env:npm_config_cache = Join-Path $root 'cache'
+          Remove-Item Env:PROTOCOLIS_ACCEPT_TERMS -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Path $prefix, $env:APC_SETTINGS_ROOT | Out-Null
+          npm install --global --prefix $prefix --no-fund --no-audit '@protocolis/engine@1.0.2'
+          if ($LASTEXITCODE -ne 0) { throw 'npm install failed' }
+
+          $cli = Join-Path $prefix $(if ($IsWindows) { 'apc.cmd' } else { 'bin/apc' })
+          $modules = Join-Path $prefix $(if ($IsWindows) { 'node_modules' } else { 'lib/node_modules' })
+          $exe = (Get-Item -LiteralPath (Join-Path $modules "@protocolis/engine/vendor/desktop/$native/$env:EXECUTABLE")).FullName
+          $version = & $cli --version
+          if ($LASTEXITCODE -ne 0 -or $version -ne 'apc 1.0.2') { throw "Unexpected CLI: $version" }
+          function Assert-ReviewPending {
+            $json = & $cli --terms-status
+            if ($LASTEXITCODE -ne 0) { throw 'Could not read terms status' }
+            $status = $json | ConvertFrom-Json
+            if ($status.engine -ne '1.0.2' -or $status.required -isnot [bool] -or !$status.required) {
+              throw 'Expected pending review for engine 1.0.2'
+            }
+          }
+          Assert-ReviewPending
+          & $cli desktop
+          if ($LASTEXITCODE -ne 0) { throw 'apc desktop failed' }
+
+          if ($IsWindows) {
+            $timer = [Diagnostics.Stopwatch]::StartNew()
+            $app = $null
+            try {
+              do {
+                if (!$app) {
+                  $app = Get-Process -Name protocolis-desktop -ErrorAction SilentlyContinue |
+                    Where-Object { $_.Path -eq $exe } | Select-Object -First 1
+                }
+                if ($app) {
+                  $app.Refresh()
+                  if ($app.HasExited) { throw 'Installed desktop exited during startup' }
+                  if ($app.MainWindowHandle -ne [IntPtr]::Zero) { break }
+                }
+                Start-Sleep -Milliseconds 500
+              } while ($timer.Elapsed.TotalSeconds -lt 45)
+              if (!$app) { throw 'No process for the installed desktop executable' }
+              if ($app.MainWindowHandle -eq [IntPtr]::Zero) { throw 'No visible main window on this runner' }
+              Write-Host "Found visible desktop window for PID $($app.Id)"
+              Start-Sleep -Seconds 15
+              $app.Refresh()
+              if ($app.HasExited -or $app.MainWindowHandle -eq [IntPtr]::Zero) {
+                throw 'Desktop exited or lost its window within 15 seconds'
+              }
+            } finally {
+              if ($app -and !$app.HasExited) { $null = $app.CloseMainWindow() }
+            }
+          } else {
+            # Inspect only the onscreen layer and owner PID, not window titles or pixels.
+            $probe = Join-Path $root 'window.swift'
+            @'
+          import AppKit
+          import CoreGraphics
+          let expected = URL(fileURLWithPath: CommandLine.arguments[1]).resolvingSymlinksInPath()
+          func visible(_ pid: pid_t) -> Bool {
+              let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+              guard let rows = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else { return false }
+              return rows.contains { row in
+                  (row[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid &&
+                  (row[kCGWindowLayer as String] as? NSNumber)?.intValue == 0
+              }
+          }
+          func check() -> Bool {
+              let deadline = Date().addingTimeInterval(45)
+              var app: NSRunningApplication?
+              defer { _ = app?.terminate() }
+              repeat {
+                  RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+                  if app == nil {
+                      app = NSWorkspace.shared.runningApplications.first {
+                          $0.executableURL?.resolvingSymlinksInPath().path == expected.path
+                      }
+                  }
+                  guard let current = app else { continue }
+                  if current.isTerminated { print("Desktop exited during startup"); return false }
+                  let pid = current.processIdentifier
+                  if visible(pid) {
+                      print("Found visible desktop window for PID \(pid)")
+                      Thread.sleep(forTimeInterval: 15)
+                      RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+                      if current.isTerminated || !visible(pid) {
+                          print("Desktop exited or lost its window within 15 seconds")
+                          return false
+                      }
+                      return true
+                  }
+              } while Date() < deadline
+              print(app == nil ? "No installed desktop process" : "No onscreen desktop window on this runner")
+              return false
+          }
+          exit(check() ? 0 : 1)
+          '@ | Set-Content -LiteralPath $probe -Encoding utf8NoBOM
+            swift $probe $exe
+            if ($LASTEXITCODE -ne 0) { throw 'macOS desktop process/window check failed' }
+          }
+          Assert-ReviewPending
+          $result = "${native}: $version installed; same process and visible window observed 15 seconds apart. Terms still pending."
+          Write-Host $result
+          $result >> $env:GITHUB_STEP_SUMMARY
