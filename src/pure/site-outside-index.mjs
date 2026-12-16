@@ -1,7 +1,7 @@
 // ENTRYHINTS1112 part 5 (DESIGN.md section 5.5; Owner Q2 ruling; Advisor ruling 214; OUTSIDE-INDEX-TERMS.md):
 // Pure privacy fence, infra/staging noise scrubber, DoH DNS-JSON & provider parsers for outside indexes (`from: 'index'`).
 //
-// LEGALLY VETTED PROVIDER STACK (per /home/v/Scratch/entryhints-1112-terms/OUTSIDE-INDEX-TERMS.md + addendum):
+// LEGALLY VETTED PROVIDER STACK (per the outside-index terms review and its addendum):
 // - KEPT: CertSpotter (local anonymous or hosted with Bearer key; 7d cache), Common Crawl CDX (single-threaded,
 //   7d cache, 503 immediate fail-open), Google/Cloudflare/Quad9 DoH (high-QPS live DNS + wildcard-calibrated
 //   entry-subdomain resolution).
