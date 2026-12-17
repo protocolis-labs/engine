@@ -1,6 +1,7 @@
 {
   "name": "@protocolis/engine",
-  "version": "1.0.5",
+  "version": "1.0.6",
+  "mcpName": "io.github.protocolis-labs/engine",
   "private": false,
   "license": "BUSL-1.1",
   "type": "module",

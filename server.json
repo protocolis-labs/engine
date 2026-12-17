@@ -1,0 +1,36 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.protocolis-labs/engine",
+  "title": "Protocolis",
+  "description": "Operate websites in a real local browser; the engine checks what changed after every action.",
+  "repository": {
+    "url": "https://github.com/protocolis-labs/engine",
+    "source": "github"
+  },
+  "websiteUrl": "https://protocolis.co/",
+  "version": "1.0.6",
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "@protocolis/engine",
+      "version": "1.0.6",
+      "runtimeHint": "npx",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        { "type": "positional", "value": "mcp" }
+      ],
+      "environmentVariables": [
+        {
+          "name": "PROTOCOLIS_ACCEPT_TERMS",
+          "description": "Set to 1.0 only if you have read and accept the Protocolis terms and licence (apc --terms, apc --license). Or run apc --accept-terms once in a terminal.",
+          "isRequired": false,
+          "isSecret": false,
+          "format": "string"
+        }
+      ]
+    }
+  ]
+}

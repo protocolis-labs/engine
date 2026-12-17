@@ -81,6 +81,26 @@ Once the CLI is installed, run `apc --accept-terms` to review the [license](LICE
 
 The browser interface comes with the engine. The desktop app is optional. The failure log is on by default and local only. It records classes and masked sites, with no page or typed text. Run `apc failures off` to disable it.
 
+### Use it from an MCP client
+
+`apc mcp` runs Protocolis as an MCP server over stdio, so any MCP client can use the engine. It is listed in the [MCP Registry](https://registry.modelcontextprotocol.io/) as `io.github.protocolis-labs/engine`.
+
+```sh
+claude mcp add protocolis -- npx -y @protocolis/engine mcp    # Claude Code
+codex mcp add protocolis -- npx -y @protocolis/engine mcp     # Codex
+```
+
+Or in a client's JSON configuration: `{"mcpServers": {"protocolis": {"command": "apc", "args": ["mcp"]}}}`.
+
+| Tool | What it does |
+| --- | --- |
+| `protocolis_run` | Runs one operation, or a list, in a named browser session that stays open between calls |
+| `protocolis_help` | The engine's reference, by topic |
+| `protocolis_drive` | A whole task in agent mode (needs a model key in Engine settings) |
+| `protocolis_status` | This install's readiness |
+
+Every tool call runs this install's own `apc`, so the replies, checks and settings are the CLI's. Accept the terms once first: `apc --accept-terms` in a terminal, or, if you have read them, `PROTOCOLIS_ACCEPT_TERMS=1.0` in the client's configuration for this server. Until then each tool answers with the terms notice; the agent cannot accept them for you.
+
 ## Benchmarks
 
 Protocolis ran in two ways in each comparison:

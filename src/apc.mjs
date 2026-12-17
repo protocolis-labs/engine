@@ -720,6 +720,7 @@ function brokerHelp(baseHelp) {
       + '  apc help [topic]     Current browser/account/broker reference\n'
       + '  apc settings           List the agent/person settings catalogue\n  apc accounts           Open Broker > OAuth\n'
       + '  apc drive [--url URL] -- TASK  Fast mode: a TypeSafe chooser runs the routine steps (Engine settings)\n'
+      + '  apc mcp               Protocolis as an MCP server over stdio (apc mcp --help)\n'
       + '  apc relay [session-label]  Open the Relay tab for pending private transfers\n'
       + '  apc broker --help      What to do with the broker, and the command for each job\n'
       + '  apc challenge show|answer|hide|status|skip [--session LABEL]  Person verification; show --window or --picture, choose a listed check with --ref REF\n'
@@ -824,8 +825,12 @@ export async function runApcCli(argv = process.argv.slice(2)) {
   }
   // 1.0.5: npm 11 runs no package's postinstall unless allowed, so the first command after the terms also brings the default
   // models (solver and scan set) in the background when one is missing, at most every six hours. Never waits; never fails.
-  if (!['models', 'setup', '--version', '--terms', '--license', '--accept-terms', '--terms-status'].includes(argv[0])) {
+  if (!['models', 'setup', 'mcp', '--version', '--terms', '--license', '--accept-terms', '--terms-status'].includes(argv[0])) {
     import('./apc-default-models.mjs').then(({ startDefaultModelsBackground }) => startDefaultModelsBackground()).catch(() => {});
+  }
+  if (argv[0] === 'mcp') {   // 1.0.6: an MCP server over stdio; each tool call runs this install's own apc
+    const { runMcp } = await import('./apc-mcp.mjs');
+    return runMcp(argv.slice(1));
   }
   if (argv[0] === 'desktop') {   // 1.0.1: the desktop app that comes with this install
     const { runDesktop } = await import('./apc-desktop.mjs');

@@ -80,6 +80,8 @@ export async function checkCliTerms(argv, manifest, {
   }
   // `apc desktop` only opens the desktop app, which reviews the terms in its own window before the engine runs.
   if (argv.length === 1 && ['--version', '--help', '-h', 'desktop'].includes(option)) return;
+  // `apc mcp` runs nothing itself: every tool call is its own `apc`, which asks for the terms as any command does.
+  if (option === 'mcp' && (argv.length === 1 || (argv.length === 2 && ['--help', '-h'].includes(argv[1])))) return;
   const active = requiresAgreement(manifest);
   if (!active && !status && !accepting) return;
 
