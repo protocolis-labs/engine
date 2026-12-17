@@ -3,13 +3,25 @@ import csv
 from pathlib import Path
 import sys
 
-if len(sys.argv) != 2:
-    raise SystemExit("Usage: python3 examples/matched.py path/to/outcomes.csv")
+args = sys.argv[1:]
+options = {"--category": "Tools", "--size": None}
+paths = []
+while args:
+    word = args.pop(0)
+    if word in options and args:
+        options[word] = args.pop(0)
+    elif not word.startswith("--"):
+        paths.append(word)
+    else:
+        raise SystemExit("Usage: python3 examples/matched.py path/to/outcomes.csv [--category Tools|Agents] [--size small|strong|frontier]")
+if len(paths) != 1:
+    raise SystemExit("Usage: python3 examples/matched.py path/to/outcomes.csv [--category Tools|Agents] [--size small|strong|frontier]")
+category, size = options["--category"], options["--size"]
 
 systems = {}
-with Path(sys.argv[1]).open(encoding="utf-8", newline="") as source:
+with Path(paths[0]).open(encoding="utf-8", newline="") as source:
     for row in csv.DictReader(source):
-        if row["task_set"] != "long" or row["category"] != "Tools":
+        if row["task_set"] != "long" or row["category"] != category or (size and row["model_size"] != size):
             continue
         key = (row["task_id"], row["model"])
         runs = systems.setdefault(row["system"], {})
@@ -18,7 +30,7 @@ with Path(sys.argv[1]).open(encoding="utf-8", newline="") as source:
         runs[key] = row["judged_complete"] == "yes"
 
 if not systems:
-    raise SystemExit("No long tasks in the Tools category")
+    raise SystemExit(f"No long tasks in the {category} category")
 shared = set.intersection(*(set(runs) for runs in systems.values()))
 if not shared:
     raise SystemExit("No task and model combinations shared by every system")
