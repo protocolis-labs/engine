@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { loadEngineSettings } from './apc-settings.mjs';
 
 export const SOLVER_MODEL_STORE = 'captcha-solver-models';
+// 1.0.4: the installer's own command, run by npm's postinstall and by an engine start that finds the models missing.
+export const SOLVER_SETUP_TOOL = fileURLToPath(new URL('../tools/captcha-solver-setup.mjs', import.meta.url));
 const defaultPackageRoot = fileURLToPath(new URL('..', import.meta.url));
 
 // The state root the owner uses (owner.mjs `const stateRoot`): EXP239_STATE_ROOT, else the person's engine.stateRoot

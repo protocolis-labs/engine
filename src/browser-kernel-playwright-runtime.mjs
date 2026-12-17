@@ -18959,8 +18959,9 @@ export class BrowserKernelPlaywrightRuntime {
   async challengeViewCapture(region, type = 'png', overlay = null) {
     const fresh = await this.challengeViewMeasure(region.id);
     if (!fresh || JSON.stringify(fresh.box) !== JSON.stringify(region.box)) throw new Error('verification region moved');
-    const offset = await this.#apcRead(() => ({ x: scrollX, y: scrollY }), null);
-    const bytes = await this.#page.screenshot({ type, clip: { ...fresh.box, x: fresh.box.x + offset.x, y: fresh.box.y + offset.y },
+    // CAPTCHAAUTOSOLVE1612: a page screenshot's clip is viewport-relative (the driver adds the scroll itself), as the
+    // measured box is. The page-world scroll read that was here had no deadline and offset the clip twice when scrolled.
+    const bytes = await this.#page.screenshot({ type, clip: { ...fresh.box },
       scale: 'css', caret: 'initial', animations: 'allow', timeout: 5000, ...(type === 'jpeg' ? { quality: 75 } : {}) });
     if (!overlay) return bytes;
     // A temporary blank renderer in this same headless context. Never lifts the widget from its page.
@@ -18979,7 +18980,7 @@ export class BrowserKernelPlaywrightRuntime {
   }
 
   async challengeViewInput(region, actions) {
-    const { pointInClip, inside } = await import('./pure/challenge-view.mjs');
+    const { pointInClip, inside, relaidAction } = await import('./pure/challenge-view.mjs');
     const page = this.#page;
     // A typed check only accepts text in the detector's original box. Replacing a
     // partially accepted answer also works. Only the equality result leaves the page.
@@ -19001,9 +19002,14 @@ export class BrowserKernelPlaywrightRuntime {
       await textbox.type(expected, { timeout: 2000 });
       return await selected.status(true, expected, true) === 'answered';
     }
-    for (const action of actions) {
+    for (let action of actions) {
       const fresh = await this.challengeViewMeasure(region.id);
-      if (!fresh || JSON.stringify(fresh.box) !== JSON.stringify(region.box) || page !== this.#page) throw new Error('verification region moved');
+      if (!fresh || page !== this.#page) throw new Error('verification region moved');
+      // CAPTCHAAUTOSOLVE1612: a widget re-lays itself out mid-answer (a "try again" line leaves on the first click and
+      // the frame shrinks and re-centres). A tile or verify click follows its own control when the same controls stand
+      // at the same sizes; anything else that moved is still refused.
+      if (JSON.stringify(fresh.box) !== JSON.stringify(region.box)) action = relaidAction(action, region, fresh);
+      if (!action) throw new Error('verification region moved');
       const move = async p => { pointInClip(p, fresh.box); await page.mouse.move(p.x, p.y, { steps: 3 }); };
       const approach = async p => {
         pointInClip(p, fresh.box);

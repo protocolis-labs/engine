@@ -335,6 +335,8 @@ import { solverModelStatus, classifyCells, detectObjects, templateMatchPiece } f
 import { warmBundledClip } from '../../../src/browser-kernel-check-kind-clip.mjs'; // CAPTCHAKIND1112 K1.28: registers picture scorer & warms local CLIP off op path at engine start
 import { solverRoute, instructionKeyword, clipPrompts, cellCrops, pieceYBand, solverPlan, SOLVER_POLICY } from '../../../src/pure/challenge-solver.mjs'; // CAPTCHASOLVE1112 part 4: SOLVER_POLICY (the meeting's attempt floor)
 import { challengePolicy } from '../../../src/pure/challenge-view.mjs';
+import { readChallengeImage } from '../../../src/challenge-solver-text.mjs';
+import { startSolverBackgroundInstall } from '../../../src/challenge-solver-autoinstall.mjs'; // 1.0.4: models with every install
 import * as firefoxLane from '../../../src/browser-kernel-firefox-lane.mjs';
 import { classifyWallText } from '../../../src/browser-kernel-wall-vocabulary.mjs';
 import { chooseSearchField, dataBehind as dataBehindForShown, searchEvidence, wallLifts } from '../../../src/browser-agent-journey-logic.mjs';
@@ -729,6 +731,8 @@ const stateRoot = path.resolve(process.env.EXP239_STATE_ROOT
   ?? loadEngineSettings().engine.stateRoot ?? path.join(repositoryRoot, 'work'));
 // CAPTCHAKIND1112 K1.28: warm bundled CLIP in background at engine start so the first typed check meets K1.29.
 if (typeof warmBundledClip === 'function') warmBundledClip(stateRoot);
+// 1.0.4: the bundled solver models come with the engine; a start that finds them missing installs them in the background.
+if (!(typeof ownerHosted === 'boolean' && ownerHosted)) startSolverBackgroundInstall(stateRoot);
 // What a session earns belongs to that session: its cookie jar, the
 // capabilities it compiled, the reputation it built. Two labels sharing one
 // state root would read each other's cookies and clobber each other's saves,
@@ -2921,6 +2925,8 @@ const solverModelsStatus = () => {
   }
   return solverModelsMemo;
 };
+// CAPTCHAAUTOSOLVE1612: a replacing grid's match level, kept between attempts on the same puzzle (see performReplacing).
+let gridReplacing = null;
 const gateSolveCaptchaPort = async ({ deadlineAtMs }) => {
   if (typeof challengeView === 'object' && challengeView?.busy?.() === true) return { performed: false, reason: 'person_view' };
   if (!solverModelsStatus().available) return { performed: false, reason: 'unavailable' };
@@ -2931,39 +2937,114 @@ const gateSolveCaptchaPort = async ({ deadlineAtMs }) => {
     // The deadline is checked again immediately before input: a round whose
     // evidence gathering overran must never click into a gate that moved on.
     if (Number.isFinite(deadlineAtMs) && Date.now() >= deadlineAtMs) return { performed: false, error: 'deadline' };
-    await runtime.challengeViewInput(region, plan.actions);
+    const wrote = await runtime.challengeViewInput(region, plan.actions);
+    // A typed check returns false when it did not accept the text. A click route returns nothing.
+    if (wrote === false) return { performed: false, method: plan.method };
     return { performed: true, method: plan.method };
   };
+  // CAPTCHAAUTOSOLVE1612: a grid that replaces each clicked tile ("until none left") is answered in passes: the picked
+  // tiles, then each replaced tile once its new picture is in, judged against this puzzle's own first split (midway
+  // between the weakest picked and the strongest unpicked tile), so a grid with nothing left yields no click; verify
+  // only after a pass finds nothing new. That level outlives the attempt (same instruction, two minutes): an attempt
+  // that ran out of time is continued, never re-split. Bounded by the attempt's deadline and six passes.
+  const performReplacing = async (region, plan, asked, clipCells) => {
+    const cellAt = (cells, a) => cells.findIndex(c => a.x >= c.x && a.x < c.x + c.width && a.y >= c.y && a.y < c.y + c.height);
+    const center = cell => ({ x: cell.x + cell.width / 2, y: cell.y + cell.height / 2 });
+    const differences = clipCells.map(score => Number(score?.positive) - Number(score?.negative));
+    const kept = gridReplacing?.asked === asked && Date.now() - gridReplacing.at < 120_000 ? gridReplacing.bar : null;
+    let picked, bar;
+    if (kept !== null) {
+      bar = kept;
+      picked = differences.map((d, i) => d >= bar ? i : -1).filter(i => i >= 0);
+    } else {
+      picked = plan.actions.filter(a => a.kind === 'cell').map(a => cellAt(region.cells, a)).filter(i => i >= 0);
+      if (picked.length === 0) return plan.answered ? perform(region, plan) : { performed: false, method: plan.method };
+      const inside = differences.filter((_, i) => picked.includes(i)), outside = differences.filter((_, i) => !picked.includes(i));
+      bar = outside.length > 0 ? (Math.min(...inside) + Math.max(...outside)) / 2 : Math.min(...inside);
+    }
+    gridReplacing = { asked, bar, at: Date.now() };
+    let changed = picked;
+    let current = region;
+    if (changed.length > 0) {
+      const first = await perform(region, { ...plan, actions: changed.map(i => ({ kind: 'cell', ...center(region.cells[i]) })) });
+      if (!first.performed) return first;
+    }
+    for (let pass = 0; changed.length > 0; pass += 1) {
+      if (pass >= 6 || (Number.isFinite(deadlineAtMs) && Date.now() + 6_000 >= deadlineAtMs)) return { performed: true, method: plan.method };
+      await new Promise(resolve => setTimeout(resolve, 3_500));
+      const fresh = await runtime.challengeViewMeasure(current.id).catch(() => null);
+      if (!fresh?.cells || fresh.cells.length !== region.cells.length) return { performed: true, method: plan.method };
+      const image = await runtime.challengeViewCapture(fresh);
+      const scores = await classifyCells({ stateRoot, image,
+        crops: cellCrops({ cells: changed.map(i => fresh.cells[i]), box: fresh.box }), prompts: clipPrompts(asked) });
+      changed = changed.filter((_, j) => Number(scores[j]?.positive) - Number(scores[j]?.negative) >= bar);
+      current = fresh;
+      if (changed.length > 0) {
+        const step = await perform(fresh, { ...plan, actions: changed.map(i => ({ kind: 'cell', ...center(fresh.cells[i]) })) });
+        if (!step.performed) return step;
+      }
+    }
+    const last = await runtime.challengeViewMeasure(current.id).catch(() => null) ?? current;
+    if (!last.submit) return { performed: true, method: plan.method };
+    gridReplacing = null;
+    return perform(last, { ...plan, actions: [{ kind: 'verify', ...center(last.submit) }] });
+  };
+  const askedFor = async (image, named) => {
+    if (named !== null) return named;
+    // The picture may carry the instruction the frame text did not. Only the keyword leaves this function.
+    // The instruction is tesseract's reading alone, so the vision reader is not asked here.
+    const read = await readChallengeImage(image, { vision: null });
+    return instructionKeyword(read?.instructions ?? '');
+  };
   try {
-    const discovered = await runtime.challengeViewDiscover();
-    if (!discovered || discovered.checkKey) return { performed: false, error: 'no verification region' };
-    const region = await runtime.challengeViewMeasure(discovered.id);
-    if (!region || region.checkKey) return { performed: false, error: 'verification region not measurable' };
+    let discovered = await runtime.challengeViewDiscover();
+    // A picture beside its box is a typed check. Discovery's challenge frame does not return it; the solver
+    // reads it itself. A pending person offer already returned above, so this does not take their region.
+    if ((!discovered || discovered.checkKey) && typeof runtime.challengeViewTyped === 'function') {
+      const typed = await runtime.challengeViewTyped({ engage: true }).catch(() => null);
+      // A check below the fold is found but not measured; it is brought into view the way the person's route shows it.
+      const shown = typed?.offscreen && typed.id ? await runtime.challengeViewMeasure(typed.id, { reveal: true, engage: true }).catch(() => null) : null;
+      if (typed?.textbox) discovered = typed;
+      else if (shown?.textbox) discovered = shown;
+    }
+    if (!discovered) return { performed: false, error: 'no verification region' };
+    const region = discovered.textbox && discovered.checkKey ? discovered : await runtime.challengeViewMeasure(discovered.id);
+    if (!region || (region.checkKey && !region.textbox)) return { performed: false, error: 'verification region not measurable' };
     const route = solverRoute(region);
     const keyword = instructionKeyword(region.instructions ?? '');
+    if (route.route === 'text') {
+      const image = await runtime.challengeViewCapture(region);
+      const read = await readChallengeImage(image);
+      const plan = solverPlan({ region, evidence: { characters: read?.characters ?? null } });
+      // method is the route name. The code is only in the action the performer types.
+      return plan.answered ? perform(region, plan) : { performed: false, method: plan.method };
+    }
     if (route.route === 'grid') {
       if (!Array.isArray(region.cells) || region.cells.length < 4) return { performed: false, method: route.reason };
       const image = await runtime.challengeViewCapture(region);
-      if (keyword !== null) {
+      const asked = await askedFor(image, keyword);
+      if (asked !== null) {
         const clipCells = await classifyCells({ stateRoot, image,
-          crops: cellCrops({ cells: region.cells, box: region.box }), prompts: clipPrompts(keyword) });
+          crops: cellCrops({ cells: region.cells, box: region.box }), prompts: clipPrompts(asked) });
         const plan = solverPlan({ region, evidence: { clipCells } });
+        if (/none left/iu.test(region.instructions ?? '')) return performReplacing(region, plan, asked, clipCells);
         if (plan.answered) return perform(region, plan);
       }
       // Per-cell scores selected nothing (or no keyword): the whole-image
       // detector may still see partial objects the per-cell route scored
       // poorly — the published fallback for exactly that case.
-      if (keyword !== null) {
-        const detections = await detectObjects({ stateRoot, image, queries: [keyword] });
+      if (asked !== null) {
+        const detections = await detectObjects({ stateRoot, image, queries: [asked] });
         const plan = solverPlan({ region, evidence: { detections, imageToPage: { dx: region.box.x, dy: region.box.y } } });
         if (plan.answered) return perform(region, plan);
       }
       return { performed: false, method: 'grid-evidence-missing' };
     }
     if (route.route === 'point') {
-      if (keyword === null) return { performed: false, error: 'instruction names nothing to point at' };
       const image = await runtime.challengeViewCapture(region);
-      const detections = await detectObjects({ stateRoot, image, queries: [keyword] });
+      const asked = await askedFor(image, keyword);
+      if (asked === null) return { performed: false, method: 'point-evidence-missing' };
+      const detections = await detectObjects({ stateRoot, image, queries: [asked] });
       const plan = solverPlan({ region, evidence: { detections, imageToPage: { dx: region.box.x, dy: region.box.y } } });
       return plan.answered ? perform(region, plan) : { performed: false, method: plan.method };
     }

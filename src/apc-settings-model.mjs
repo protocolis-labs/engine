@@ -295,6 +295,23 @@ function fastRowsById(settings, options) {
       explanation: `Grow the window instead of scrolling, up to three screens: the browser starts on a taller screen and shows more of a page at once when the agent needs it. Run: when the agent scrolls or acts below the view; the finish's picture stays one screen. All: also to show a whole answer at the finish. Off: the window and the screen as before. ${({ off: 'Off', run: 'Run', all: 'All' })[WINDOW_GROW_DEFAULT]} by default; a change applies to the next browser launch.` },
   };
 }
+// CAPTCHAVISION1712: three rows, Off by default. The picture is sent only to a server on this computer.
+function captchaVisionRows(settings) {
+  const vision = settings?.engine?.captchaVision ?? {};
+  const chosen = vision.enabled ?? null, current = chosen === 'on' ? 'on' : 'off';
+  return [
+    { id: 'typed-code-vision', group: 'Person and consent', kind: 'choice', setting: 'captchaVision', field: 'enabled', key: 'engine.captchaVision.enabled',
+      label: 'Typed-code vision reader', current, effective: current, chosen, defaultChoice: 'off', choices: ON_OFF_CHOICES,
+      value: `${current === 'on' ? 'On' : 'Off'}${chosen === null ? ' (default)' : ''}`,
+      explanation: 'On: a local vision model on this computer reads typed-code pictures. Off: tesseract, where installed. Needs the server below.' },
+    { id: 'typed-code-vision-url', group: 'Person and consent', kind: 'text', setting: 'captchaVision', field: 'url', key: 'engine.captchaVision.url',
+      label: 'Vision reader server', current: vision.url ?? null, value: vision.url ?? 'None (default)',
+      explanation: 'An OpenAI-compatible address on this computer (127.0.0.1 or localhost). Nothing else is accepted.' },
+    { id: 'typed-code-vision-model', group: 'Person and consent', kind: 'text', setting: 'captchaVision', field: 'model', key: 'engine.captchaVision.model',
+      label: 'Vision reader model', current: vision.model ?? null, value: vision.model ?? 'default',
+      explanation: 'The model name that server knows. Blank sends "default".' },
+  ];
+}
 function browserFeatureRow(settings, field, label, defaultChoice, explanation) {
   const chosen = settings?.engine?.browser?.[field] ?? null;
   const current = chosen ?? defaultChoice;
@@ -451,6 +468,8 @@ export function settingsSectionRows(settings, options = {}) {
     { id: 'account-eval', group: 'Person and consent', kind: 'account-eval', key: 'engine.accountLane.eval', label: 'Eval on account pages',
       value: settings?.engine?.accountLane?.eval ?? 'on',
       explanation: 'Lets an agent run its own JavaScript in an account\'s signed-in page, where it can read that page\'s cookies and storage. Off refuses eval there; the other account-lane ops are unaffected.' },
+    // CAPTCHAVISION1712: the typed-code reader's local vision model, last of the group. Off by default; the person's alone.
+    ...captchaVisionRows(settings),
     { id: 'transfer', group: 'Secret transfers', kind: 'gate', label: 'Transfer gate', value: TRANSFER_MODE_CHOICES.find(row => row.mode === transferMode)?.label,
       explanation: 'Checks logins and other outbound secret transfers. Payment details have a separate setting below.' },
     { id: 'payment-release', group: 'Secret transfers', kind: 'payment-gate', key: 'broker.paymentMode',

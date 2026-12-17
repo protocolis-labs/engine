@@ -27,6 +27,8 @@ jobs:
       - name: Fresh npm install, launch and visible window check
         shell: pwsh
         env:
+          # The window check needs no challenge solver models (installed with the engine since 1.0.4).
+          APC_SKIP_SOLVER_MODELS: '1'
           PLATFORM: ${{ matrix.platform }}
           EXECUTABLE: ${{ matrix.executable }}
         run: |
@@ -39,20 +41,20 @@ jobs:
           $env:npm_config_cache = Join-Path $root 'cache'
           Remove-Item Env:PROTOCOLIS_ACCEPT_TERMS -ErrorAction SilentlyContinue
           New-Item -ItemType Directory -Path $prefix, $env:APC_SETTINGS_ROOT | Out-Null
-          npm install --global --prefix $prefix --no-fund --no-audit '@protocolis/engine@1.0.3'
+          npm install --global --prefix $prefix --no-fund --no-audit '@protocolis/engine@1.0.4'
           if ($LASTEXITCODE -ne 0) { throw 'npm install failed' }
 
           $cli = Join-Path $prefix $(if ($IsWindows) { 'apc.cmd' } else { 'bin/apc' })
           $modules = Join-Path $prefix $(if ($IsWindows) { 'node_modules' } else { 'lib/node_modules' })
           $exe = (Get-Item -LiteralPath (Join-Path $modules "@protocolis/engine/vendor/desktop/$native/$env:EXECUTABLE")).FullName
           $version = & $cli --version
-          if ($LASTEXITCODE -ne 0 -or $version -ne 'apc 1.0.3') { throw "Unexpected CLI: $version" }
+          if ($LASTEXITCODE -ne 0 -or $version -ne 'apc 1.0.4') { throw "Unexpected CLI: $version" }
           function Assert-ReviewPending {
             $json = & $cli --terms-status
             if ($LASTEXITCODE -ne 0) { throw 'Could not read terms status' }
             $status = $json | ConvertFrom-Json
-            if ($status.engine -ne '1.0.3' -or $status.required -isnot [bool] -or !$status.required) {
-              throw 'Expected pending review for engine 1.0.3'
+            if ($status.engine -ne '1.0.4' -or $status.required -isnot [bool] -or !$status.required) {
+              throw 'Expected pending review for engine 1.0.4'
             }
           }
           Assert-ReviewPending

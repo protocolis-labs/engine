@@ -60,6 +60,7 @@ export const HOSTED_SETTINGS = Object.freeze({
     proxy: Object.freeze({ enabled: null, server: null, bypass: null }), // A12: the customer's bridge travels in the record
     replies: null,
     stealth: null, // STEALTHSWITCH1612: absent is on, as before
+    captchaVision: Object.freeze({ enabled: 'off', url: null, model: null }), // CAPTCHAVISION1712: never on the hosted service
     browser: Object.freeze({ hostGraphics: 'off', searchTyping: null, webrtcPolicy: null }), // A4
     cookieBanners: 'reject', // A11: the service's own policy; the record carries it at every start
     cardFill: 'engine', // SAFETY: the engine's own hand, present (absent would mean "auto")

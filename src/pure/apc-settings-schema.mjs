@@ -46,7 +46,7 @@ export const PASSKEY_CAPTURE_MODES = Object.freeze(['on-request', 'automatic']);
 // Catalogue coverage tests walk it; adding a validator key requires classification.
 export const SETTINGS_FIELDS = Object.freeze({
   settings: ['schema', 'engine', 'broker', 'siteAccounts'],
-  engine: ['idleTimeoutMs', 'stateRoot', 'knowledgeRoot', 'agentModel', 'taskDone', 'handoff', 'challenge', 'signIn', 'sites', 'closeAfterMs', 'siteKnowledge', 'accountLane', 'presentation', 'verification', 'fast', 'agentMode', 'apcCloud', 'proxy', 'replies', 'browser', 'cookieBanners', 'cardFill', 'entryHints', 'stealth'],
+  engine: ['idleTimeoutMs', 'stateRoot', 'knowledgeRoot', 'agentModel', 'taskDone', 'handoff', 'challenge', 'signIn', 'sites', 'closeAfterMs', 'siteKnowledge', 'accountLane', 'presentation', 'verification', 'fast', 'agentMode', 'apcCloud', 'proxy', 'replies', 'browser', 'cookieBanners', 'cardFill', 'entryHints', 'stealth', 'captchaVision'],
   broker: ['transferMode', 'paymentMode', 'paymentSiteCheck', 'siteBinding', 'pinSalt', 'pinHash', 'pinEnabled', 'classifier', 'sobrietyPolicy', 'sobrietyEscalation', 'oauth', 'addressSave', 'passkeyCapture'],
   // OAUTH16 (16 Nov 2026): per provider, the account sign-in offers lead with (an identityId) and whether, when the agent's
   // user asked to log in, the agent signs in with it without asking (use) or suggests it and asks (ask, the default).
@@ -73,8 +73,17 @@ export const SETTINGS_FIELDS = Object.freeze({
   'engine.proxy': ['enabled', 'server', 'bypass'],
   // WEBRTCPREF (17 Nov 2026): webrtcPolicy is "proxied" (absent: the default), "all" or "off" (src/browser-kernel-profile-preferences.mjs).
   'engine.browser': ['hostGraphics', 'searchTyping', 'webrtcPolicy'],
+  // CAPTCHAVISION1712: the typed-code reader's local vision model. enabled "on" or "off" (absent: off); url a loopback
+  // http(s) address of an OpenAI-compatible server on this computer; model its name. The person's; an agent cannot.
+  'engine.captchaVision': ['enabled', 'url', 'model'],
   replay: ['schema', 'mode'],
 });
+// CAPTCHAVISION1712: a picture is only ever sent to this computer.
+export function loopbackUrl(value) {
+  if (typeof value !== 'string' || !URL.canParse(value)) return false;
+  const url = new URL(value);
+  return ['http:', 'https:'].includes(url.protocol) && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) && !url.username && !url.password;
+}
 export const SETTINGS_FILENAME = 'settings.json';
 export const PROVIDERS = new Set(['google', 'microsoft', 'github', 'apple']);
 export const VAULT_SCOPE_HEX = /^[0-9a-f]{64}$/u;
@@ -305,6 +314,16 @@ export function validatedEngine(value) {
       throw invalid('engine.fast takes mode (standard, fast, ultrafast or lean), url (an http(s) address), model (a name) and handbackModel (a model id such as vendor/name)');
     }
   }
+  const captchaVision = engine.captchaVision;
+  if (captchaVision !== undefined) {
+    const text = (v, max) => v === null || v === undefined || (typeof v === 'string' && v.trim() !== '' && v.length <= max && !/[\u0000-\u001f]/u.test(v));
+    if (!captchaVision || typeof captchaVision !== 'object' || Array.isArray(captchaVision)
+      || Object.keys(captchaVision).some(key => !SETTINGS_FIELDS['engine.captchaVision'].includes(key))
+      || ![undefined, 'on', 'off'].includes(captchaVision.enabled) || !text(captchaVision.url, 512) || !text(captchaVision.model, 128)
+      || (typeof captchaVision.url === 'string' && !loopbackUrl(captchaVision.url))) {
+      throw invalid('engine.captchaVision takes enabled (on or off), url (a loopback http(s) address on this computer) and model (a name)');
+    }
+  }
   const agentMode = engine.agentMode;
   if (agentMode !== undefined) {
     const text = v => v === null || v === undefined || (typeof v === 'string' && v.trim() !== '' && v.length <= 128 && !/[\u0000-\u001f]/u.test(v));
@@ -455,6 +474,7 @@ export function validatedEngine(value) {
     ...(switches.verification ? { verification: switches.verification } : {}),
     ...(proxy === undefined ? {} : { proxy: Object.freeze({ ...proxy }) }),
     ...(browser === undefined ? {} : { browser: Object.freeze({ ...browser }) }),
+    ...(captchaVision === undefined ? {} : { captchaVision: Object.freeze({ ...captchaVision }) }),
     ...(fast === undefined ? {} : { fast: Object.freeze({ ...fast, ...(fast.mode === 'off' ? { mode: 'standard' } : {}) }) }),
     ...(agentMode === undefined ? {} : { agentMode: Object.freeze({ ...agentMode }) }),
     ...(apcCloud === undefined ? {} : { apcCloud: Object.freeze({ ...apcCloud }) }),   // 'off' as first written: standard
@@ -637,6 +657,12 @@ export function compactSettings(value) {
     if (engine.browser.searchTyping === 'off') delete engine.browser.searchTyping;
     if (engine.browser.webrtcPolicy === 'proxied') delete engine.browser.webrtcPolicy;
     if (!Object.keys(engine.browser).length) delete engine.browser;
+  }
+  // CAPTCHAVISION1712: writers never store the default (off) or a cleared field.
+  if (engine.captchaVision) {
+    if (engine.captchaVision.enabled === 'off') delete engine.captchaVision.enabled;
+    for (const key of ['url', 'model']) if (engine.captchaVision[key] === null || engine.captchaVision[key] === undefined) delete engine.captchaVision[key];
+    if (!Object.keys(engine.captchaVision).length) delete engine.captchaVision;
   }
   if (engine.proxy) {
     for (const key of Object.keys(engine.proxy)) if (engine.proxy[key] === null || engine.proxy[key] === undefined) delete engine.proxy[key];

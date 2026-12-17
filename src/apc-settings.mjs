@@ -627,7 +627,7 @@ export function rememberSiteAccount({ vaultPath, siteOrigin, provider, accountId
 }
 
 // D2: signIn merges too, so turning rememberDevice on or off keeps the person preference, and the other way round.
-const MERGED_GROUPS = Object.freeze(['fast', 'agentMode', 'apcCloud', 'presentation', 'verification', 'proxy', 'browser', 'signIn', 'entryHints']);
+const MERGED_GROUPS = Object.freeze(['fast', 'agentMode', 'apcCloud', 'presentation', 'verification', 'proxy', 'browser', 'signIn', 'entryHints', 'captchaVision']);
 export function setEngineSettings(patch, options = {}) {
   if (patch === null || typeof patch !== 'object' || Array.isArray(patch)) {
     throw invalid('engine patch must be an object');
@@ -654,6 +654,7 @@ export function setEngineSettings(patch, options = {}) {
     if (key === 'apcCloud') continue; // APC Cloud server: validated before writing (an https origin).
     if (key === 'replies') continue; // ADAPTIVE30: validated before writing (full or adaptive).
     if (key === 'stealth') continue; // STEALTHSWITCH1612: validated before writing (on or off).
+    if (key === 'captchaVision') continue; // CAPTCHAVISION1712: validated before writing (enabled, url, model).
     if (key === 'cookieBanners') continue; // COOKIES: validated before writing (agent, accept or reject).
     if (key === 'cardFill') continue; // BROWSERFILL: validated before writing (engine, auto or browser).
     if (key === 'entryHints') continue; // ENTRYHINTS1112: validated before writing (each key's own words).
@@ -857,6 +858,14 @@ export function readBrowserFeatures(options = {}) {
     return browserFeaturesWithStealth({ hostGraphics: graphics === 'on' || graphics === 'fake' || graphics === 'off' ? graphics : 'fake',
       searchTyping: browser.searchTyping ?? 'off' }, stealthMode(engine));
   } catch { return { hostGraphics: 'off', searchTyping: 'off' }; }
+}
+// CAPTCHAVISION1712: the typed-code reader's local vision model, as the person set it. Off (null) unless enabled and a
+// loopback url are both set; unreadable settings are off.
+export function readCaptchaVision(options = {}) {
+  try {
+    const vision = loadEngineSettings(options).engine.captchaVision ?? {};
+    return vision.enabled === 'on' && typeof vision.url === 'string' ? { url: vision.url, model: vision.model ?? null } : null;
+  } catch { return null; }
 }
 // STEALTHSWITCH1612: the person's stealth choice, "on" (the default, and for settings that cannot be read: nothing changes
 // from before the switch existed) or "off".

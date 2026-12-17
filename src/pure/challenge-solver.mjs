@@ -45,6 +45,9 @@ export const SOLVER_POLICY = Object.freeze({
   // GRID, per-tile zero-shot: sim(positive) - sim(negative) >= threshold
   // selects the tile ("Robot Visions": ViT-B/32 0.02, ViT-H/14 0.01).
   gridThreshold: 0.02,
+  // CAPTCHAAUTOSOLVE1612: the grid's own split picks tiles (clipCellSelections); a picked tile must still clear this
+  // floor on the raw-similarity difference (a tile far more like "something else" is never clicked).
+  gridFloor: -0.01,
   // Detection routes: confidence floor for a box to count ("Robot
   // Visions": 0.5), and how much of a cell a box must overlap to select
   // it (10% of the tile's area).
@@ -159,7 +162,7 @@ export function clipPrompts(keyword) {
  *   cells >= 4   -> 'grid'      (per-cell classification + detection)
  *   pointerSurface-> 'point'    (detection on the whole region)
  *   slider       -> 'slider' | 'rotation' (deterministic geometry)
- *   textbox only -> 'unsupported' (text puzzles: no v1 lane)
+ *   textbox      -> 'text'      (a picture beside a box; the code is evidence, never a guess)
  * Routes are tried in the order the caller lists evidence for; the
  * decision stays one pure function so a fixture can pin it.
  */
@@ -172,8 +175,12 @@ export function solverRoute(region) {
     return { route: 'rotation', reason: 'rotation slider without a reference is not deterministic' };
   }
   if (region.slider) return { route: 'slider', reason: 'slider' };
+  // A box to type into is the challenge, even when the picture beside it is
+  // large enough to look like a point-select. The code itself is not invented
+  // here: the plan answers only from evidence.characters.
+  if (region.textbox) return { route: 'text', reason: 'textbox' };
   if (region.pointerSurface === true) return { route: 'point', reason: 'pointer surface' };
-  return { route: 'unsupported', reason: region.textbox ? 'text puzzle' : 'no recognizable challenge surface' };
+  return { route: 'unsupported', reason: 'no recognizable challenge surface' };
 }
 
 /**
@@ -183,14 +190,30 @@ export function solverRoute(region) {
  * returned indices address that order (the 1..N words of the person
  * answer grammar, and the click coordinates the input performer takes).
  */
-export function clipCellSelections({ scores, threshold = SOLVER_POLICY.gridThreshold } = {}) {
+export function clipCellSelections({ scores, threshold = SOLVER_POLICY.gridFloor } = {}) {
   if (!Array.isArray(scores)) fail('solver_scores_invalid', 'grid selection needs per-cell scores');
-  const selected = [];
+  // CAPTCHAAUTOSOLVE1612: one fixed threshold does not carry from grid to grid (a cars grid sat wholly under 0.02 while
+  // its car tiles led; another cleared it on every tile). The grid's own split decides: the tiles above the cut that
+  // best separates the ranked differences (Otsu: largest between-group variance), and only those over the floor. On
+  // 36 hand-labelled real grids this took exact answers from 13 to 20 of 26 on CLIP ViT-L/14 and never lost one on
+  // ViT-B/32. `threshold` is that floor; a grid of one tile, or none over the floor, is the empty answer.
+  const ranked = [];
   scores.forEach((score, index) => {
     const positive = Number(score?.positive), negative = Number(score?.negative);
-    if (Number.isFinite(positive) && Number.isFinite(negative) && positive - negative >= threshold) selected.push(index);
+    if (Number.isFinite(positive) && Number.isFinite(negative)) ranked.push({ index, difference: positive - negative });
   });
-  return Object.freeze(selected);
+  if (ranked.length < 2) return Object.freeze([]);
+  ranked.sort((left, right) => right.difference - left.difference);
+  // No spread at all (every tile alike) is no split: the empty answer, not the first tile.
+  let cut = 0, spread = 0;
+  for (let size = 1; size < ranked.length; size += 1) {
+    const top = ranked.slice(0, size), rest = ranked.slice(size);
+    const mean = group => group.reduce((sum, entry) => sum + entry.difference, 0) / group.length;
+    const between = top.length * rest.length * (mean(top) - mean(rest)) ** 2;
+    if (between > spread) { spread = between; cut = size; }
+  }
+  return Object.freeze(ranked.slice(0, cut).filter(entry => entry.difference > threshold)
+    .map(entry => entry.index).sort((left, right) => left - right));
 }
 
 /**
@@ -476,6 +499,19 @@ export function solverPlan({ region, evidence = {} } = {}) {
   if (decision.route === 'rotation') {
     if (!Number.isFinite(evidence.rotationDegrees)) return verdict(null, 'rotation-evidence-missing', keyword);
     return verdict(rotationDrag({ region, degrees: evidence.rotationDegrees }), 'rotation', keyword);
+  }
+  if (decision.route === 'text') {
+    // The code is typed, not journaled: method stays the route name. A typed
+    // check's performer accepts one text action and rejects a following click.
+    const characters = evidence.characters;
+    if (typeof characters !== 'string' || !/^[A-Za-z0-9]{3,12}$/u.test(characters)) {
+      return verdict(null, 'text-evidence-missing', keyword);
+    }
+    const actions = [{ kind: 'text', ...pointInRegion(center(region.textbox), region), text: characters }];
+    if (region.submit && !region.checkKey && region.typed !== true) {
+      actions.push({ kind: 'verify', ...pointInRegion(center(region.submit), region) });
+    }
+    return verdict(actions, 'text', keyword);
   }
   return verdict(null, decision.reason, keyword);
 }

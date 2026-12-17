@@ -46,9 +46,10 @@ today. A person's setting, in the `Person and consent` group beside its parent
 ## Routes
 
 `solverRoute(region)`: the region's own measured geometry decides, never the vendor or wording.
-`cells ≥ 4` → grid; `slider` (rotation flag) → slider/rotation; `pointerSurface` → point;
-text-only or nothing recognizable → unsupported (refused, journaled, retried while attempts
-remain and the window has not closed).
+`cells ≥ 4` → grid; `slider` (rotation flag) → slider/rotation; a text box → text (a picture
+beside a box, including when that picture is large enough to look like a point-select);
+`pointerSurface` → point; nothing recognizable → unsupported (refused, journaled, retried while
+attempts remain and the window has not closed).
 
 ## Ops
 
@@ -84,7 +85,8 @@ remain and the window has not closed).
 - `solverPlan({region, evidence})` → `{schema, actions, answered, method, keyword}` — one
   attempt's verdict. Evidence keys per route: `clipCells` (grid, per-cell scores),
   `detections` (grid/point; image coordinates, shifted by `imageToPage` when given),
-  `templateMatch` + `pieceBox` (slider), `rotationDegrees` (rotation). Emits actions in the
+  `templateMatch` + `pieceBox` (slider), `rotationDegrees` (rotation), `characters` (text: the
+  code read from the picture, 3–12 letters or digits, never invented here). Emits actions in the
   `parseAnswer` grammar the CHALLENGEVIEW20 input performer already takes; refusals are named
   (`grid-evidence-missing`, `match-below-floor`, …) so the gate can journal and the retry policy
   can act. Never vendor, never site names.

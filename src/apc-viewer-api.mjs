@@ -279,6 +279,7 @@ export function settingsView(options = {}) {
     'engine.handoff': PERSON_CHOICES.handoff, 'engine.taskDone.items': PERSON_CHOICES.taskDone,
     'engine.accountLane.eval': PERSON_CHOICES.accountLaneEval,
     'engine.challenge.autoSolve': PERSON_CHOICES.challengeAutoSolve,
+    'engine.captchaVision.enabled': ON_OFF_CHOICES,
     'broker.transferMode': TRANSFER_MODE_CHOICES, 'broker.siteBinding': [false, true],
     'engine.siteKnowledge.remember': [false, true], 'engine.siteKnowledge.use': [false, true],
     ...Object.fromEntries(SOBRIETY_CHOICES.map(row => [`broker.${row.key}`, row.choices])),

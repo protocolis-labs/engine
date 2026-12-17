@@ -20,6 +20,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SOLVER_MODEL_MANIFEST, SOLVER_MODEL_PIN, SOLVER_MODEL_SHIM, SOLVER_PACKAGED_ROOT, solverModelStatus, solverStoreRoot }
   from './challenge-solver-models.mjs';
+import { SOLVER_MODEL_UPGRADE, solverUpgradePresent, SOLVER_ASSET_BASE, solverAssetName } from './challenge-solver-models.mjs';
 
 const defaultVendorDir = fileURLToPath(new URL('../tools/challenge-solver-store/', import.meta.url));
 const LOCK_NAME = '.install.lock';
@@ -154,8 +155,19 @@ function takeLock(storeRoot, pid, isAlive) {
 }
 
 // One pinned file: streamed to a temporary name, never past its pinned length, kept only when bytes and sha256 match.
-async function fetchPinned({ fetch, repo, revision, file, target, filePin, pid, stallMs = STALL_MS }) {
-  const url = `https://huggingface.co/${repo}/resolve/${revision}/${file}`;
+// 1.0.4: the GitHub release asset first, then Hugging Face. A source that fails or answers other bytes is set aside and
+// the next one is tried; the pin decides what is kept, never the source.
+async function fetchPinned(options) {
+  const { repo, revision, file, assetBase = SOLVER_ASSET_BASE } = options;
+  const sources = [...(assetBase ? [`${assetBase}${solverAssetName(repo, file)}`] : []), `https://huggingface.co/${repo}/resolve/${revision}/${file}`];
+  let last;
+  for (const url of sources) {
+    try { return await fetchPinnedFrom({ ...options, url }); }
+    catch (error) { last = error; options.log?.(`${repo} ${file}: ${new URL(url).host} did not give the pinned file (${error?.code ?? 'failed'}); trying the next source.`); }
+  }
+  throw last;
+}
+async function fetchPinnedFrom({ fetch, url, repo, file, target, filePin, pid, stallMs = STALL_MS }) {
   const stall = new AbortController();
   const stalled = () => stall.abort(new Error(`no data for ${stallMs / 1000} s`));
   let timer = setTimeout(stalled, stallMs);
@@ -224,7 +236,7 @@ function defaultRunNpm(args, { cwd }) {
 
 export async function installSolverModels({ stateRoot, fetch = globalThis.fetch, runNpm = defaultRunNpm, log = () => {},
   pin = SOLVER_MODEL_PIN, vendorDir = defaultVendorDir, pid = process.pid, isAlive = defaultIsAlive, stallMs = STALL_MS,
-  packagedRoot = SOLVER_PACKAGED_ROOT } = {}) {
+  packagedRoot = SOLVER_PACKAGED_ROOT, assetBase = SOLVER_ASSET_BASE } = {}) {
   let storeRoot;
   try { storeRoot = solverStoreRoot({ stateRoot }); }
   catch (error) { fail('solver_store_invalid', error?.message ?? String(error)); }
@@ -268,7 +280,7 @@ export async function installSolverModels({ stateRoot, fetch = globalThis.fetch,
         if (fileProblem(target, filePin) !== null) fail('solver_pin_mismatch', `${model.repo} ${file}: the packaged copy changed while it was copied`);
         continue;
       }
-      await fetchPinned({ fetch, repo: model.repo, revision: model.revision, file, target, filePin, pid, stallMs });
+      await fetchPinned({ fetch, repo: model.repo, revision: model.revision, file, target, filePin, pid, stallMs, log, assetBase });
       downloaded.push(`${name}/${file}`);
     }
     if (!shimReady) writeFresh(path.join(storeRoot, SOLVER_MODEL_SHIM), shimText);
@@ -301,6 +313,32 @@ export async function installSolverModels({ stateRoot, fetch = globalThis.fetch,
   }
 }
 
+// CAPTCHAAUTOSOLVE1612: the optional larger classifier, after the store is complete. Each file is fetched and kept only
+// on its pinned bytes and sha256, under the store's lock. Never fails the setup: a miss leaves the pinned classifier in use.
+export async function installSolverUpgrade({ stateRoot, fetch = globalThis.fetch, log = () => {}, pid = process.pid,
+  isAlive = defaultIsAlive, stallMs = STALL_MS, upgrade = SOLVER_MODEL_UPGRADE.clip, assetBase = SOLVER_ASSET_BASE } = {}) {
+  const storeRoot = solverStoreRoot({ stateRoot });
+  if (solverUpgradePresent(storeRoot, upgrade)) return { state: 'present' };
+  const lock = takeLock(storeRoot, pid, isAlive);
+  try {
+    for (const file of upgrade.files) {
+      const target = path.join(storeRoot, upgrade.repo, file);
+      if (fileProblem(target, upgrade.pins[file]) === null) continue;
+      for (let at = path.dirname(target); at.startsWith(storeRoot + path.sep); at = path.dirname(at)) {
+        let st = null;
+        try { st = lstatSync(at); } catch { continue; }
+        if (st.isSymbolicLink()) fail('solver_store_invalid', `a linked folder inside the model store: ${path.relative(storeRoot, at)}`);
+      }
+      log(`Downloading the larger solver classifier ${file} (${upgrade.pins[file].bytes} bytes).`);
+      rmSync(target, { force: true, recursive: true });
+      await fetchPinned({ fetch, repo: upgrade.repo, revision: upgrade.revision, file, target, filePin: upgrade.pins[file], pid, stallMs, log, assetBase });
+    }
+    return { state: 'installed' };
+  } finally {
+    lock.release();
+  }
+}
+
 // `apc setup`'s step: never throws; a failure comes back as a closed code and one line.
 export async function setupSolverStep({ stateRoot, ...deps } = {}) {
   try {
@@ -309,6 +347,11 @@ export async function setupSolverStep({ stateRoot, ...deps } = {}) {
     const status = deps.pin === undefined || deps.pin === SOLVER_MODEL_PIN ? solverModelStatus({ stateRoot })
       : { available: verifySolverStore({ stateRoot, pin: deps.pin }).ok, reason: 'pin_mismatch' };
     if (status.available !== true) return { state: 'failed', code: 'solver_store_invalid', message: `the installed store reads as ${status.reason}.` };
+    // CAPTCHAAUTOSOLVE1612: the larger classifier, for the shipped pins only, and only where asked for (the default).
+    if ((deps.pin === undefined || deps.pin === SOLVER_MODEL_PIN) && deps.upgrade !== false) {
+      await installSolverUpgrade({ stateRoot, fetch: deps.fetch, log: deps.log, pid: deps.pid, isAlive: deps.isAlive, stallMs: deps.stallMs, ...(deps.assetBase !== undefined ? { assetBase: deps.assetBase } : {}) })
+        .catch(error => deps.log?.(`The larger solver classifier was not installed (${`${error?.message ?? error}`.slice(0, 160)}); the pinned one is in use.`));
+    }
     return { state: result.state, storeRoot: result.storeRoot, downloaded: result.downloaded, packages: result.packages };
   } catch (error) {
     const code = typeof error?.code === 'string' && /^solver_[a-z_]+$/u.test(error.code) ? error.code : 'solver_install_failed';

@@ -75,8 +75,7 @@ export function inside(point, box) {
 }
 export function pointInClip(point, box) { if (!inside(point, box)) refuse(); return { x: point.x, y: point.y }; }
 export const center = b => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
-export function equalCells(boxes) {
-  if (boxes.length < 4 || boxes.length > 100) return [];
+function fullGrid(boxes) {
   const sorted = [...boxes].sort((a, b) => Math.abs(a.y - b.y) > 3 ? a.y - b.y : a.x - b.x);
   const first = sorted[0];
   if (!sorted.every(b => Math.abs(b.width - first.width) < 3 && Math.abs(b.height - first.height) < 3)) return [];
@@ -84,6 +83,39 @@ export function equalCells(boxes) {
   if (xs.length < 2 || ys.length < 2 || xs.length * ys.length !== sorted.length) return [];
   if (!ys.every(y => xs.every(x => sorted.some(b => Math.abs(b.x - x) < 2 && Math.abs(b.y - y) < 2)))) return [];
   return sorted;
+}
+export function equalCells(boxes) {
+  if (boxes.length < 4 || boxes.length > 100) return [];
+  const whole = fullGrid(boxes);
+  if (whole.length > 0) return whole;
+  // CAPTCHAAUTOSOLVE1612: a challenge's tiles sit beside its own toolbar (reload, audio, help), buttons of another size.
+  // Those made every tile set fail the one-size check. The largest same-size set that is a full grid is the cells
+  // (ties: the larger tile); the rest is the noise this check keeps out. No full grid is still no cells.
+  const groups = [];
+  for (const b of boxes) {
+    const group = groups.find(g => Math.abs(g[0].width - b.width) < 3 && Math.abs(g[0].height - b.height) < 3);
+    if (group) group.push(b); else groups.push([b]);
+  }
+  let best = [];
+  for (const group of groups) {
+    const cells = group.length >= 4 ? fullGrid(group) : [];
+    if (cells.length > best.length || (cells.length > 0 && cells.length === best.length
+      && cells[0].width * cells[0].height > best[0].width * best[0].height)) best = cells;
+  }
+  return best;
+}
+// CAPTCHAAUTOSOLVE1612: a tile or verify click measured on one layout, placed on the same control in a re-laid one: the
+// same number of cells, each the same size (and the same verify control), so cell i is still cell i. Null otherwise.
+export function relaidAction(action, before, after) {
+  if (!action || !['cell', 'verify'].includes(action.kind) || !before || !after) return null;
+  const same = (a, b) => a && b && Math.abs(a.width - b.width) < 2 && Math.abs(a.height - b.height) < 2;
+  const was = before.cells ?? [], now = after.cells ?? [];
+  if (was.length !== now.length || !was.every((cell, index) => same(cell, now[index]))) return null;
+  const place = (from, to) => ({ ...action, x: to.x + (action.x - from.x), y: to.y + (action.y - from.y) });
+  const index = was.findIndex(cell => inside(action, cell));
+  if (action.kind === 'cell' && index >= 0) return place(was[index], now[index]);
+  if (action.kind === 'verify' && same(before.submit, after.submit) && inside(action, before.submit)) return place(before.submit, after.submit);
+  return null;
 }
 export function parseAnswer(text, region) {
   if (typeof text !== 'string' || !text.trim() || text.length > 1024) refuse();

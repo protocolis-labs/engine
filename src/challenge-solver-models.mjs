@@ -89,6 +89,43 @@ export const SOLVER_MODEL_PIN = Object.freeze({
   }),
 });
 
+// CAPTCHAAUTOSOLVE1612: an optional, larger grid classifier. Installed after the pinned store (the store is complete
+// without it); when every one of its pinned files stands at its pinned size, the grid route classifies with it instead
+// of ViT-B/32. On 36 hand-labelled real grids: exact answers 20 of 26 (ViT-B/32: 6), live 6 of 6 passed; about 0.3 s a
+// tile on CPU. Same task, same prompts, same logit scale (100), so classifyCells answers on the same footing.
+export const SOLVER_MODEL_UPGRADE = Object.freeze({
+  clip: Object.freeze({
+    repo: 'Xenova/clip-vit-large-patch14', revision: 'c307790166907339eed5a9a53a249af534102536',
+    task: 'zero-shot-image-classification', dtype: 'q8',
+    files: Object.freeze(['config.json', 'preprocessor_config.json', 'special_tokens_map.json',
+      'tokenizer.json', 'tokenizer_config.json', 'vocab.json', 'merges.txt', 'onnx/model_quantized.onnx']),
+    // bytes + sha256 per file at this revision (the ONNX file's sha256 is Hugging Face's published LFS oid, 17 Dec 2026).
+    pins: Object.freeze({
+      'config.json': Object.freeze({ bytes: 694, sha256: '99d2f15ccaf4f72c1e4c656dc77ae0fa487696860617ea50626d3a14a018185d' }),
+      'preprocessor_config.json': Object.freeze({ bytes: 520, sha256: '6f638fb9401a6d6296feff533ee7efe657b787c49f954f82f5906b36ef2a1b1f' }),
+      'special_tokens_map.json': Object.freeze({ bytes: 472, sha256: 'c4864a9376a8401918425bed71fc14fc0e81f9b59ec45c1cf96cccb2df508eac' }),
+      'tokenizer.json': Object.freeze({ bytes: 2224081, sha256: '72ed5c96db5729294468543e4bc75fce14ca63f58e37300290189ba1c1e52b85' }),
+      'tokenizer_config.json': Object.freeze({ bytes: 775, sha256: '60ba2912bc6344c94bc16bbdec27fa1209409167b6f2fdf3cfe9e65462ea3967' }),
+      'vocab.json': Object.freeze({ bytes: 862328, sha256: '5047b556ce86ccaf6aa22b3ffccfc52d391ea4accdab9c2f2407da5b742d4363' }),
+      'merges.txt': Object.freeze({ bytes: 524619, sha256: '9fd691f7c8039210e0fced15865466c65820d09b63988b0174bfe25de299051a' }),
+      'onnx/model_quantized.onnx': Object.freeze({ bytes: 432090204, sha256: 'f4973d2f6168c5891efeaac887dcc8950a36ee6a8cb90f2238da87ddafdf6ea7' }),
+    }),
+  }),
+});
+
+// 1.0.4 (the owner, 17 Dec 2026: the models come with the engine and are on GitHub): every pinned file is also a release
+// asset of protocolis-labs/engine under the tag below, named by its repo and path. The installer takes the packaged copy
+// first, then this asset, then Hugging Face; each is kept only on its pinned bytes and sha256, whatever the source.
+export const SOLVER_ASSET_BASE = 'https://github.com/protocolis-labs/engine/releases/download/solver-models-1/';
+export const solverAssetName = (repo, file) => `${repo}/${file}`.replaceAll('/', '--');
+
+// The upgrade is in use only whole: every pinned file at its pinned size (the installer kept it only on its sha256).
+export function solverUpgradePresent(storeRoot, upgrade = SOLVER_MODEL_UPGRADE.clip) {
+  try {
+    return upgrade.files.every(file => statSync(join(storeRoot, upgrade.repo, file)).size === upgrade.pins[file].bytes);
+  } catch { return false; }
+}
+
 class SolverModelsError extends Error {
   constructor(code, message) {
     super(message);
@@ -152,7 +189,8 @@ export function solverModelStatus({ stateRoot } = {}) {
     return { available: false, reason: 'packages_missing' };
   }
   return { available: true, storeRoot,
-    models: { clip: SOLVER_MODEL_PIN.models.clip.repo, owl: SOLVER_MODEL_PIN.models.owl.repo } };
+    models: { clip: solverUpgradePresent(storeRoot) ? SOLVER_MODEL_UPGRADE.clip.repo : SOLVER_MODEL_PIN.models.clip.repo,
+      owl: SOLVER_MODEL_PIN.models.owl.repo } };
 }
 
 // The loaded stack, one per stateRoot per process. The pipeline options
@@ -182,8 +220,12 @@ export async function loadSolverModels({ stateRoot } = {}) {
   env.localModelPath = storeRoot;
   const entry = {
     storeRoot, sharp: deps.sharp, RawImage,
-    clip: await pipeline(SOLVER_MODEL_PIN.models.clip.task, SOLVER_MODEL_PIN.models.clip.repo,
-      { dtype: SOLVER_MODEL_PIN.models.clip.dtype, progress_callback: false }),
+    // CAPTCHAAUTOSOLVE1612: the larger classifier when it is whole; a load that fails falls back to the pinned one.
+    clip: await (solverUpgradePresent(storeRoot)
+      ? pipeline(SOLVER_MODEL_UPGRADE.clip.task, SOLVER_MODEL_UPGRADE.clip.repo, { dtype: SOLVER_MODEL_UPGRADE.clip.dtype, progress_callback: false })
+        .catch(() => null) : Promise.resolve(null))
+      ?? await pipeline(SOLVER_MODEL_PIN.models.clip.task, SOLVER_MODEL_PIN.models.clip.repo,
+        { dtype: SOLVER_MODEL_PIN.models.clip.dtype, progress_callback: false }),
     owl: await pipeline(SOLVER_MODEL_PIN.models.owl.task, SOLVER_MODEL_PIN.models.owl.repo,
       { dtype: SOLVER_MODEL_PIN.models.owl.dtype, progress_callback: false }),
   };
@@ -212,6 +254,9 @@ async function cropRaw(entry, bytes, crop) {
  * rectangles (pure cellCrops output); `prompts` the pure clipPrompts pair.
  * Returns one {positive, negative} per crop, in order.
  */
+// CLIP's learned logit scale (clamped at 100 in training; ViT-B/32 sits at the clamp).
+const CLIP_LOGIT_SCALE = 100;
+
 export async function classifyCells({ stateRoot, image, crops, prompts } = {}) {
   if (!Buffer.isBuffer(image) || !Array.isArray(crops) || !prompts?.positive || !prompts?.negative) {
     fail('solver_classify_input_invalid', 'cell classification needs the region capture, crops and prompts');
@@ -223,7 +268,11 @@ export async function classifyCells({ stateRoot, image, crops, prompts } = {}) {
     const raw = await cropRaw(entry, image, crop);
     const verdict = await entry.clip(raw, labels);
     const byLabel = Object.fromEntries((verdict ?? []).map(row => [row.label, Number(row.score)]));
-    scores.push({ positive: byLabel[prompts.positive] ?? 0, negative: byLabel[prompts.negative] ?? 0 });
+    // CAPTCHAAUTOSOLVE1612: the pipeline answers a softmax over the two prompts at CLIP's logit scale (100). The policy's
+    // threshold is a raw-similarity difference, so each probability goes back to that scale: ln(p) / 100. The pair's
+    // difference is then exactly sim(positive) - sim(negative); a probability difference cleared 0.02 on every tile.
+    const similarity = label => Math.log(Math.min(1, Math.max(1e-12, byLabel[label] ?? 0))) / CLIP_LOGIT_SCALE;
+    scores.push({ positive: similarity(prompts.positive), negative: similarity(prompts.negative) });
   }
   return scores;
 }
