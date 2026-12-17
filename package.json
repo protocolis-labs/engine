@@ -1,6 +1,6 @@
 {
   "name": "@protocolis/engine",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "private": false,
   "license": "BUSL-1.1",
   "type": "module",
@@ -8,11 +8,23 @@
     "type": "git",
     "url": "git+https://github.com/protocolis-labs/engine.git"
   },
-  "homepage": "https://github.com/protocolis-labs/engine#readme",
+  "homepage": "https://protocolis.co/",
   "bugs": {
     "url": "https://github.com/protocolis-labs/engine/issues"
   },
-  "description": "Research-preview CLI for the Application Protocol Compiler",
+  "description": "Browser automation CLI for AI agents. Protocolis discovers actions on unfamiliar websites and checks what changed after each one.",
+  "keywords": [
+    "browser-automation",
+    "web-automation",
+    "web-agents",
+    "ai-agents",
+    "browser-agent",
+    "llm-agents",
+    "llm",
+    "cli",
+    "agent",
+    "automation"
+  ],
   "bin": {
     "apc": "src/apc.mjs"
   },
