@@ -57,6 +57,27 @@ jobs:
             vendor/desktop/darwin-arm64/Protocolis.app/Contents/MacOS/protocolis-desktop; do
             grep -q "\"path\": \"$path\"" pack.json
           done
+      # The package as a stranger gets it: the packed tarball into an empty prefix and home, apc setup, then one page.
+      # A release that cannot open a page is not published (1.0.7 could not: a floating driver version).
+      - name: Install the packed package from scratch and open one page
+        timeout-minutes: 25
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          work="$(mktemp -d)"
+          npm pack --ignore-scripts --pack-destination "$work" > /dev/null
+          tarball="$(ls "$work"/*.tgz)"
+          mkdir -p "$work/prefix" "$work/home"
+          export HOME="$work/home" npm_config_cache="$work/npm-cache" PROTOCOLIS_ACCEPT_TERMS=1.0
+          npm install -g --prefix "$work/prefix" --no-fund --no-audit "$tarball"
+          apc="$work/prefix/bin/apc"
+          test "$("$apc" --version)" = "apc $(node -p "require('./package.json').version")"
+          "$apc" setup
+          reply="$("$apc" --session release-check --json '{"op":"navigate","url":"https://example.org/","then":"describe"}')"
+          echo "$reply" | head -c 600; echo
+          echo "$reply" | node -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{const r=JSON.parse(s);if(r.ok!==true||!/example\.org/.test(JSON.stringify(r.page)))process.exit(1)})'
+          "$apc" --session release-check '{"op":"close"}' > /dev/null || true
       - run: npm publish --access public
   # The MCP Registry lists Protocolis as an MCP server (server.json, `apc mcp`). It holds metadata only and checks that
   # package.json's mcpName matches; it authenticates this repository through GitHub OIDC (namespace io.github.protocolis-labs).

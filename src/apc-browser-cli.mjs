@@ -213,7 +213,7 @@ export async function ensureBrowserSession(paths, { env = process.env, timeoutMs
           ? (probeLogFd ??= openSync(paths.log, 'a', 0o600)) : 'pipe' });
     } finally { if (probeLogFd !== undefined) closeSync(probeLogFd); }
     if (!browser.executablePath || !existsSync(browser.executablePath)) {
-      fail('browser_binary_unavailable', 'No Chrome executable is available. Install Chrome or configure the engine browser; use apc status --json.');
+      fail('browser_binary_unavailable', 'No Chrome executable is available. Run apc setup (it downloads the pinned browsers), install Chrome, or configure the engine browser; use apc status --json.');
     }
     // STEALTHSWITCH1612: with stealth features off in Settings, the new session's owner starts the stock driver.
     const childEnv = ownerEnvWithStealth({ ...env, APC_SESSION_LABEL: paths.label, EXP239_SESSIONS_ROOT: paths.sessionsRoot },
