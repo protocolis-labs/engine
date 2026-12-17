@@ -90,6 +90,8 @@ We measured earlier builds in November 2026. We included every long task and mod
 
 The [replication kit](https://github.com/kingyervannnn/protocolis-replication-kit/tree/35a161571e91a78fcabb46038559e8cecee715d0) contains 3,443 recorded outcomes across all task sets. Download [outcomes.csv](https://raw.githubusercontent.com/kingyervannnn/protocolis-replication-kit/35a161571e91a78fcabb46038559e8cecee715d0/outcomes.csv) into the repository root and run the [counting script](examples/matched.py) with Python 3.
 
+The kit dates from November 2026, before this release. Its README note that the source is unpublished is out of date. To try the current release, see [Try it offline](#try-it-offline).
+
 ```sh
 python3 examples/matched.py outcomes.csv
 ```
