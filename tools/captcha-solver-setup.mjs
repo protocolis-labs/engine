@@ -44,7 +44,7 @@ const say = line => { if (!flag('--json')) console.log(line); };
 // 1.0.4: an install that comes with the engine's own install never fails it. In a source checkout (a clone running npm ci)
 // nothing is fetched: only an installed package is under node_modules.
 const packaged = /[\\/]node_modules[\\/]/u.test(fileURLToPath(new URL('..', import.meta.url)));
-if (flag('--postinstall') && (!packaged || process.env.APC_SKIP_SOLVER_MODELS === '1')) exit(0);
+if (flag('--postinstall') && (!packaged || process.env.APC_SKIP_SOLVER_MODELS === '1' || process.env.APC_SKIP_MODELS === '1')) exit(0);
 const quietly = flag('--postinstall') || flag('--background');
 
 let stateRoot = value('--state-root');
@@ -72,7 +72,16 @@ if (flag('--verify')) {
 }
 
 const result = { stateRoot, storeRoot: null, models: {}, ok: false };
-if (flag('--postinstall')) say('Installing the challenge solver models (about 750 MB, once). Set APC_SKIP_SOLVER_MODELS=1 to skip; apc setup installs them later.');
+// 1.0.5: the install that comes with the engine is the default model install: the document scan set and this solver
+// store, one step (src/apc-default-models.mjs). Nemotron Parse is never part of it.
+if (quietly) {
+  const { installDefaultModels, DEFAULT_MODELS_SIZE, NEMOTRON_OFFER } = await import('../src/apc-default-models.mjs');
+  if (flag('--postinstall')) say(`Installing the engine's default models (${DEFAULT_MODELS_SIZE}, once). Set APC_SKIP_MODELS=1 to skip; the engine installs them at its first start otherwise.`);
+  const report = await installDefaultModels({ log: say });
+  for (const row of report.sets) say(`${row.set}: ${row.state}${row.error ? ` (${row.error})` : row.why ? ` (${row.why})` : ''}`);
+  if (flag('--postinstall')) say(NEMOTRON_OFFER);
+  exit(0);
+}
 // setupSolverStep: the pinned store, then the larger classifier; it never throws.
 const installed = await setupSolverStep({ stateRoot, log: say });
 if (installed.state === 'failed') {

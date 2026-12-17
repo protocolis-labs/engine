@@ -700,6 +700,7 @@ export function defineSet({ name }) {
 // `nemotron` — the optional table-reader component (~9 GB, consent-first: --dry-run states the size, --yes
 // consents to the fetch; without it the command asks and installs nothing). Bundle verbs keep their shape
 // (verify and status take no name, exactly as before; only install names what it installs).
+// 1.0.5: `apc models install` alone installs the default models (scan set and challenge solver).
 const USAGE = 'usage: apc models install [set | nemotron] [--from <the apc-models .tar>] [--dry-run] [--yes] [--json] | apc models verify [--json] | apc models status [--json]';
 export async function runModelsCli(argv, { write = text => process.stdout.write(text), warn = text => process.stderr.write(text), env = process.env } = {}) {
   const [verb, ...rest] = argv, json = rest.includes('--json'), dry = rest.includes('--dry-run'), yes = rest.includes('--yes');
@@ -728,18 +729,38 @@ export async function runModelsCli(argv, { write = text => process.stdout.write(
     return 1;
   }
   let report;
+  // 1.0.5: `apc models install` with no name and no bundle is the default install, fetched: the scan set and the challenge
+  // solver (src/apc-default-models.mjs), each kept only on its pins. --from keeps the offline bundle install as before.
+  if (verb === 'install' && name === null && from === null) {
+    const { installDefaultModels, DEFAULT_MODELS_SIZE, NEMOTRON_OFFER } = await import('./apc-default-models.mjs');
+    write(`Installing the default models (${DEFAULT_MODELS_SIZE}): the document scan set and the challenge solver.\n`);
+    const done = await installDefaultModels({ env, log: line => write(`${line}\n`) });
+    if (json) write(`${JSON.stringify(done)}\n`);
+    else for (const row of done.sets) write(`${row.set}: ${row.state}${row.error ? `: ${row.error}` : row.why ? `: ${row.why}` : ''}\n`);
+    write(`${NEMOTRON_OFFER}\n`);
+    return done.ok ? 0 : 1;
+  }
   // (verify and status take no name — install is the verb that names what it installs)
   try { report = verb === 'install' ? await installSets({ from, env, ...(name !== null ? { sets: [name] } : {}) }) : verb === 'verify' ? await verifySets({ env }) : await statusSets({ env }); }
   catch (error) { report = { ok: false, platform: modelsPlatform(), sets: [], incomplete: [], error: said(error) }; }
   // (status carries the optional table-reader component as one more row — its absence is a normal state,
   // never an incomplete one, so it never touches the report's ok or exit code)
   if (verb === 'status') {
-    try { report.sets.push((await import('./apc-document-nemotron-install.mjs')).nemotronStatus({ env })); } catch { /* its own row, or none */ }
+    // 1.0.5: the challenge solver's store is a default set too; its row says the classifiers in use.
+    try {
+      const solver = (await import('./apc-default-models.mjs')).solverStatusRow({ env });
+      report.sets.push(solver);
+      if (solver.state !== 'ready') { report.ok = false; report.incomplete.push('solver'); }
+    } catch { /* its own row, or none */ }
+    try {
+      const nemotron = (await import('./apc-document-nemotron-install.mjs')).nemotronStatus({ env });
+      report.sets.push(nemotron.state === 'missing' ? { ...nemotron, why: 'optional, not installed by default (~9.4 GB with its Python environment): apc models install nemotron states its size and asks first' } : nemotron);
+    } catch { /* its own row, or none */ }
   }
   if (json) write(`${JSON.stringify(report)}\n`);
   else {
     for (const row of report.sets) {
-      const more = row.error ?? row.why ?? (row.readiness && row.readiness.ready === false ? `installed; the feature cannot run here now: ${row.readiness.said ?? row.readiness.code}` : '');
+      const more = row.error ?? (row.models ? [`classifier ${row.models.grid ?? row.models.clip}`, row.why].filter(Boolean).join('; ') : null) ?? row.why ?? (row.readiness && row.readiness.ready === false ? `installed; the feature cannot run here now: ${row.readiness.said ?? row.readiness.code}` : '');
       write(`${row.set}: ${row.state}${row.source ? ` from ${row.source}` : ''}${row.generation ? ` (${row.generation})` : ''}${more ? `: ${more}` : ''}\n`);
     }
     if (report.error) warn(`${report.error}\n`);

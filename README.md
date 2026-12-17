@@ -60,7 +60,7 @@ npm install -g @protocolis/engine
 apc --version
 ```
 
-The npm package installs the engine. The [setup guide](https://github.com/protocolis-labs/engine/releases/latest) covers model downloads, document scanning and the alternative package with models included.
+The install also brings the default models: the challenge solver and the document scan set, about 1.3 GB, each checked against its pinned size and SHA-256. npm 11 runs a package's install script only when allowed, so use `npm install -g --allow-scripts=@protocolis/engine @protocolis/engine` to fetch them during the install; otherwise the first `apc` command fetches them in the background. `apc models install` fetches them at any time, `apc models status` reports them, and `APC_SKIP_MODELS=1` skips them. The optional second table reader, Nemotron Parse (about 9.4 GB with its Python environment), is installed only by `apc models install nemotron`, which states its size and asks first.
 
 Once the CLI is installed, run `apc --accept-terms` to review the [license](LICENSE) and [CLI terms](TERMS.md). Choose either interface for the same local vault.
 

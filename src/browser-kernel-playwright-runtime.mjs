@@ -18949,11 +18949,15 @@ export class BrowserKernelPlaywrightRuntime {
       if (b.width >= 24 && b.height >= 24) imageSurfaces.push(b);
     }
     imageSurfaces.sort((a, b) => b.width * b.height - a.width * a.height);
+    // Keep the existing empty string fallback, but distinguish a failed read
+    // from a successful empty read without retaining the browser exception.
+    const instructions = await selected.frame.locator('body').innerText({ timeout: 1500 }).catch(() => null);
     return { id, pageUrl: selected.pageUrl, origin: new URL(selected.frame.url()).origin, box,
       pointerSurface, surfaces: imageSurfaces.slice(0, 8),
       cells: equalCells(cells), columns: 6, rows: 6, submit: submits.length === 1 ? submits[0] : null,
       textbox: textboxes.length === 1 ? textboxes[0] : null, slider: sliders.length === 1 ? sliders[0] : null,
-      instructions: (await selected.frame.locator('body').innerText({ timeout: 1500 }).catch(() => '')).slice(0, 2000) };
+      instructions: (instructions ?? '').slice(0, 2000),
+      ...(instructions === null ? { instructionReadFailed: true } : {}) };
   }
 
   async challengeViewCapture(region, type = 'png', overlay = null) {
@@ -19203,13 +19207,18 @@ export class BrowserKernelPlaywrightRuntime {
 
   async challengeViewRelease(id, { passive = false, retireKey } = {}) {
     if (retireKey) this.#retiredTypedChecks.add(retireKey);
-    if (this.#typedRegion && this.#typedRegion.id === id) {
-      const selected = this.#typedRegion;
-      this.#typedRegion = null;
+    // ENGINEGAPS1215: everything this release acts on is taken before its first wait: the typed region, and whether the
+    // pointer is down (and on which page). The pointer is let go first, so a typed check's slow document never delays it,
+    // and a release that finishes late (its caller stopped waiting) never lets go of a newer press.
+    const selected = this.#typedRegion && this.#typedRegion.id === id ? this.#typedRegion : null;
+    if (selected) this.#typedRegion = null;
+    const pressed = !passive && this.#challengePointerDown ? this.#page : null;
+    if (pressed) this.#challengePointerDown = false;
+    if (pressed) await pressed.mouse.up().catch(() => {});
+    if (selected) {
       await selected.frame.evaluate(typedCheckDocumentRead, { result: 'release', checkKey: selected.checkKey }).catch(() => {});
       await selected.dispose();
     }
-    if (!passive && this.#challengePointerDown) { this.#challengePointerDown = false; await this.#page.mouse.up().catch(() => {}); }
   }
 
   #checkKindReader() {

@@ -189,8 +189,8 @@ export function solverModelStatus({ stateRoot } = {}) {
     return { available: false, reason: 'packages_missing' };
   }
   return { available: true, storeRoot,
-    models: { clip: solverUpgradePresent(storeRoot) ? SOLVER_MODEL_UPGRADE.clip.repo : SOLVER_MODEL_PIN.models.clip.repo,
-      owl: SOLVER_MODEL_PIN.models.owl.repo } };
+    models: { clip: SOLVER_MODEL_PIN.models.clip.repo, owl: SOLVER_MODEL_PIN.models.owl.repo,
+      ...(solverUpgradePresent(storeRoot) ? { grid: SOLVER_MODEL_UPGRADE.clip.repo } : {}) } };
 }
 
 // The loaded stack, one per stateRoot per process. The pipeline options
@@ -220,12 +220,14 @@ export async function loadSolverModels({ stateRoot } = {}) {
   env.localModelPath = storeRoot;
   const entry = {
     storeRoot, sharp: deps.sharp, RawImage,
-    // CAPTCHAAUTOSOLVE1612: the larger classifier when it is whole; a load that fails falls back to the pinned one.
-    clip: await (solverUpgradePresent(storeRoot)
-      ? pipeline(SOLVER_MODEL_UPGRADE.clip.task, SOLVER_MODEL_UPGRADE.clip.repo, { dtype: SOLVER_MODEL_UPGRADE.clip.dtype, progress_callback: false })
-        .catch(() => null) : Promise.resolve(null))
-      ?? await pipeline(SOLVER_MODEL_PIN.models.clip.task, SOLVER_MODEL_PIN.models.clip.repo,
-        { dtype: SOLVER_MODEL_PIN.models.clip.dtype, progress_callback: false }),
+    clip: await pipeline(SOLVER_MODEL_PIN.models.clip.task, SOLVER_MODEL_PIN.models.clip.repo,
+      { dtype: SOLVER_MODEL_PIN.models.clip.dtype, progress_callback: false }),
+    // CAPTCHAAUTOSOLVE1612: the grid route's classifier: the larger one when it is whole (a load that fails leaves it
+    // null and the grid uses `clip`). `clip` itself stays ViT-B/32 for every other reader: the check-kind appearance
+    // veto's thresholds and its 300 ms bound were measured on it.
+    gridClip: solverUpgradePresent(storeRoot)
+      ? await pipeline(SOLVER_MODEL_UPGRADE.clip.task, SOLVER_MODEL_UPGRADE.clip.repo,
+        { dtype: SOLVER_MODEL_UPGRADE.clip.dtype, progress_callback: false }).catch(() => null) : null,
     owl: await pipeline(SOLVER_MODEL_PIN.models.owl.task, SOLVER_MODEL_PIN.models.owl.repo,
       { dtype: SOLVER_MODEL_PIN.models.owl.dtype, progress_callback: false }),
   };
@@ -266,7 +268,7 @@ export async function classifyCells({ stateRoot, image, crops, prompts } = {}) {
   const scores = [];
   for (const crop of crops) {
     const raw = await cropRaw(entry, image, crop);
-    const verdict = await entry.clip(raw, labels);
+    const verdict = await (entry.gridClip ?? entry.clip)(raw, labels);
     const byLabel = Object.fromEntries((verdict ?? []).map(row => [row.label, Number(row.score)]));
     // CAPTCHAAUTOSOLVE1612: the pipeline answers a softmax over the two prompts at CLIP's logit scale (100). The policy's
     // threshold is a raw-similarity difference, so each probability goes back to that scale: ln(p) / 100. The pair's

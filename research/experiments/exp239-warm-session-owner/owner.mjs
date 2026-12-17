@@ -336,7 +336,7 @@ import { warmBundledClip } from '../../../src/browser-kernel-check-kind-clip.mjs
 import { solverRoute, instructionKeyword, clipPrompts, cellCrops, pieceYBand, solverPlan, SOLVER_POLICY } from '../../../src/pure/challenge-solver.mjs'; // CAPTCHASOLVE1112 part 4: SOLVER_POLICY (the meeting's attempt floor)
 import { challengePolicy } from '../../../src/pure/challenge-view.mjs';
 import { readChallengeImage } from '../../../src/challenge-solver-text.mjs';
-import { startSolverBackgroundInstall } from '../../../src/challenge-solver-autoinstall.mjs'; // 1.0.4: models with every install
+import { startDefaultModelsBackground } from '../../../src/apc-default-models.mjs'; // 1.0.5: the default models with every install
 import * as firefoxLane from '../../../src/browser-kernel-firefox-lane.mjs';
 import { classifyWallText } from '../../../src/browser-kernel-wall-vocabulary.mjs';
 import { chooseSearchField, dataBehind as dataBehindForShown, searchEvidence, wallLifts } from '../../../src/browser-agent-journey-logic.mjs';
@@ -731,8 +731,8 @@ const stateRoot = path.resolve(process.env.EXP239_STATE_ROOT
   ?? loadEngineSettings().engine.stateRoot ?? path.join(repositoryRoot, 'work'));
 // CAPTCHAKIND1112 K1.28: warm bundled CLIP in background at engine start so the first typed check meets K1.29.
 if (typeof warmBundledClip === 'function') warmBundledClip(stateRoot);
-// 1.0.4: the bundled solver models come with the engine; a start that finds them missing installs them in the background.
-if (!(typeof ownerHosted === 'boolean' && ownerHosted)) startSolverBackgroundInstall(stateRoot);
+// 1.0.5: the default models (solver and scan set) come with the engine; a start that finds one missing installs it in the background.
+if (!(typeof ownerHosted === 'boolean' && ownerHosted)) startDefaultModelsBackground({ stateRoot }).catch(() => {});
 // What a session earns belongs to that session: its cookie jar, the
 // capabilities it compiled, the reputation it built. Two labels sharing one
 // state root would read each other's cookies and clobber each other's saves,
@@ -3043,7 +3043,12 @@ const gateSolveCaptchaPort = async ({ deadlineAtMs }) => {
     if (route.route === 'point') {
       const image = await runtime.challengeViewCapture(region);
       const asked = await askedFor(image, keyword);
-      if (asked === null) return { performed: false, method: 'point-evidence-missing' };
+      if (asked === null) {
+        // Only a status code goes to the gate. Never journal page text. (The frame text and the picture both named nothing.)
+        const reason = region.instructionReadFailed ? 'verification_text_read_failed'
+          : region.instructions?.trim() ? 'verification_text_unrecognized' : 'verification_text_empty';
+        return { performed: false, method: 'point-evidence-missing', reason };
+      }
       const detections = await detectObjects({ stateRoot, image, queries: [asked] });
       const plan = solverPlan({ region, evidence: { detections, imageToPage: { dx: region.box.x, dy: region.box.y } } });
       return plan.answered ? perform(region, plan) : { performed: false, method: plan.method };
@@ -18502,6 +18507,10 @@ function appendJournalEntry(op, response, timing, admission = null) {
     // CAPTCHASOLVE1112 part 4 (1.6's rule for the meeting): what the gate ran, as flags and a count.
     ...(op === 'signIn.challenge' ? { resolved: response?.resolved === true, ticked: response?.ticked === true,
       solved: response?.solved === true, attempts: Number.isSafeInteger(response?.attempts) ? response.attempts : 0 } : {}),
+    // A successful command can leave verification pending. Keep only the verdict and count.
+    ...(op === 'challengeResolve' && typeof response?.resolved === 'boolean' ? { resolved: response.resolved } : {}),
+    ...(op === 'challengeResolve' && Number.isSafeInteger(response?.gate?.solverAnswers) && response.gate.solverAnswers >= 0
+      ? { solverAnswers: response.gate.solverAnswers } : {}),
     // CHALLENGEVIEW20: the view's receipts in their closed vocabulary (src/pure/challenge-view.mjs). Guarded by
     // typeof: the seam tests evaluate this function's text in sandboxes that hold none of the module's imports.
     ...(typeof challengeViewJournal === 'function' ? challengeViewJournal(op, response) : {}),

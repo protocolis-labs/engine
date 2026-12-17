@@ -208,6 +208,13 @@ export function newGateLedger(nowMs = 0) {
 
 const SECONDS = ms => `${(Math.max(0, ms ?? 0) / 1_000).toFixed(1)}s`;
 
+// Only closed status codes may cross from a failed read to the ledger.
+const verificationTextFailures = new Map([
+  ['verification_text_read_failed', 'APC could not read the text in the verification area.'],
+  ['verification_text_empty', 'APC read the verification area and found no text.'],
+  ['verification_text_unrecognized', 'APC found text in the verification area but could not identify what was requested.'],
+]);
+
 // The ledger in plain language, for the agent to relay to a person. Generated
 // from the recorded facts rather than written alongside them, so the sentence
 // and the fields can never disagree. It answers the questions someone actually
@@ -244,6 +251,8 @@ export function gateExplanation(gate) {
       return 'This site put up a complex verification step. The browser stopped answering while APC waited on the wall.';
     }
     if (!(gate.solverAnswers > 0)) {
+      const failure = verificationTextFailures.get(gate.solverStopReason);
+      if (failure) return `${failure} APC submitted no answer. Manual verification is needed.`;
       return 'This site put up a complex verification step. APC could not work on the step itself, so it stopped there.';
     }
     const attempts = gate.solverAttempts > 1 ? ` (${gate.solverAttempts} attempts)` : '';
@@ -1337,9 +1346,12 @@ export function createChallengeGate(ports) {
         journal('gate.solve', { ok: false, attempt, reason: 'unavailable' });
         break;
       }
+      const stopReason = outcome.performed !== true && verificationTextFailures.has(outcome.reason) ? outcome.reason : null;
+      if (stopReason) gate.solverStopReason = stopReason;
+      const error = stopReason ?? outcome.error;
       journal('gate.solve', { ok: outcome.performed === true, attempt,
         ...(outcome.method ? { method: outcome.method } : {}),
-        ...(outcome.error ? { error: outcome.error } : {}) });
+        ...(error ? { error } : {}) });
       if (outcome.performed !== true) { gate.solverOutcome = 'failed'; break; }
       gate.solverAnswers += 1;
       // OBSERVE AFTER: the site's verdict on the answer. The settle first:

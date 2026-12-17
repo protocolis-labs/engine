@@ -35,6 +35,19 @@ export const LIVE_VIEW_PROFILE_PREFIX = 'live-view-';
 const FRAME_WAIT_MS = 1000;
 const LAUNCH_SETTLE_MS = 1500;
 const KILL_GRACE_MS = 1500;
+// ENGINEGAPS1215: the input release and the frame stream's stop each get this long before the close goes on without
+// them (the port is closed and the viewer's process group ended regardless). `closeSteps` records how each went.
+export const LIVE_VIEW_CLOSE_STEP_MS = 3000;
+async function timedStep(step, ms) {
+  const started = Date.now();
+  let timer;
+  const outcome = await Promise.race([
+    Promise.resolve().then(step).then(() => 'done', () => 'failed'),
+    new Promise(resolve => { timer = setTimeout(() => resolve('timed_out'), ms); timer.unref?.(); }),
+  ]);
+  clearTimeout(timer);
+  return { outcome, ms: Math.max(0, Date.now() - started) };
+}
 const BODY_MAX = 16 * 1024;
 
 /** Remove every live-view profile folder left in a session state folder (a crashed engine's). */
@@ -90,7 +103,10 @@ export const LIVE_VIEW_HELD_PATHS = Object.freeze({ state: '/view/state', frame:
 const startFile = url => `<!doctype html><meta charset="utf-8"><title>APC live view</title><script>location.replace(${JSON.stringify(url)});</script>`;
 
 // Chrome as a viewer only: its own fresh profile, nothing that talks to the network on its own; the sandbox stays on.
-export const LIVE_VIEW_CHROME_SWITCHES = Object.freeze(['--no-first-run', '--no-default-browser-check', '--disable-extensions',
+// ENGINEGAPS1215: --disable-infobars keeps the pinned Chrome for Testing's own "only for automated testing … Download
+// Chrome" bar out of the viewer window (verified on 156.0.8078.73 under Xvfb); the bar described the viewer executable,
+// never the person's browser.
+export const LIVE_VIEW_CHROME_SWITCHES = Object.freeze(['--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-infobars',
   '--disable-sync', '--disable-background-networking', '--disable-component-update', '--disable-default-apps',
   '--disable-features=Translate,MediaRouter,OptimizationHints', '--password-store=basic']);
 export function liveViewPlatformSwitches(displayEnv = {}) {
@@ -111,7 +127,7 @@ export function createLiveView({ stateDirectory, origin, frame = null, frames = 
   onViewerExit = () => {}, size = () => null, features = LIVE_VIEW_STEP1, frameAncestors = ["'none'"], viewerExecutable = null, platform = process.platform,
   displayEnv = {}, random = () => randomBytes(24).toString('hex'), serverFactory = http.createServer, spawn = spawnChild,
   open = null, fs = { mkdirSync, chmodSync, writeFileSync, rmSync }, kill = process.kill.bind(process),
-  settleMs = LAUNCH_SETTLE_MS,
+  settleMs = LAUNCH_SETTLE_MS, closeStepMs = LIVE_VIEW_CLOSE_STEP_MS,
   // LIVEVIEW1112: the general view draws its own page (`page(token, features)`), tells it its state with every frame
   // reply (`status()`: a small object, sent as text in X-APC-View), and takes the page's presses (`onAction(name)`).
   page = viewerPage, status = null, onAction = null, clock = Date.now,
@@ -124,6 +140,7 @@ export function createLiveView({ stateDirectory, origin, frame = null, frames = 
   // `onSeen()` runs each time the view's page makes contact (after `seenAt` moved): the caller's liveness timer follows it.
   onSeen = null } = {}) {
   let server = null, stopFrames = null, profile = null, child = null, closing = null, loaded = false, stopping = false, key = null;
+  let closeSteps = null;
   const holds = given => { if (key === null || typeof given !== 'string') return false; const a = Buffer.from(given), b = Buffer.from(key); return a.length === b.length && timingSafeEqual(a, b); };
   let latest = null, served = 0, pulling = null, counter = 0, seenAt = null;
   // The frames served, by id: what an event names as the frame it was displayed on (R02). Bounded: the newest 64.
@@ -323,26 +340,32 @@ export function createLiveView({ stateDirectory, origin, frame = null, frames = 
       } catch { await view.close(); return { ok: false, reason: 'opener_failed' }; }
     },
     /** Stops the frames, releases the port, ends the viewer's process group and removes its profile. */
+    /** ENGINEGAPS1215: how each step of the last close went ({ release, frames, viewer }: outcome and ms), or null. */
+    get closeSteps() { return closeSteps; },
     close() {
       stopping = true;
       closing ??= (async () => {
-        await Promise.resolve().then(release).catch(() => {});
+        closeSteps = {};
+        closeSteps.release = await timedStep(release, closeStepMs);
         const closingServer = server; server = null;
         for (const wake of waiters) wake();
         waiters.clear();
         const stop = stopFrames; stopFrames = null;
-        await Promise.resolve().then(() => stop?.()).catch(() => {});
+        if (stop) closeSteps.frames = await timedStep(stop, closeStepMs);
         if (closingServer) {
           closingServer.close(); closingServer.closeIdleConnections?.(); closingServer.closeAllConnections?.();
         }
         const viewer = child; child = null;
+        const viewerStarted = Date.now();
         if (viewer?.pid) {
           // The whole group: the wrapper exits at once, Chrome's processes later; the profile is removed only once none is
           // left (a Chrome still shutting down writes its profile again).
           const alive = () => { try { kill(-viewer.pid, 0); return true; } catch { return false; } };
           const gone = async ms => { const end = Date.now() + ms; while (alive() && Date.now() < end) await new Promise(r => setTimeout(r, 50)); return !alive(); };
           try { kill(-viewer.pid, 'SIGTERM'); } catch { /* gone */ }
-          if (!await gone(KILL_GRACE_MS)) { try { kill(-viewer.pid, 'SIGKILL'); } catch { /* gone */ } await gone(KILL_GRACE_MS); }
+          const ended = await gone(KILL_GRACE_MS);
+          if (!ended) { try { kill(-viewer.pid, 'SIGKILL'); } catch { /* gone */ } }
+          closeSteps.viewer = { outcome: ended ? 'done' : (await gone(KILL_GRACE_MS)) ? 'killed' : 'timed_out', ms: Math.max(0, Date.now() - viewerStarted) };
         }
         removeProfile(profile); profile = null; latest = null;
       })();

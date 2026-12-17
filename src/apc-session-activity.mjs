@@ -24,7 +24,7 @@ const actions = Object.freeze({ navigate: 'Opened page', click: 'Clicked', click
   upload: 'Uploaded a file', download: 'Downloaded a file', readData: 'Read site data', network: 'Read network activity',
   responses: 'Read responses', document: 'Read document', embeddedState: 'Read embedded state', frameworkState: 'Read application state',
   localStorage: 'Read local storage', ariaRegion: 'Inspected page region', firefoxRead: 'Read in Firefox',
-  primeOrigin: 'Prepared site', holdChallenge: 'Waited for verification', challengeResolve: 'Resolved verification',
+  primeOrigin: 'Prepared site', holdChallenge: 'Waited for verification', challengeResolve: 'Checked verification',
   clearCookies: 'Cleared cookies', handoff: 'Used local handoff', recipe: 'Used a recorded procedure',
   brokerAttach: 'Attached a vault', brokerUnlock: 'Unlocked vault', brokerLock: 'Locked vault',
   brokerSignup: 'Started sign-up', brokerCompleteSignup: 'Completed sign-up', brokerRemoveEntry: 'Removed saved entry',
@@ -64,6 +64,14 @@ export function projectSessionActivity(events, changes = [], session) {
     if (row.op === 'settings.agentSet') continue; // merged from the durable agent log below
     const action = actions[row.op]; if (!action) continue;
     let site = '—'; try { const url = new URL(row.page?.origin); if (/^https?:$/u.test(url.protocol)) site = url.host; } catch {}
+    if (row.op === 'challengeResolve' && row.ok === true) {
+      // Older journals recorded only command success, not the site's verdict.
+      const outcome = row.resolved === true ? 'resolved' : row.resolved === false ? 'unresolved' : 'unconfirmed';
+      const result = Number.isSafeInteger(row.solverAnswers) && row.solverAnswers >= 0
+        ? ` · ${row.solverAnswers} ${row.solverAnswers === 1 ? 'answer' : 'answers'}` : '';
+      projected.push({ at: row.at, action, outcome, site, result });
+      continue;
+    }
     const outcome = row.ok === true ? 'ok' : `failed${/^[a-z][a-z0-9_]{1,80}$/u.test(row.code ?? '') ? `: ${row.code.replaceAll('_', ' ')}` : ': code not recorded'}`;
     const finish = row.op === 'finish' ? finishes.get(row) ?? row.finishSummary : null;
     // PASSKEYCAPTURE0108 (B8): which login, which relying party, where it is kept, and the two steps that undo it.

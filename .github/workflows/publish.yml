@@ -10,6 +10,8 @@ permissions:
   contents: read
 jobs:
   desktop:
+    # Only an engine release (a v* tag) publishes; a models release (solver-models-1) does not.
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'v')
     permissions:
       contents: read
     uses: ./.github/workflows/desktop.yml

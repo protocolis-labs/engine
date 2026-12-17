@@ -24,6 +24,24 @@ function chooseCheck(choices) {
 const NOTHING_PENDING = 'no challenge pending; showing the page';
 // CAPTCHAHANDOFF1112: what the agent is told while the person has the page, and after a check the person solved.
 const WINDOW_SHOWN = 'the whole page is on this computer\'s screen for the person; the session\'s page actions wait until the view closes; challenge status says when it clears';
+// ENGINEGAPS1215: each step of closing a view is bounded and timed. A viewer that will not let go, or a runtime release
+// that does not return, never holds the session's challenge queue (status, polls, page actions) past these bounds; the
+// closed receipt says which step was slow and whether it finished.
+export const CHALLENGE_CLOSE_VIEWER_MS = 12_000;
+export const CHALLENGE_CLOSE_RELEASE_MS = 5_000;
+// ENGINEGAPS1215: how long a status call waits for its turn in the queue (its poll) before it answers from the
+// current state and says the queue was busy.
+export const CHALLENGE_STATUS_WAIT_MS = 1_500;
+export async function boundedStep(step, ms, clock = Date.now) {
+  const started = clock();
+  let timer;
+  const outcome = await Promise.race([
+    Promise.resolve().then(step).then(() => 'done', () => 'failed'),
+    new Promise(resolve => { timer = setTimeout(() => resolve('timed_out'), ms); timer.unref?.(); }),
+  ]);
+  clearTimeout(timer);
+  return { outcome, ms: Math.max(0, clock() - started) };
+}
 const SUBMIT_NOW = 'the person completed the check: submit the form now, its answer expires in about two minutes';
 const TYPED_ANSWERED = 'the person\'s answer is typed into the check\'s box; submit the form as usual';
 export function createChallengeView(options = {}) {
@@ -50,7 +68,11 @@ export function createChallengeView(options = {}) {
     // window (`viewerExecutable`, Linux) or by the platform's opener on a private start file; `features` by release step.
     viewerExecutable = null, liveViewFactory = createLiveView, features = LIVE_VIEW_STEP2, viewerSpawn, viewerSettleMs,
     // LIVEVIEW1112 (ruling 189): the owner hears that the person's window is about to open, has opened and has closed.
-    beforeWindow = null, onWindow = null } = options;
+    beforeWindow = null, onWindow = null,
+    // ENGINEGAPS1215: the close and status bounds (tests shorten them).
+    closeViewerMs = CHALLENGE_CLOSE_VIEWER_MS, closeReleaseMs = CHALLENGE_CLOSE_RELEASE_MS, statusWaitMs = CHALLENGE_STATUS_WAIT_MS,
+    // ENGINEGAPS1215 (review 1, finding 3): the picture file's removal gets the release's time.
+    closePictureMs = closeReleaseMs } = options;
   // CAPTCHAHANDOFF1112 (HANDOFFDISPLAY1112, ruling 159): the screen is resolved for the viewer process on every show (the
   // session's own, the user manager's, or the one socket in its runtime folder); `display` keeps the last answer for
   // hints. A boolean `display` option fixes it (tests). The session's browser never gets these values.
@@ -66,6 +88,9 @@ export function createChallengeView(options = {}) {
   if (stateDirectory) sweepLiveViewProfiles(stateDirectory);
   let pending = null, last = 'none', live = null, view = null, stopTimer = null, shown = null, picture = null, cleared = null;
   let dismissed = null, windowFailure = null;
+  // ENGINEGAPS1215: set while a close is in progress (a status that cannot take its turn in time says so).
+  let closingSince = null;
+  let statusInFlight = null;
   let deferredWindowRelease = false;
   let engaging = false;
   let expiredCheckKey = null;
@@ -94,13 +119,29 @@ export function createChallengeView(options = {}) {
     const hadView = shown !== null;
     deferredWindowRelease = passive && (deferredWindowRelease || shown === 'window');
     const closing = live, counts = view?.counts ?? null, hadWindow = shown === 'window'; live = null; view = null; shown = null;
-    if (hadWindow) { try { onWindow?.(false); } catch { /* the owner's trouble never holds the close */ } }
-    // The viewer process group, its profile, the capture stream and the port end before anything else is released.
-    await closing?.close().catch(() => {});
-    await runtime.release?.(clear && pending?.typed ? pending.region.id : undefined, { passive, retireKey }).catch(() => {});
-    if (picture) { const file = picture; picture = null; await remove(file); }
+    // ENGINEGAPS1215: what the close was asked for is settled first, so a status read during the close already says it.
+    const releaseId = clear && pending?.typed ? pending.region.id : undefined;
     if (clear) { pending = null; stopTimer?.(); stopTimer = null; }
-    if (hadView || clear) receipt('closed', { why, ...(counts ? { input: counts } : {}) });
+    closingSince = clock();
+    if (hadWindow) { try { onWindow?.(false); } catch { /* the owner's trouble never holds the close */ } }
+    try {
+      // The viewer process group, its profile, the capture stream and the port end before anything else is released.
+      // Each wait is bounded and timed (ENGINEGAPS1215); a step that runs past its bound goes on in the background.
+      const viewer = closing ? await boundedStep(() => closing.close(), closeViewerMs) : null;
+      const release = typeof runtime.release === 'function'
+        ? await boundedStep(() => runtime.release(releaseId, { passive, retireKey }), closeReleaseMs) : null;
+      // ENGINEGAPS1215 (review 1, finding 3): the picture file's removal is bounded and timed too; one that runs past its
+      // bound goes on (the file is still removed when it can be) and the receipt says it had not finished. Its step is
+      // `cleanup`: the journal names no picture (receipt privacy, CHALLENGEVIEW20) and holds no path.
+      const file = picture; picture = null;
+      const cleanup = file ? await boundedStep(() => remove(file), closePictureMs) : null;
+      const steps = {
+        ...(viewer ? { viewer: { ...viewer, ...(closing.closeSteps ? { parts: closing.closeSteps } : {}) } } : {}),
+        ...(release ? { release } : {}),
+        ...(cleanup ? { cleanup } : {}),
+      };
+      if (hadView || clear) receipt('closed', { why, ...(counts ? { input: counts } : {}), ...(Object.keys(steps).length ? { steps } : {}) });
+    } finally { closingSince = null; }
   }
   // CAPTCHAHANDOFF1112 (rulings 160-161; review points 5-6): the whole-page view's own close rules. True when this poll is
   // done (closed, followed a new document, or could not read the page this tick).
@@ -316,6 +357,22 @@ export function createChallengeView(options = {}) {
       ...(command.personSaidYes === true ? { assertedBy: 'agent' } : {}) });
     return { ...status(), kind: 'window', next: WINDOW_SHOWN };
   }
+  // ENGINEGAPS1215: status takes its turn in the queue as before (its poll keeps it fresh), but waits at most
+  // `statusWaitMs`. A queue held by a slow step answers from the current state, marked `queueBusy` (and `closing`, with
+  // its seconds, while a close is in progress). One queued status at a time: later calls share it. A status whose own
+  // turn failed is refused as before (review 1, finding 2): a failure is never shown as a busy queue.
+  const TIMED_OUT = Symbol('status wait');
+  async function statusNow() {
+    const queued = statusInFlight ??= serial(() => handleInner({ action: 'status' })).finally(() => { statusInFlight = null; });
+    let timer;
+    const waited = new Promise(resolve => { timer = setTimeout(() => resolve(TIMED_OUT), statusWaitMs); timer.unref?.(); });
+    try {
+      const answer = await Promise.race([queued, waited]);
+      if (answer !== TIMED_OUT) return answer;
+    } finally { clearTimeout(timer); }
+    return { ...status(), queueBusy: true,
+      ...(closingSince !== null ? { closing: true, closingSeconds: Math.max(0, Math.floor((clock() - closingSince) / 1000)) } : {}) };
+  }
   async function handleInner(command = {}) {
     const action = command.action ?? 'status';
     const keyed = pending?.checkKey;
@@ -468,12 +525,15 @@ export function createChallengeView(options = {}) {
   return { available: true, hint,
     // Ordinary views hold their region from discovery. A typed check holds
     // its region while opening a view, displaying it, or processing an answer.
-    busy: () => pending !== null && (!pending.typed || shown !== null || engaging),
+    busy: () => closingSince !== null || (pending !== null && (!pending.typed || shown !== null || engaging)),
     hasPendingOffer: () => pending?.typed === true && shown === null,
     // CAPTCHAHANDOFF1112 (review point 4): the person has the session's page in a live view; the agent's page actions wait.
     personHasPage: () => shown === 'window' && live !== null,
-    handle: command => serial(() => command?.action === 'show' || command?.action === 'answer'
-      ? duringEngagement(() => handleInner(command)) : handleInner(command))
+    // ENGINEGAPS1215: a status (an omitted action is one, as in handleInner: review 1, finding 1) waits for its turn at
+    // most `statusWaitMs`, behind a poll, a close or another command, then answers from the current state.
+    handle: command => (command !== null && (command?.action ?? 'status') === 'status' ? statusNow()
+      : serial(() => command?.action === 'show' || command?.action === 'answer'
+        ? duringEngagement(() => handleInner(command)) : handleInner(command)))
       .catch(() => ({ ok: false, code: 'challenge_view_refused', error: 'verification region or answer is unavailable; use status or show again' })),
     poll: () => serial(poll), close: () => serial(async () => { last = 'none'; await closeView('shutdown', true); }),
     afterGate: gate => serial(async () => {

@@ -215,7 +215,7 @@ export function doctorApc(options = {}) {
   let solver = { available: false, reason: 'state_root_unreadable' };
   try { solver = (d.solverModelStatus ?? solverModelStatus)({ stateRoot: d.paths.solverStateRoot ?? solverStateRoot({ env: d.env, settingsFile: d.paths.settingsFile }) }); }
   catch { /* reported as unreadable */ }
-  add('solver-models', solver.available === true, solver.available === true ? `installed at ${solver.storeRoot}${solver.models?.clip ? ` (classifier ${solver.models.clip})` : ''}`
+  add('solver-models', solver.available === true, solver.available === true ? `installed at ${solver.storeRoot}${solver.models?.clip ? ` (classifier ${solver.models.grid ?? solver.models.clip}${solver.models.grid ? `, check-kind ${solver.models.clip}` : ''})` : ''}`
     : `not available (${solver.reason})`, 'Run apc setup to install the solver models.', 'warning');
   // ENTRYHINTS1112 (the Advisor's healing term 3): how many sites are excluded from outside lookups because the person
   // may be signed in to them after an unclean end. A COUNT, never a host name: those hosts are the sites the person is
