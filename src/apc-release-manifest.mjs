@@ -54,32 +54,32 @@ const manifest = deepFreeze({
     "tag": "v152.0.4-beta.30",
     "assets": {
       "linux-arm64": {
-        "url": "https://github.com/daijro/camoufox/releases/download/v152.0.4-beta.30/camoufox-152.0.4-beta.30-lin.arm64.zip",
+        "url": "https://github.com/daijro/camoucat/releases/download/v152.0.4-beta.30/camoufox-152.0.4-beta.30-lin.arm64.zip",
         "sha256": "60447260af8bebdb0ec3f2aa72f687b879e5598367303de2e3fdbc7a5be8c124",
         "bytes": 653870625
       },
       "linux-x64": {
-        "url": "https://github.com/daijro/camoufox/releases/download/v152.0.4-beta.30/camoufox-152.0.4-beta.30-lin.x86_64.zip",
+        "url": "https://github.com/daijro/camoucat/releases/download/v152.0.4-beta.30/camoufox-152.0.4-beta.30-lin.x86_64.zip",
         "sha256": "5720d45b894ce1770543de024c6f10d514b38be560fa2dc3226b3d8586caf672",
         "bytes": 663467670
       },
       "darwin-arm64": {
-        "url": "https://github.com/daijro/camoufox/releases/download/v152.0.4-beta.30/camoufox-152.0.4-beta.30-mac.arm64.zip",
+        "url": "https://github.com/daijro/camoucat/releases/download/v152.0.4-beta.30/camoufox-152.0.4-beta.30-mac.arm64.zip",
         "sha256": "3b43e766574f286a6a63296cf58b660b7a3120952086c869b4df4c9a71604bc3",
         "bytes": 312665777
       },
       "darwin-x64": {
-        "url": "https://github.com/daijro/camoufox/releases/download/v152.0.4-beta.30/camoufox-152.0.4-beta.30-mac.x86_64.zip",
+        "url": "https://github.com/daijro/camoucat/releases/download/v152.0.4-beta.30/camoufox-152.0.4-beta.30-mac.x86_64.zip",
         "sha256": "f12f90a3650478e670064a2f071c13b998fdd1125f79dc9f6cad5a9b9395b4bc",
         "bytes": 319886717
       },
       "win32-ia32": {
-        "url": "https://github.com/daijro/camoufox/releases/download/v152.0.4-beta.30/camoufox-152.0.4-beta.30-win.i686.zip",
+        "url": "https://github.com/daijro/camoucat/releases/download/v152.0.4-beta.30/camoufox-152.0.4-beta.30-win.i686.zip",
         "sha256": "01bd3383af3707f7f44f39f91f060a40e0d5909146ec6fdb439687bf4d4e4fac",
         "bytes": 478731993
       },
       "win32-x64": {
-        "url": "https://github.com/daijro/camoufox/releases/download/v152.0.4-beta.30/camoufox-152.0.4-beta.30-win.x86_64.zip",
+        "url": "https://github.com/daijro/camoucat/releases/download/v152.0.4-beta.30/camoufox-152.0.4-beta.30-win.x86_64.zip",
         "sha256": "ea52a02fb1cfb1813ef6a326bea03fb2b650c9774143d953a94a27bfc8f10072",
         "bytes": 493141328
       }
@@ -127,7 +127,7 @@ export function assertAssetOrigin(asset, role, pin = manifest) {
   const allowed = role === 'chrome'
     ? url.hostname === 'storage.googleapis.com' && pathname.startsWith(`/chrome-for-testing-public/${pin.chrome?.version}/`)
     : role === 'camoufox'
-      ? url.hostname === 'github.com' && pathname.startsWith(`/daijro/camoufox/releases/download/${pin.camoufox?.tag}/camoufox-${pin.camoufox?.version}-`)
+      ? url.hostname === 'github.com' && pathname.startsWith(`/daijro/camoucat/releases/download/${pin.camoufox?.tag}/camoufox-${pin.camoufox?.version}-`)
       : role === 'geoip'
         ? url.hostname === 'github.com' && pathname === `/P3TERX/GeoLite.mmdb/releases/download/${pin.geoip?.tag}/GeoLite2-City.mmdb`
         : role === 'ubo'
