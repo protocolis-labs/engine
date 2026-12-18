@@ -11701,7 +11701,7 @@ export class BrowserKernelPlaywrightRuntime {
     // POINTERFIX1512: the widget read marks a stateless control just before its press; that press alone is also judged by
     // its click witness (in the same watch).
     let witness = false;
-    const watched = this.#viewIsolated() ? () => pressWatchingSubmit(target, press, { deadlineAtMs, signal, ...(witness ? { witness: true } : {}) }) : press;
+    const watched = this.#viewIsolated() ? () => pressWatchingSubmit(target, press, { deadlineAtMs, signal, preflight: true, ...(witness ? { witness: true } : {}) }) : press;
     const { pressed, widget, memory } = await pressWidget(target, { words: wanted, deadlineAtMs, readable, press: watched, known,
       markStateless: () => { witness = true; },
       ...(signal !== null ? { signal } : {}),

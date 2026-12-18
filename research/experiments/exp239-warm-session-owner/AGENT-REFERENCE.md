@@ -1554,8 +1554,19 @@ page capture, then private paste/fill through the transfer gate. An unreadable
 settings file refuses with `broker_settings_unavailable`.
 
 `brokerUpdateField`, `brokerUpdateEntry`, `brokerAddField` and `brokerRemoveEntry` act only on an entry an agent
-created and the person has not adopted: on a person's entry each is refused with `broker_person_entry` and the vault is
-unchanged (the person changes it in the Broker app or the viewer). `brokerRemoveEntry` is refused with
+created and the person has not adopted, except that `brokerUpdateField` can replace an existing `Password` or `UserName`
+on a login the person saved or adopted. Other direct edits to their entries return `broker_person_entry`.
+
+`brokerUpdateField {entryId, label, value, expectedUsername?}` updates the vault, not the website. First verify the site
+and account with `brokerFind`. Use the exact id, not a title. For example:
+`{"op":"brokerUpdateField","entryId":"<id>","label":"UserName","value":"new@example.test"}`.
+For a password use `label:"Password"` only with an authorized replacement known to work. Never guess or ask for a
+password in chat. Omit `secret`: both login fields stay protected. On a person-saved login `expectedUsername` checks
+the exact current username if known. With transfer mode off the change saves immediately if allowed. If Relay is
+required, ask the person to review it there; their approval saves it. A refusal or pending review is not success.
+The old value stays in vault history. Do not create a duplicate entry when a change is refused.
+
+`brokerRemoveEntry` is refused with
 `broker_recycle_bin_absent` where the vault has no Recycle Bin: an agent never removes anything for good.
 
 `brokerDeleteEntry`, `deleteEntry` and `brokerDelete` suggest the command

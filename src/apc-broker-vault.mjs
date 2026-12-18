@@ -1352,7 +1352,11 @@ export class ApCBrokerVault {
         this.#applyProfilePurgeMarkers(base);
         this.#liftProfileTimes(base);
         const saved = await base.save();
-        if (tidyPublish) await tidyPublish(this.#digestOf(saved));
+        if (tidyPublish) {
+          // The login check is synchronous: no yield between its cancellation fence and rename.
+          const pending = tidyPublish(this.#digestOf(saved));
+          if (pending) await pending;
+        }
         const beforeWrite = existsSync(this.#filePath) ? this.#digestOf(readFileSync(this.#filePath)) : null;
         if (expectedDigest !== undefined && beforeWrite !== expectedDigest) {
           fail('broker_revision_conflict', 'vault changed before save');
@@ -1560,8 +1564,50 @@ export class ApCBrokerVault {
         if(row.field==='URL'&&Array.isArray(e.urls)){const extra=e.urls.filter(u=>u!==row.before&&u!==row.after);e.urls=value?[value,...extra]:extra;}
       }
     };
+    // LOGINUPDATE1812: never feed credentials into a tidy diff, its metadata receipts or its undo log.
+    // The exact saved UserName and replacement stay inside this port, not in the review object.
+    const login = (v, entryId, field) => {
+      if (!['Password', 'UserName'].includes(field)) deny();
+      const matches = v.#allEntries().filter(e => e.uuid.id === entryId);
+      if (matches.length !== 1) deny();
+      const [entry] = matches;
+      // The ordinary snapshot checks person/adoption, type, visibility and pending state. No cell diff.
+      const state = snapshot(v, entryId, []);
+      const captured = JSON.parse(meta(entry, CAPTURED_FROM_FIELD) ?? '{}');
+      if (!entry.fields.has(field) || Object.hasOwn(captured, field) || entry.customData?.has(enrolledFieldKey(field))) deny();
+      return { entry, state, username: entry.fields.get('UserName') };
+    };
+    const prepareLogin = (entryId, field, value, expectedUsername) => {
+      const replacement = protectedValue(value);
+      return inside((v, binding) => {
+        const { state, username } = login(v, entryId, field);
+        const { revision, trust, origin, title, facts } = state;
+        const publish = revalidate => inside(async (fresh, current, valid) => {
+          const next = login(fresh, entryId, field);
+          if (binding !== current || next.state.revision !== revision || next.state.trust !== trust
+            || !withVaultCustodyRead('verify login selection', () => sameVaultValue(username, next.username))) deny('broker_tidy_stale');
+          // Check the optional account guard only at authorized write time. A pending review cannot test guesses.
+          const check = () => {
+            valid(); revalidate();
+            if (fresh.#digestOf(JSON.stringify([fresh.#readOriginDecisions()[entryId] ?? null,
+              fresh.#readSiteLockDecisions()[entryId] ?? null])) !== trust) deny('broker_tidy_stale');
+          };
+          check();
+          if (expectedUsername !== undefined && (typeof expectedUsername !== 'string' || username === undefined
+            || !withVaultCustodyRead('verify login selection', () => sameVaultValue(username,
+              protectedCell(username) ? protectedOrEmpty(expectedUsername) : expectedUsername)))) deny('broker_tidy_stale');
+          fresh.#pushHistory(next.entry);
+          next.entry.fields.set(field, replacement);
+          next.entry.times.update();
+          await fresh.save({ expectedDigest: revision, syncDirectory: true, [TIDY_PUBLISH]: check });
+          return fresh.#loadedDigest;
+        });
+        return { binding, revision, origin, title, facts, publish };
+      });
+    };
     const stamp=(binding,id,nonce,digest)=>createHmac('sha256',Buffer.from(nonce,'hex')).update(JSON.stringify([binding,id,digest])).digest('hex');
     return Object.freeze({
+      prepareLogin,
       inspect:(entryId,changes,id)=>inside((v,binding)=>{if(!safeId(id))deny();const prior=parseRecord(v,binding,id,true);
         return {binding,prior:prior?{requestHash:prior.requestHash,undone:prior.undone===true,foreign:prior.foreign===true,changeCount:prior.diff.length}:null,...snapshot(v,entryId,changes)};}),
       commit:(expected,changes,op,revalidate)=>inside(async(v,binding,valid)=>{
@@ -2562,12 +2608,12 @@ export class ApCBrokerVault {
   // the person has not adopted (adoption makes it the person's: its provenance reads person:<origin>). The owner's four
   // agent ops (brokerUpdateField, brokerUpdateEntry, brokerAddField, brokerRemoveEntry) ask this first, before anything
   // changes; the kept narrow paths (a captured secret stored as a new field of the entry saved for that page, a
-  // regenerated engine password, the verified mark, the broker's own passkey) have their own rules.
+  // regenerated engine password, the verified mark, the broker's own passkey, a reviewed login update) have their own rules.
   refuseAgentChange(entryId) {
     this.#requireOpen();
     const entry = this.#entryById(entryId);
     if (this.#descriptor(entry).adoptedOrigin || !this.#agentOwned(entry)) {
-      fail('broker_person_entry', 'a person stored this entry: an agent changes, adds to or removes only an entry an agent created; the person changes it in the Broker app or the viewer');
+      fail('broker_person_entry', 'a person stored this entry; direct edits require a supported login change');
     }
     return frozen({ entryId, agentMade: true });
   }

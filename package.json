@@ -1,6 +1,6 @@
 {
   "name": "@protocolis/engine",
-  "version": "1.0.8",
+  "version": "1.0.9",
   "mcpName": "io.github.protocolis-labs/engine",
   "private": false,
   "license": "BUSL-1.1",
@@ -55,6 +55,10 @@
     "src/apc-credential-rotation-fds.py",
     "src/apc-document-nemotron-sidecar.py",
     "src/pure/apc-cloud-receipt.mjs",
+    "src/pure/display-equivalence.mjs",
+    "src/pure/native-equivalence.mjs",
+    "src/pure/op-cards.mjs",
+    "src/pure/structured-display.mjs",
     "src/pure/task-page-conditions.mjs",
     "src/pure/owner-login-sites.mjs",
     "src/pure/login-attachment.mjs",

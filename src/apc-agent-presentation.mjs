@@ -13,6 +13,7 @@ import { waitTruth } from './apc-agent-command.mjs';
 import { projectFreshness } from './page-freshness-projection.mjs';
 import { verificationSay } from './pure/person-can-solve.mjs';
 import { coveredSay } from './pure/route-order.mjs';
+import { opCardSay } from './pure/op-cards.mjs';
 import { renderAnswer } from '../research/experiments/exp239-warm-session-owner/client-render.mjs';
 
 const anonymousReaders = new WeakMap();
@@ -102,6 +103,7 @@ export async function deliverAgentReply({ socket, payload, stamp, correlationId 
     // (src/pure/person-can-solve.mjs), before a model rule's words: a rule never speaks over a next.
     reply = verificationSay(command, reply);
     reply = coveredSay(reply); // ROUTEORDER01015 (census #21): a dialog over the control says the keyboard and dismiss, never nothing
+    reply = opCardSay(command, reply); // BROKERHELP1812: a refused broker op says its next step or shows its example; a listing says how an entry is used (this copy only)
     // MODELRULES32: a model rule's words go on this delivered copy only; the owner's answer never holds them.
     const ruledNext = refusalNext?.(reply) ?? null;
     if (ruledNext !== null) reply.next = ruledNext;

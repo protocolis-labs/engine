@@ -54,7 +54,7 @@ const guidance = {
   broker_settings_invalid: ['The requested broker setting is invalid.', 'Choose a supported Broker setting value and retry.'],
   broker_vault_locked: ['The vault keychain cannot be read without user interaction.', 'Unlock the login keychain in your terminal and retry brokerUnlock. If the enrolled item still requires interaction, review its access settings for the noninteractive reader.'],
   broker_transfer_session_invalid: ['The private transfer session is absent or expired.', 'Call brokerTransferOpen and request a new transfer in that session.'],
-  broker_person_entry: ['A person stored this entry: an agent changes, adds to or removes only an entry an agent created.', 'Ask the person to change it in the Broker app (apc broker) or the viewer; nothing was changed.'],
+  broker_person_entry: ['A person stored this entry. This edit was not made.', 'For a login use brokerUpdateField for an existing Password or UserName, or brokerProposeEntryTidy for metadata. Other changes are for the person in Broker.'],
   broker_recycle_bin_absent: ['This vault has no Recycle Bin, and an agent never removes an entry for good.', 'Ask the person to remove it in the Broker app (apc broker); nothing was changed.'],
   broker_locked: ['The broker vault is locked.', 'Send {"op":"brokerUnlock"} (with no passphrase it uses the saved one, no prompt), then retry.'],
   broker_passkey_absent: ['The vault holds no passkey for this site.', 'Register one with brokerPasskey {action:"register"} on the page that adds a passkey (a person approves it through apc relay), or sign in another way.'],

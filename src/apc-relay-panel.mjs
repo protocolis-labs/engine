@@ -36,7 +36,8 @@ export function relayTidyDisplay(tidy) {
   const reviewable = Array.isArray(tidy.lines) && tidy.lines.length > 0;
   const lines = reviewable ? [`Requested by: ${text(tidy.requester)}`, `Saved entry: ${text(tidy.title ?? '(no title)')} · ${text(tidy.entryId)}`,
     ...(tidy.vault ? [`Vault: ${text(tidy.vault)}`] : []), ...tidy.lines.map(line => text(line.text)),
-    tidy.pin ? 'Approving with your PIN makes exactly these changes. You can undo them here in Relay.'
+    tidy.lines.some(line => line.kind === 'credential') ? `${tidy.pin ? 'PIN approval' : 'Confirmation'} saves this replacement. The previous value stays in vault history, not Relay.`
+    : tidy.pin ? 'Approving with your PIN makes exactly these changes. You can undo them here in Relay.'
       : 'Confirming makes exactly these changes. No PIN is needed because this entry\'s password is released without one. You can undo them here in Relay.']
     : ['The details of this change can be read only in Relay on this computer. Refresh, or open apc relay in your own terminal.'];
   return Object.freeze({ action: 'Change a saved entry', lines: Object.freeze(lines), rememberLabel: null, whole: true, tidy: true,

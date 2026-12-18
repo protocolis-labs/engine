@@ -1,5 +1,6 @@
 import { compiledPageFunction, pageFunctionOfText } from './page-function-text.mjs';
 // FILTERFIX36 begin
+import { displayEquivalence, holdsDisplayed, numberish, structuredControl } from './pure/display-equivalence.mjs';
 import { dialogCoverNext } from './pure/route-order.mjs';
 import { coverForbidsLabel, filterFixActs, labelPressAllowedAfter } from './apc-filterfix.mjs';
 // FILTERFIX36 end
@@ -17,6 +18,10 @@ import { takeTaskLinksFallback, carryTaskLinksOwnerWitness } from './task-links-
 import { COMMIT as MAIN_COMMIT } from './pure/fast-surface.mjs';
 const NAMED_CLICK_COMMIT = new RegExp(`${MAIN_COMMIT.source}|\\b(?:transfer|post)\\b`, 'iu');
 import { readNamedClickSurface, namedClickCandidates, namedClickHit } from './browser-page-named-click.mjs';
+import { compactChoice } from './browser-page-compact-choice.mjs';
+import { rememberFormField, formChanged } from './browser-page-form-guard.mjs';
+import { nativeEquivalence } from './pure/native-equivalence.mjs';
+import { structuredDisplay } from './pure/structured-display.mjs';
 import { suggestionReplyMemory, suggestionReplyPick, suggestionPickIndex } from './browser-page-suggestion-pick.mjs';
 import { listRowFieldState, listRowFormValues, listRowHolds } from './browser-page-list-rows.mjs';
 import { rowPickConfirmation } from './list-row-taken.mjs';
@@ -2672,8 +2677,13 @@ export const submitWatchRead = composeSecretPageFunction(submitWatchReadSource);
  * The press's answer carries `blocked` (src/pure/act-receipt.mjs) when the browser stopped it. Only for a view whose
  * functions run in APC's isolated world: the caller decides that.
  */
-export async function pressWatchingSubmit(target, press, { deadlineAtMs, signal = null, witness = false } = {}) {
+export async function pressWatchingSubmit(target, press, { deadlineAtMs, signal = null, witness = false, preflight = false } = {}) {
   const left = () => deadlineAtMs - Date.now();
+  if (preflight) {
+    if (signal?.aborted || left() <= 0) return { activated: false, reason: 'op_ended' };
+    const changed = await within(target.evaluate(formChanged).catch(() => null), Math.min(500, left()), null);
+    if (changed !== false) return { activated: false, reason: changed ? 'form_changed' : 'form_unconfirmed' };
+  }
   // POINTERFIX1512: `witness` (the widget read found this control stateless: pressWidget's markStateless) arms the click
   // witness in the same single arm call, under a token for this one press, and reads it in the same single read.
   const token = witness === true ? randomUUID() : null;
@@ -12384,10 +12394,20 @@ export async function fillByLabel(page, input = {}, options = {}) {
     // A code's and a password's are never said back.
     const personalText = kind === 'personal-address' && field.type !== 'select';
     const hiddenText = kind === 'one-time-code' || kind === 'password';
-    const saidBack = value => (hiddenText ? '[masked]' : personalText && normalize(value) !== normalize(input.value) ? '[masked]' : value);
+    const saidBack = value => (hiddenText ? '[masked]' : personalText && normalize(value) !== normalize(input.value)
+      && displayEquivalence(input.value, value, displayFacts) !== 'display_punctuation' ? '[masked]' : value);
     // SWAPFILL24 target.
     let target = await element(field.surface, 'fieldElements', field.index), replaced = false;
     fillScope = field.surface?.scope ?? null;
+    // FORMVERIFY1812: a structured box (its own type, inputmode or autocomplete; or a number however it is shown) holds the
+    // value when it shows the same significant characters in its own display form: one rule at every check below.
+    const controlFacts = await target?.evaluate?.(node => ({ type: `${node.type ?? ''}`, inputMode: `${node.inputMode ?? node.getAttribute?.('inputmode') ?? ''}`,
+      autocomplete: `${node.getAttribute?.('autocomplete') ?? ''}`, lang: `${node.lang ?? ''}` }))?.catch?.(() => ({})) ?? {};
+    const structuredMatch = now => kind === null || personalText ? structuredDisplay(input.value, now, controlFacts) : null;
+    const displayFacts = { structured: !hiddenText && structuredControl(controlFacts) && numberish(input.value) };
+    const holdsText = now => field.type === 'number'
+      ? hiddenText ? input.value === now : nativeEquivalence('number', input.value, now) !== 'different'
+      : holdsDisplayed(input.value, now, displayFacts) || structuredMatch(now) !== null;
     // SWAPFILL24 target end.
     noteControlRegion(target, base); // REGION32
     // Text-only steppers have their own bounded pointer path. No keys or
@@ -12466,6 +12486,30 @@ export async function fillByLabel(page, input = {}, options = {}) {
           // A rich-text editor's line breaks are block boundaries and <br>s:
           // innerText renders them as newlines; textContent drops them.
           : node.isContentEditable === true && typeof node.innerText === 'string' ? node.innerText : node.textContent));
+    // A native formatter may commit on focus loss. Do not type again, submit, or
+    // take focus back from a different control. A detached/retyped node proves nothing.
+    const settleNative = async () => {
+      if (input.typeOnly === true || input.value === '') return readValue();
+      if (remaining() < 250) return null;
+      const refocus = await target.evaluate(node => {
+        if (!node.matches(':focus') || node.matches('[role="combobox"],[aria-autocomplete],[list],[aria-haspopup],[aria-expanded],[aria-controls]')) return false;
+        node.blur();
+        return true;
+      }).catch(() => false);
+      await new Promise(resolve => setTimeout(resolve, 100));
+      stillWanted(input);
+      return target.evaluate((node, { type, refocus }) => {
+        const doc = node.ownerDocument;
+        if (!node.isConnected || node.type !== type) return null;
+        if (refocus && node.value && (!doc.activeElement || doc.activeElement === doc.body)) node.focus({ preventScroll: true });
+        return node.isConnected && node.type === type ? node.value : null;
+      }, { type: field.type, refocus }).catch(() => null);
+    };
+    const remember = async (value, compact = false) => {
+      if (options.isolatedView === true && kind === null && !input.typeOnly && !input.targetElement) {
+        await target.evaluate(rememberFormField, { value, compact }).catch(() => {});
+      }
+    };
     const slider = field.type === 'range' || field.type === 'slider';
     // EDITORLAYOUT1612: a draft of several lines in a rich-text editor is text: never a token, never an option chosen.
     const editorDraft = field.type === 'richtext' && isEditorDraft(input.value);
@@ -12936,6 +12980,7 @@ export async function fillByLabel(page, input = {}, options = {}) {
           const after = Date.now() < deadlineAtMs ? await read(target) : null;
           if (after?.connected && after.value === choice.value && after.selected.length === 1
             && after.selected[0].text === choice.text && after.selected[0].value === choice.value) {
+            await remember(after.value);
             return frozen({ ...base, ...described, filled: true, matched: 1, value: after.selected.map(option => option.text).join(', ').trim().slice(0, 200),
               pageValue: `${after.value}`.slice(0, 200), via: 'page_list', confirmedBy: 'select_readback_300ms' });
           }
@@ -12943,6 +12988,7 @@ export async function fillByLabel(page, input = {}, options = {}) {
         return unconfirmed('reverted', actual);
       }
       if (interrupted) return unconfirmed(interrupted, actual);
+      await remember(now.value);
       return frozen({ ...base, ...described, filled: true, matched: 1, ...actual, confirmedBy: 'select_readback_100ms' });
     } else if (DATE_KINDS.has(field.type)) {
       // A native date or time box takes one form (2026-09-24, 14:30): a
@@ -12956,8 +13002,12 @@ export async function fillByLabel(page, input = {}, options = {}) {
       input.onPhase?.('input');
       await target.fill(iso, { timeout: Math.min(5_000, remaining()) });
       noteSensitiveWrite();
-      const now = `${await readValue() ?? ''}`;
-      return frozen({ ...base, filled: now === iso, matched: 1, ...described, value: now.slice(0, 200) });
+      const now = await settleNative();
+      if (now === null) return frozen({ ...base, filled: false, unconfirmed: true, matched: 1, ...described });
+      const verdict = nativeEquivalence(field.type, iso, now);
+      if (verdict !== 'different') await remember(now);
+      return frozen({ ...base, filled: verdict !== 'different', matched: 1, ...described, value: now.slice(0, 200),
+        ...(verdict === 'time_equivalent' ? { formatting: verdict } : {}) });
     } else {
       // A read-only box is never typed in: pressed, it opens what it picks
       // from — a list (its option is chosen below) or a calendar, which
@@ -13033,14 +13083,14 @@ export async function fillByLabel(page, input = {}, options = {}) {
           value: 'value' in node ? node.value : node.textContent })).catch(() => null);
         try {
           stillWanted(input);
-          if (normalize(`${(await held())?.value ?? ''}`) !== normalize(input.value)) await target.fill(input.value, bound);
+          if (!holdsText(`${(await held())?.value ?? ''}`)) await target.fill(input.value, bound);
           const last = Array.from(input.value).at(-1);
           const typed = !last || await target.evaluate((node, units) => {
             try { node.setSelectionRange(node.value.length - units, node.value.length); return true; } catch { return false; }
           }, last.length).catch(() => false) && await sendHandleKey(() => target.type(last, bound))
             .then(() => true, error => { if (error?.code === 'page_key_focus_elsewhere') throw error; return false; });
           const now = await held();
-          if (typed && now?.connected === true && now.focused === true && normalize(now.value) === normalize(input.value)) {
+          if (typed && now?.connected === true && now.focused === true && holdsText(now.value)) {
             replaced = true;
             noteControlRegion(target, base); // REGION32: the receipt names the control the fill followed into
             const previous = filledFields.get(page);
@@ -13253,7 +13303,7 @@ export async function fillByLabel(page, input = {}, options = {}) {
               ...await lengthEvidence(afterKey.value, false) } : {}), ...(limit ? { atLimit: limit } : {}) });
         }
       }
-      if (readOnly && normalize(await readValue()) !== normalize(input.value)) {
+      if (readOnly && !holdsText(await readValue())) {
         // Pressed; a calendar it opened is no place for these words.
         // A box with no face of its own (a stand-in input of a hundredth of
         // a pixel, drawn outside its control) is pressed where a person
@@ -13292,14 +13342,14 @@ export async function fillByLabel(page, input = {}, options = {}) {
       }
       if (!readOnly) {
         const readback = await readValue();
-        if (normalize(readback) !== normalize(input.value)) {
+        if (!holdsText(readback)) {
           const committed = editorDraft ? null : await committedAfterWrite(readback); // EDITORLAYOUT1612
           if (committed) return committed;
           stillWanted(input);
           if (await target.evaluate(setControlledTextValue, input.value)) noteSensitiveWrite();
         }
       }
-      if (!readOnly && normalize(await readValue()) !== normalize(input.value)) {
+      if (!readOnly && !holdsText(await readValue())) {
         const committed = editorDraft ? null : await committedAfterWrite(await readValue()); // EDITORLAYOUT1612
         if (committed) return committed;
         // An editor that keeps its own model (a rich-text composer) may ignore a
@@ -13345,7 +13395,7 @@ export async function fillByLabel(page, input = {}, options = {}) {
       // read-back below answers filled:false with the page's value.
       if (keptCheck && !readOnly) {
         const rendered = () => new Promise(resolve => setTimeout(resolve, Math.min(50, Math.max(0, remaining() - 250))));
-        const holdsWords = async () => normalize(`${await readValue() ?? ''}`) === normalize(input.value);
+        const holdsWords = async () => holdsText(`${await readValue() ?? ''}`);
         stillWanted(input);
         await rendered();
         stillWanted(input);
@@ -13373,7 +13423,7 @@ export async function fillByLabel(page, input = {}, options = {}) {
       if (!readOnly && field.type !== 'number') {
         const now = `${await readValue() ?? ''}`;
         const holds = field.type === 'richtext' ? editorTextMatches(now, input.value)
-          : keystrokeFill || searchKeys ? now === input.value : normalize(now) === normalize(input.value);
+          : keystrokeFill || searchKeys ? now === input.value : holdsText(now);
         const evidence = await lengthEvidence(now, holds);
         if (evidence?.refused === 'too_long' || input.typeOnly === true && evidence) {
           return frozen({ ...base, matched: 1, ...described, value: saidBack(now.trim().slice(0, 200)), ...evidence });
@@ -13404,7 +13454,7 @@ export async function fillByLabel(page, input = {}, options = {}) {
       if (choice?.offered === true) {
         await target.evaluate(suggestionReplyMemory, { value: input.value, texts: choice.fullTexts ?? [] }).catch(() => {});
         const now = `${await readValue() ?? ''}`;
-        const held = normalize(now) === normalize(input.value);
+        const held = holdsText(now);
         return frozen({ ...base, filled: held, matched: 1, ...described, value: saidBack(now.trim().slice(0, 200)),
           ...(held ? { suggestions: choice.options, next: 'pick one to choose a suggestion' } : {}) });
       }
@@ -13412,7 +13462,7 @@ export async function fillByLabel(page, input = {}, options = {}) {
         await target.evaluate(suggestionReplyMemory, { value: input.value, texts: [] }).catch(() => {});
         // ROWFILL32: rows offered are left open to be picked or pressed: the box holds the words, and no blur closes them.
         const now = `${await readValue() ?? ''}`;
-        const held = keystrokeFill ? now === input.value : normalize(now) === normalize(input.value);
+        const held = keystrokeFill ? now === input.value : holdsText(now);
         return frozen({ ...base, filled: held, matched: 1, ...described, value: saidBack(now.trim().slice(0, 200)),
           ...(held ? { suggestions: choice.options, next: 'pick one to choose a suggestion' } : { refused: 'no_such_option', options: choice.options,
             hint: 'To keep only the typed words, use fill with typeOnly:true; to choose an option, pass pick.' }) });
@@ -13436,14 +13486,15 @@ export async function fillByLabel(page, input = {}, options = {}) {
       }
       if (choice?.typedOnly === true) {
         const now = `${await readValue() ?? ''}`;
-        const holds = keystrokeFill ? now === input.value : normalize(now) === normalize(input.value);
+        const holds = keystrokeFill ? now === input.value : holdsText(now);
         return frozen({ ...base, filled: holds, matched: 1, ...described,
           value: saidBack(now.trim().slice(0, 200)), ...await tokenEvidence(), suggestions: 'none', ...await lengthEvidence(now, holds) });
       }
       if (choice !== null && choice.chosen !== null && choice.shown) {
         const evidence = await tokenEvidence();
+        if (choice.identification && evidence.committed !== false) await remember('', true);
         return frozen({ ...base, filled: evidence.committed !== false, matched: 1, ...described, value: choice.chosen, chosen: choice.chosen,
-          ...(choice.alreadySelected === true ? { alreadySelected: true } : {}), ...evidence });
+          ...(choice.alreadySelected === true ? { alreadySelected: true } : {}), ...choice.identification, ...evidence });
       }
       if (choice !== null && choice.chosen !== null) {
         // Pressed, but the page never showed it chosen (the list stayed open,
@@ -13498,7 +13549,8 @@ export async function fillByLabel(page, input = {}, options = {}) {
         }
       }
     }
-    const now = `${await readValue() ?? ''}`;
+    const now = field.type === 'number' ? await settleNative() : `${await readValue() ?? ''}`;
+    if (now === null) return frozen({ ...base, filled: false, unconfirmed: true, matched: 1, ...described });
     // A bounded control (a slider, a number box) holds the value asked, or
     // says where it stopped: at its limit, or against a neighbouring thumb
     // (`atLimit`) — never a value it does not hold (a slider moved to its end
@@ -13506,10 +13558,18 @@ export async function fillByLabel(page, input = {}, options = {}) {
     const bounded = slider || field.type === 'number';
     const asked = Number.parseFloat(input.value);
     const holds = slider ? sameNumber(input.value, now, sliderStep) === true
-      : bounded && Number.isFinite(asked) ? Math.abs(Number.parseFloat(now) - asked) < 1e-9
+      : bounded ? holdsText(now)
       : editorDraft ? (editorVerdict = editorDraftVerdict(input.value, editorChecked, await editorAtVerdict(target, { remaining, within }))).holds
       : field.type === 'richtext' ? editorTextMatches(now, input.value)
-      : keystrokeFill || searchKeys ? now === input.value : normalize(now) === normalize(input.value);
+      : keystrokeFill || searchKeys ? now === input.value : holdsText(now);
+    // FORMVERIFY1812: said when the box holds the value in its own display form (no characters beyond the agent's own).
+    const display = !bounded && !editorDraft && field.type !== 'richtext' && !keystrokeFill && !searchKeys
+      ? displayEquivalence(input.value, now, displayFacts) : null;
+    const structured = holds && !keystrokeFill && !searchKeys && !editorDraft ? structuredMatch(now) : null;
+    const formatting = structured ? { formatting: structured }
+      : field.type === 'number' && holds && now !== input.value && !hiddenText ? { formatting: 'decimal_equivalent' }
+      : display === 'display_punctuation' ? { formatting: display }
+      : display === 'ambiguous' ? { unconfirmed: true } : {};
     // EDITORLAYOUT1612: every word held but not the lines (or not once still): said by the layout, never as a shortened value.
     const lengthHeld = holds || editorVerdict?.wordsHeld === true;
     const limit = bounded && Number.isFinite(asked) ? await boundedLimit(page, field, asked, now, options, deadlineAtMs, input.signal) : null;
@@ -13527,9 +13587,10 @@ export async function fillByLabel(page, input = {}, options = {}) {
     }
     // SWAPFILL24 final end.
     // SWAPFILL24 reply.
+    if (holds && !slider && !searchKeys && !keystrokeFill && limit === null && connected && commitment.committed !== false) await remember(now);
     return frozen({ ...base, filled: holds && limit === null && connected && (input.typeOnly === true || commitment.committed !== false), matched: 1, ...described, ...(replaced ? { replaced: true } : {}), ...commitment, value: saidBack(now.trim().slice(0, 200)),
       ...(limit ? { atLimit: limit } : {}), ...(sliderDiagnostic ?? {}), ...(!bounded && field.type !== 'select' ? await lengthEvidence(now, lengthHeld) : {}),
-      ...(editorVerdict?.said ?? {}) });
+      ...(editorVerdict?.said ?? {}), ...formatting });
     // SWAPFILL24 reply end.
   })).catch(async error => {
     if (error?.code !== 'page_key_focus_elsewhere') throw error;
@@ -15930,6 +15991,7 @@ export async function chooseOption(page, target, value, remaining, pick = undefi
     node.getRootNode?.()?.host && node.matches('button[role~="combobox"]')
       ? typeof node.innerText === 'string' ? node.innerText : node.textContent : null]).catch(() => [null, null]);
   let optionBefore = null, evidenceBefore = null, keepOption = false;
+  let compactBefore = null, identification = null;
   // REL0105 PICKER: where the control names its list and that list holds the option and takes one choice, the option is
   // brought into view inside that list before its press; a press not delivered or not read is followed by the keys
   // route; success is the control reading the value, read fresh; a failure says its step and what the control was left as.
@@ -15970,6 +16032,7 @@ export async function chooseOption(page, target, value, remaining, pick = undefi
       optionBefore = await within(option.evaluate(optionChoiceState), Math.min(500, remaining()), null).catch(() => null);
       if (optionBefore?.multi === true && optionBefore.on === true) return { chosen, shown: true, alreadySelected: true, multi: true };
       evidenceBefore = await within(target.evaluate(fieldChoiceEvidence), Math.min(500, remaining()), null).catch(() => null);
+      if (!pickerShape && !optionBefore?.multi) compactBefore = await within(target.evaluate(compactChoice, { before: true }), Math.min(500, remaining()), null).catch(() => null);
     }
     if (pickerShape && !rows) {
       pickerList = await within(target.evaluate(pickerListOfControl, { option }), Math.min(500, remaining()), null).catch(() => null);
@@ -16002,6 +16065,10 @@ export async function chooseOption(page, target, value, remaining, pick = undefi
       keepOption ? option.evaluate(optionChoiceState).catch(() => null) : null]);
     if (state?.on === true && state.connected === true && optionBefore !== null && optionBefore.on !== true) return true;
     if (!now || !evidenceBefore || now.listOpen) return false;
+    if (compactBefore) {
+      identification = await target.evaluate(compactChoice, { baseline: compactBefore, chosen, options: found.fullTexts ?? [] }).catch(() => null);
+      if (identification) return true;
+    }
     if (now.hidden !== evidenceBefore.hidden) return true;
     const words = normalize(chosen);
     return now.around !== evidenceBefore.around && normalize(now.around).includes(words) && !normalize(evidenceBefore.around).includes(words);
@@ -16027,7 +16094,7 @@ export async function chooseOption(page, target, value, remaining, pick = undefi
     if (shown) shown = rowPickConfirmation({ state: last, confirmed: confirmation }).shown;
   }
   if (rows && shown && fieldKey !== null) offeredFor(page).delete(fieldKey);
-  return { chosen, shown, ...(optionBefore?.multi === true ? { multi: true } : {}) };
+  return { chosen, shown, ...(identification ? { identification } : {}), ...(optionBefore?.multi === true ? { multi: true } : {}) };
 }
 
 // The ends of a drag, read in the page: the elements whose words (or name)

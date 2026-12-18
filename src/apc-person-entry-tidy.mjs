@@ -4,8 +4,8 @@
 // not already authorized for this entry adds ONE owner confirmation of the exact patch (no PIN unless release needs one).
 // PETOFF1112 (owner, 11 Dec 2026): not with the transfer gate off and Site binding off, where the password already goes
 // wherever its fill is asked: there the whole patch, the site included, is written at once (effectiveTidyGate).
-// This module never reads, fills or releases a password: it asks the release rules about the entry's facts only.
-import { createHash, randomUUID } from 'node:crypto';
+// No saved password is read, filled or released. LOGINUPDATE1812 replacements use a separate vault port, not tidy diffs.
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { statSync } from 'node:fs';
 import { assessBrokerTierOne, brokerHumanOnlyReason, HUMAN_ONLY_ESCALATIONS, validSobrietySettings } from './apc-broker-sobriety.mjs';
 import { siteLockDecision, siteLockPageDestination } from './apc-broker-site-lock.mjs';
@@ -58,7 +58,7 @@ export function tidyReviewLines(diff) {
 }
 
 const TIDY_WORDS = Object.freeze({
-  broker_tidy_ineligible: ['This change cannot be made by an agent.', 'An agent may change only the title, folder, site, notes or username of a login a person saved, as one list of {field, value} changes. Passwords, codes, keys, other fields, attachments, deletions and new folders are the person\'s to change in the Broker app.'],
+  broker_tidy_ineligible: ['This change is not eligible for a metadata edit.', 'Propose only title, folder, site, notes or username as a list of {field, value} changes. For a saved login password use brokerUpdateField instead. Codes, keys, attachments and deletions are for the person in Broker.'],
   broker_tidy_folder_invalid: ['The folder is not an existing folder of this vault.', 'Send the id of an existing folder (brokerList shows folders); an agent cannot create one or use the Recycle Bin here.'],
   broker_tidy_origin_invalid: ['The site must be one exact https origin.', 'Send only https://host or https://host:port, with no path, query, user name, wildcard, IP address or localhost. If the saved site is not an https origin, the person changes it in the Broker app.'],
   broker_tidy_diff_invalid: ['This change cannot be shown to the person in full, so it was not asked or applied.', 'Shorten the values, or ask the person to change this entry in the Broker app.'],
@@ -121,6 +121,9 @@ export function createPersonEntryTidy({ getVault, transferMode, siteBinding, sob
   afterWrite = async () => {}, env = process.env } = {}) {
   let historyCache = null; // { stamp, rows }: the vault file is read again only after it changed
   const pending = new Map(); // transferId -> row
+  // Session-only deduplication. Neither the value nor a guessable digest is used as a public request id.
+  const sessionKey = randomBytes(32), applied = new Map();
+  let generation = 0;
   const denied = new Set(); // operation keys the owner declined, until the vault is locked or rebound
   const sweep = () => { for (const [id, row] of pending) if (row.expiresAt <= clock()) pending.delete(id); };
   const settings = () => {
@@ -131,7 +134,7 @@ export function createPersonEntryTidy({ getVault, transferMode, siteBinding, sob
     const now = settings();
     const sobriety = validSobrietySettings(now.sobriety) ? { sobrietyPolicy: now.sobriety.sobrietyPolicy, sobrietyEscalation: now.sobriety.sobrietyEscalation } : null;
     const release = classifyPasswordRelease({ facts, destination, mode: now.mode, pin: now.pin, sobriety, siteBinding: now.siteBinding });
-    return { release, mode: now.mode, siteBinding: now.siteBinding ?? null,
+    return { release, mode: now.mode, siteBinding: now.siteBinding ?? null, pinConfigured: now.pin?.configured,
       signature: sha([release, now.mode, now.pin?.required ?? null, now.pin?.revision ?? null, sobriety, now.siteBinding ?? null]) };
   };
   const store = () => {
@@ -150,6 +153,17 @@ export function createPersonEntryTidy({ getVault, transferMode, siteBinding, sob
       : 'Ask your user to open Relay (the app, or apc relay in their own terminal) and confirm this change. Never approve it yourself. After approval, send the same brokerProposeEntryTidy again.') });
   async function write(row) {
     const { vault, port } = store();
+    if (row.login) {
+      const revision = await row.snapshot.publish(() => {
+        if (generation !== row.generation || row.vaultHandle !== getVault() || row.expiresAt <= clock() || row.signal?.aborted
+          || requester() !== row.who || classify(row.snapshot.facts, row.destination).signature !== row.signature) throw refusal('broker_tidy_stale');
+      });
+      applied.set(row.entryId, { key: row.key, revision, binding: row.snapshot.binding });
+      if (applied.size > 64) applied.delete(applied.keys().next().value);
+      try { await vault.refresh(); } catch { /* the next vault read refreshes */ }
+      try { await afterWrite(); } catch { /* best effort */ }
+      return;
+    }
     const result = await port.commit(row.snapshot, row.changes, { id: row.id, requestHash: row.requestHash, requester: row.who }, () => {
       // Write time: the same requester, and the same release answer under the settings as they are now.
       if (requester() !== row.who || classify(row.snapshot.facts, row.destination).signature !== row.signature) throw refusal('broker_tidy_stale');
@@ -159,6 +173,58 @@ export function createPersonEntryTidy({ getVault, transferMode, siteBinding, sob
     return result;
   }
   const api = {
+    // Only brokerUpdateField on a person login. Never accept a password through the metadata patch API.
+    async updateLogin({ entryId, label, value, secret, expectedUsername } = {}, ownerSignal = null) {
+      // The trusted operation lifetime is never a command field. A published Relay request outlives this call.
+      const checkOwner = () => { if (ownerSignal?.aborted) throw refusal('broker_tidy_stale'); };
+      checkOwner();
+      sweep();
+      const who = requester(), started = generation;
+      if (!tidyEntryId(entryId) || typeof who !== 'string' || !who || !['Password', 'UserName'].includes(label)
+        || (secret !== undefined && secret !== true) || typeof value !== 'string' || !value.trim() || value.length > 8192
+        || !value.isWellFormed() || /[\0\r\n]/u.test(value) || (expectedUsername !== undefined
+          && (typeof expectedUsername !== 'string' || expectedUsername.length > 8192 || !expectedUsername.isWellFormed()))) {
+        return { ok: false, code: 'broker_input_invalid', secretExposed: false,
+          error: 'Use an exact login entryId, label Password or UserName, and a nonempty replacement value. Omit secret; login fields stay protected.' };
+      }
+      if (label === 'UserName') validateTidyChanges([{ field: label, value }]);
+      const { port, vault } = store();
+      const key = createHmac('sha256', sessionKey).update(JSON.stringify([who, entryId, label, value, expectedUsername])).digest('hex');
+      const snapshot = await port.prepareLogin(entryId, label, value, expectedUsername);
+      checkOwner();
+      if (started !== generation || requester() !== who || vault !== getVault()) throw refusal('broker_tidy_stale');
+      const receipt = { ok: true, field: label, updated: true, status: 'applied', secretExposed: false };
+      const prior = applied.get(entryId);
+      if (prior?.key === key && prior.revision === snapshot.revision && prior.binding === snapshot.binding) return { ...receipt, replayed: true };
+      const destination = savedTidyOrigin(snapshot.origin);
+      const { release, signature, mode, pinConfigured } = classify(snapshot.facts, destination);
+      if (release.gate === 'deny') return { ok: false, code: release.code, secretExposed: false,
+        message: 'The saved login cannot be changed under the current release rules. Ask the person to check it in Broker.' };
+      const gate = mode === 'off' ? 'none' : release.gate === 'pin' ? 'pin' : 'confirm';
+      if (gate === 'pin' && pinConfigured !== true) throw refusal('broker_pin_setup_required');
+      if (denied.has(key)) return { ok: false, code: 'broker_approval_denied', secretExposed: false, message: 'Declined. Do not retry.' };
+      const waiting = row => ({ ok: false, code: 'broker_relay_required', status: 'pending', requestId: row.id,
+        expiresAt: new Date(row.expiresAt).toISOString(), secretExposed: false,
+        message: 'Ask the person to review this login change in Relay. Approval saves it. Never ask for their PIN or send brokerTransferComplete.' });
+      for (const [id, row] of pending) if (row.who === who && row.entryId === entryId) {
+        if (row.key === key && row.signature === signature && row.snapshot.revision === snapshot.revision) return waiting(row);
+        if (row.verifying) throw refusal('broker_relay_busy');
+        pending.delete(id);
+      }
+      const row = { login: true, key, id: randomUUID(), transferId: randomUUID(), who, entryId, snapshot, destination,
+        generation: started, vaultHandle: vault, signature, gate, changeCount: 1, expiresAt: clock() + reviewMs, vault: vaultLabel(),
+        lines: [{ kind: 'credential', text: `Replace the saved ${label === 'Password' ? 'password' : 'username'} for ${shown(destination) || 'this login'}. Values hidden. This does not change the website.` }] };
+      checkOwner();
+      if (gate === 'none') {
+        row.signal = ownerSignal;
+        await write(row);
+        return receipt;
+      }
+      if (pending.size >= 16) throw refusal('broker_transfer_capacity');
+      pending.set(row.transferId, row);
+      try { notify({ applied: false, pin: gate === 'pin' }); } catch { /* best effort */ }
+      return waiting(row);
+    },
     /** The agent's command. Replies carry a status, ids and a count: never a value, a PIN or a grant. */
     async propose(command) {
       sweep();
@@ -249,6 +315,7 @@ export function createPersonEntryTidy({ getVault, transferMode, siteBinding, sob
         if (command.signal?.aborted || pending.get(row.transferId) !== row || row.expiresAt <= clock()) { pending.delete(row.transferId); return { ok: false, code: 'broker_transfer_policy_changed' }; }
         // One decision, one use: the approval is spent before the write, whatever the write answers.
         pending.delete(row.transferId);
+        if (row.login) row.signal = command.signal;
         try { await write(row); } catch { return { ok: false, code: 'broker_transfer_policy_changed' }; }
         return { ok: true, approved: true, transferId: row.transferId };
       } catch { return { ok: false, code: 'broker_pin_unavailable' }; }
@@ -296,7 +363,7 @@ export function createPersonEntryTidy({ getVault, transferMode, siteBinding, sob
       return result;
     },
     /** A lock or a rebind ends every pending review and forgets the session's declines. */
-    reset() { pending.clear(); denied.clear(); historyCache = null; },
+    reset() { generation++; applied.clear(); pending.clear(); denied.clear(); historyCache = null; },
   };
   return Object.freeze(api);
 }

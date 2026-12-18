@@ -174,7 +174,7 @@ function cleanSource(value) {
 // the site disclosure as its own line. Anything out of shape drops the whole reply.
 function cleanTidyLines(value) {
   if (!Array.isArray(value) || value.length < 1 || value.length > 12) return null;
-  const lines = value.map(line => plainObject(line) && ['edit', 'origin'].includes(line.kind) && boundedString(line.text, 120_000) !== null
+  const lines = value.map(line => plainObject(line) && ['edit', 'origin', 'credential'].includes(line.kind) && boundedString(line.text, 120_000) !== null
     && hasOnlyKeys(line, ['kind', 'text']) ? Object.freeze({ kind: line.kind, text: line.text }) : null);
   return lines.some(line => line === null) ? null : Object.freeze(lines);
 }

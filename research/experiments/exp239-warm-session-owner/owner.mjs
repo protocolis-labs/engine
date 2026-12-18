@@ -11891,7 +11891,16 @@ async function handle(command, { brokerPermit = null, searchTyping = false } = {
         if (brokerVault === null || brokerVault.isOpen !== true) {
           return { ok: false, error: 'broker vault is locked' };
         }
-        brokerVault.refuseAgentChange(command.entryId); // 0.10.14 item 5
+        try { brokerVault.refuseAgentChange(command.entryId); }
+        catch (error) {
+          // LOGINUPDATE1812: only these two existing login fields have a second, policy-checked writer.
+          if (error?.code !== 'broker_person_entry' || !['Password', 'UserName'].includes(command.label)) throw error;
+          const result = await personTidy.updateLogin(command, opSignal());
+          appendJournalEntry('brokerUpdateField', { ok: result.ok === true });
+          return result;
+        }
+        if (command.expectedUsername !== undefined) return { ok: false, code: 'broker_input_invalid',
+          error: 'expectedUsername applies only to a person-saved login. No change was made.' };
         const result = brokerVault.updateField(command.entryId, command.label, command.value,
           { secret: command.secret, agent: true });
         await brokerVault.save();
@@ -11899,6 +11908,12 @@ async function handle(command, { brokerPermit = null, searchTyping = false } = {
         return { ok: true, ...result };
       } catch (error) {
         appendJournalEntry('brokerUpdateField', { ok: false });
+        if (['broker_tidy_stale', 'broker_tidy_binding_changed', 'broker_revision_conflict'].includes(error?.code)) {
+          return { ok: false, code: 'broker_entry_changed', secretExposed: false,
+            message: 'The login, username, vault or policy did not match. Nothing changed. Verify the account with brokerFind before proceeding.' };
+        }
+        if (error?.code === 'broker_tidy_ineligible') return { ok: false, code: 'broker_person_entry', secretExposed: false,
+          message: 'Use the exact entryId of an eligible saved login with an existing Password or UserName. No change was made.' };
         return brokerErrorReply(error);
       }
     }

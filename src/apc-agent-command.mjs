@@ -1,4 +1,6 @@
-import { projectReferenceFeatures, referenceHelp } from './apc-agent-help.mjs';
+import { projectReferenceFeatures, referenceHelp, referenceSections } from './apc-agent-help.mjs';
+import { BROKER_JOBS_TABLE } from './apc-broker-jobs.mjs';
+import { opCard, opExampleWords, opRequired, hasOpCard, brokerChooser } from './pure/op-cards.mjs';
 import { extractCondition } from './extract-condition.mjs';
 import { normalizeVerifyAnswer } from './task-answer-values.mjs';
 import { normalizeEffort, validateHostfacts, HOSTFACTS_REASONS } from './hostfacts/reader.mjs';
@@ -48,7 +50,7 @@ export const AGENT_OP_PARAMETERS = Object.freeze({
   brokerFill: 'values, transferSession?, identityId?',
   // SIGNIN0104: one call that signs in with a saved login; it finds the boxes (frames included) itself.
   signIn: 'login?, submit?, fields?, transferSession?, reload?',
-  brokerUpdateEntry: 'entryId, title?, notes?, folder?', brokerUpdateField: 'entryId, label, value, secret?',
+  brokerUpdateEntry: 'entryId, title?, notes?, folder?', brokerUpdateField: 'entryId, label, value, secret?, expectedUsername?',
   brokerAudit: '', brokerByTitle: 'title', brokerConfirm: 'mode', brokerOAuthSetup: setup,
   brokerOAuthRef: 'provider, field, accountId?, entryId?', sessionAuth: '', brokerMarkVerified: 'origin?, title?',
   brokerHeadlessLogin: 'url, steps?, sessionId?, holdMs?', brokerLock: '', brokerList: 'limit?, after?',
@@ -334,20 +336,53 @@ export const AGENT_HELP_BOUND = 6_000;
 export const AGENT_HELP_SHORT = 2_400;
 export function agentHelp(referenceText, topic, { full = false, replay = true } = {}) {
   if (typeof topic === 'string') topic = topic.trim();
+  const page = typeof topic === 'string' && /#([1-9]\d{0,4})$/u.exec(topic);
+  const at = page ? Number(page[1]) : 1;
+  if (page) topic = topic.slice(0, page.index).trim();
+  if (typeof topic === 'string' && topic.toLowerCase() === 'broker') topic = 'broker';
   if (topic === 'delete' || deleteNames.has(topic)) topic = 'brokerRemoveEntry';
   if(topic === 'taskContract')return {text:helpTaskContract()};
-  const legacyText = referenceText;
-  referenceText = projectReferenceFeatures(referenceText, { replay });
   const parameters = agentCommandHelp(topic, { replay });
-  const whole = parameters === null ? referenceHelp(referenceText, topic, { legacyText })
-    : (help => ({ text: help.text ? `${parameters}\n\n${help.text}` : parameters }))(
-      referenceHelp(referenceText, topic, { legacyText, bound: AGENT_HELP_BOUND - parameters.length - 2 }));
-  // (A topic that is no op — broker, personal, a section's title — is said whole.)
+  const card = parameters === null ? brokerChooser(topic) : opCard(topic);
+  // The broker section and the shell share one opening table. On the short path follow it with
+  // the card index; the extended reference already includes the table, so page it unchanged.
+  const lead = topic === 'broker' ? (page || full ? '' : `${BROKER_JOBS_TABLE}\n\n${card}`)
+    : [parameters, card].filter(Boolean).join('\n\n');
+  if (card && !page && !full) return { text: `${lead}\n\n(extended help: ${JSON.stringify({ op: 'help', topic, full: true })})` };
+  const projected = projectReferenceFeatures(referenceText, { replay });
+  // An explicit section lookup also reaches headings with their own special answers (options, verify, ...).
+  if (typeof topic === 'string' && topic.startsWith('section:')) {
+    const found = referenceSections(projected).find(section => section.title === topic.slice(8).trim());
+    if (found) return partOf(found.body, topic, at);
+  }
+  const reference = referenceHelp(projected, topic, { legacyText: referenceText, bound: Number.MAX_SAFE_INTEGER });
+  const whole = lead ? { text: reference.text ? `${lead}\n\n${reference.text}` : lead } : reference;
+  if (whole.text && (page || full || parameters === null)) return partOf(whole.text, topic, at);
   if (full === true || parameters === null || typeof whole.text !== 'string' || whole.text.length <= AGENT_HELP_SHORT) return whole;
   const rest = `\n\n(the rest: {"op":"help","topic":${JSON.stringify(`${topic}`.trim())},"full":true})`;
   const room = AGENT_HELP_SHORT - rest.length;
   const paragraph = whole.text.lastIndexOf('\n\n', room);
   return { text: `${whole.text.slice(0, paragraph > room * 0.6 ? paragraph : room).trimEnd()}${rest}` };
+}
+
+// BROKERHELP1812: keep the whole text, including paragraph breaks. Every next command uses the same projected lookup.
+function partOf(text, topic, at) {
+  if (text.length <= AGENT_HELP_BOUND && at === 1) return { text };
+  const room = AGENT_HELP_BOUND - 80 - JSON.stringify(topic).length;
+  if (room < 1000) return { text: 'Use a shorter topic or section:<heading> to page this answer.' };
+  const parts = [];
+  while (text.length > room) {
+    let cut = text.lastIndexOf('\n\n', room);
+    if (cut < room / 2) cut = text.lastIndexOf('\n', room);
+    if (cut < room / 2) cut = room;
+    if (/[\uD800-\uDBFF]/u.test(text[cut - 1])) cut--;
+    parts.push(text.slice(0, cut));
+    text = text.slice(cut);
+  }
+  parts.push(text);
+  if (at > parts.length) return { text: `Only ${parts.length} part(s). Start with ${JSON.stringify({ op: 'help', topic })}` };
+  const next = at < parts.length ? `; next: ${JSON.stringify({ op: 'help', topic: `${topic}#${at + 1}` })}` : ', the last';
+  return { text: `${parts[at - 1]}\n\n(part ${at} of ${parts.length}${next})` };
 }
 
 // UF24 (25 Oct 2026): the line a help index leads with while the person's fast mode is on (Engine settings), so an agent
@@ -472,7 +507,7 @@ export function prepareAgentCommand(input, { replay = true, replies = 'full' } =
   const dropMetadata = field => { delete input[field]; metaDropped.push(field); metadataReasons[field] ??= 'invalid'; };
   let finishUnchecked = false;
   const help = agentCommandHelp(input.op, { replay });
-  const refuse = (reason, extra = '') => ({ error: { ok: false, code: 'invalid_parameters', error: `${reason}; ${help}${extra}` } });
+  const refuse = (reason, extra = '') => ({ error: { ok: false, code: 'invalid_parameters', error: `${reason}; ${help}${extra}${opExampleWords(input.op)}` } });
   const conditionRefused = extractConditionRefusal(input);
   if (conditionRefused) return refuse(conditionRefused);
   if (input.replay !== undefined) {
@@ -653,8 +688,18 @@ export function prepareAgentCommand(input, { replay = true, replies = 'full' } =
     return refuse(`unsupported action parameter${said.length ? ` ${said.join(', ')}` : ''}${way}`);
   }
   for (const key of unknown) {
-    warnings.push(warningFor(key));
+    warnings.push(warningFor(hasOpCard(input.op) && !VOCABULARY.has(key) ? '[unknown]' : key));
     delete input[key];
+  }
+  // BROKERHELP1812: a carded op that lost a parameter here, or came without one its list requires, is told what it takes
+  // and shown the card's own example. A warning only: the command goes on as before, and the owner answers it.
+  if (hasOpCard(input.op)) {
+    const absent = opRequired(input.op).filter(name => input[name] == null);
+    const malformed = input.op === 'brokerFill' && input.values != null && (!record(input.values)
+      || !Object.keys(input.values).length || Object.keys(input.values).length > 32
+      || Object.values(input.values).some(value => typeof value !== 'string' || !/^(?:broker|broker-personal):\/\//u.test(value)));
+    const reason = malformed ? 'values maps 1–32 box labels to broker references. ' : absent.length ? `missing ${absent.join(', ')}: ` : '';
+    if (unknown.length || reason) warnings.push(`${reason}${help}${opExampleWords(input.op)}`);
   }
   // FRONTDOOR23 FC-0094: page dialogs are scopes, never script-dialog answers.
   if (pageOp(input.op) && input.dialog !== undefined && input.dialog !== null

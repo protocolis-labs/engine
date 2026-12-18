@@ -12,6 +12,7 @@ import { controlName, countedChoice, nameKey, nameKeys, optionCount } from './pu
 import { matchSelectOption } from './pure/select-option-match.mjs';
 import { extractCondition } from './extract-condition.mjs';
 import { tokenFieldState } from './browser-page-token-fields.mjs';
+import { compactChoice } from './browser-page-compact-choice.mjs';
 import { textSteppersInPage } from './browser-page-steppers.mjs';
 import { tokenOptionIndex, TOKEN_OPTION_RULES } from './pure/token-option.mjs';
 import { fileInputName, projectedFileDropzones } from './browser-page-file-name.mjs';
@@ -3066,6 +3067,7 @@ function composeSecretPageText(source) {
     .replaceAll('__APC_PAGE_SURFACES__', () => `(${pageSurfaces})`)
     .replaceAll('__APC_TOKEN_FIELD__', () => `(${tokenFieldState})`)
     .replaceAll('__APC_SEGMENTED_FIELD__', () => `(${segmentedFieldInPage})`)
+    .replaceAll('__APC_COMPACT_CHOICE__', () => `(${compactChoice})`)
     .replaceAll('__APC_TEXT_STEPPERS__', () => `(${textSteppersInPage})`)
     .replaceAll('__APC_TOKEN_OPTION__', () => `((options, wanted) => (${tokenOptionIndex})(options, wanted, ${JSON.stringify(TOKEN_OPTION_RULES)}))`)
     .replaceAll('__APC_IMAGE_CONTROL_NAME__', () => `(${imageControlName})`)
@@ -3180,6 +3182,8 @@ function projectField(raw) {
           .filter(option => option !== null)) }
       : {}),
     ...(raw.combobox === true ? { combobox: true, expanded: raw.expanded === true } : {}),
+    ...(sensitiveKind === null && raw.confirmedBy === 'identification' && raw.query === '' && raw.selected === raw.value
+      && boundedText(raw.value, LIMITS.valueLength) ? { query: '', selected: boundedText(raw.value, LIMITS.valueLength), confirmedBy: 'identification' } : {}),
     ...(raw.type === 'file' && raw.dropzone === true ? { dropzone: true } : {}),
     // A hint the page gives beside the name (a format, an example), and what
     // a picker shows beside its empty input (its chosen value, or its prompt).
@@ -4896,7 +4900,14 @@ function gatherSurfaceFactsSource(options = {}) {
           ? { filtersData: true } : {}),
         ...fieldForeground(element),
       });
-      fieldNodes.set(fields.at(-1), element);
+      const field = fields.at(-1);
+      if (field.value === '' && sensitiveKind === null && field.role === 'combobox') {
+        const choice = __APC_COMPACT_CHOICE__(element);
+        if (choice && secret.redactLabelled(choice.selected) === choice.selected && !secret.shownSecret(element, named, choice.selected)) {
+          Object.assign(field, choice, { value: choice.selected });
+        }
+      }
+      fieldNodes.set(field, element);
     } catch {
       fieldsCapped = true;
       fields.length = marks[0];
