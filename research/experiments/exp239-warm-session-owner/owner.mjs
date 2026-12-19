@@ -62,6 +62,7 @@ import { journalActFlags, journalActOutcome, journalNavigationMatch } from '../.
 import { createFinishActSummary, finishActEnding, isOtherJournalAct } from '../../../src/pure/finish-act-summary.mjs';
 import { gridDragBinding, reportEvidenceForAct, reportSentence } from '../../../src/finish-act-report.mjs';
 import * as lessonFs from 'node:fs/promises'; // CHALLENGEGEN21-FIX4 asynchronous bounded lesson IO
+import { browserCliPaths, probe as probeSession } from '../../../src/apc-browser-session-status.mjs';
 import { sessionPageSummary, knownSessionPage } from '../../../src/apc-session-page.mjs'; // SESSIONSTAB20
 import { agentSettingsOp } from '../../../src/apc-agent-settings.mjs'; // AGENTSET20
 import { createSessionPlan, sessionLifeClock } from '../../../src/apc-session-plan.mjs'; // AGENTSET20
@@ -2390,6 +2391,7 @@ const IDENTITY_OPS = Object.freeze({
         throw error;
       });
   },
+  identityTab: command => identityBridge.tab(command, leaseEpoch),
   identityNavigate: command => identityBridge.navigate(command),
   identityClose: command => identityBridge.close(command),
   identityForget: command => identityBridge.forget(command),
@@ -11320,7 +11322,30 @@ async function handle(command, { brokerPermit = null, searchTyping = false } = {
             alive, self: record.id === sessionIdentity.id && record.pid === process.pid });
         } catch { /* a record that cannot be read is not a session */ }
       }
-      return { ok: true, sessions: records, holder: leaseView() };
+      // Only a matching owner can say it is available. Discovery never starts
+      // a browser or renews a lease and never returns another tab's page text.
+      const local = !(typeof ownerHosted === 'boolean' && ownerHosted);
+      const accountStatus = local && typeof readIdentityKernelStatus === 'function' && typeof identityStateRoot === 'string'
+        ? readIdentityKernelStatus({ stateRoot: identityStateRoot, passive: true }).catch(() => null) : null;
+      if (local) await Promise.all(records.map(async row => {
+        row.claimState = 'unknown';
+        if (!row.alive) return;
+        try {
+          const { socketPath } = browserCliPaths({ label: row.label, env: { EXP239_SESSIONS_ROOT: sessionsRoot } });
+          if (socketPath !== row.socketPath) return;
+          const { response: ping } = await probeSession(socketPath); // same bounded wait as apc status
+          if (!ping?.ok || ping.closing || ping.session?.id !== row.id || ping.session.generation !== row.generation
+            || ping.session.label !== row.label || ping.session.pid !== row.pid) return;
+          row.origin = ping.page?.origin ?? null;
+          row.holder = ping.holder ?? null;
+          row.claimState = ping.queueDepth > 0 || ping.busyMs > 0 ? 'busy' : row.holder ? 'claimed'
+            : ping.queueDepth === 0 && ping.holder === null ? 'available' : 'unknown';
+        } catch { /* invalid label or registry: not available */ }
+      }));
+      const accounts = await accountStatus;
+      const accountTabs = accounts?.online === true ? accounts.identities.flatMap(row =>
+        (row.accountTabs ?? []).map(tab => ({ identityId: row.id, origin: tab.origin, state: tab.state, expiresAt: tab.expiresAt }))) : [];
+      return { ok: true, sessions: records, holder: leaseView(), ...(accountTabs.length ? { accountTabs } : {}) };
     }
     case 'firefoxRead': {
       // Warm-session read through the hardened Firefox kernel: the
@@ -12415,6 +12440,7 @@ async function handle(command, { brokerPermit = null, searchTyping = false } = {
     case 'identityRespondChallenge':
     case 'identityObserve':
     case 'identityPage':
+    case 'identityTab':
     case 'identityNavigate':
     case 'identityClose':
     case 'identityForget':
@@ -12427,7 +12453,7 @@ async function handle(command, { brokerPermit = null, searchTyping = false } = {
       // (approve_on_device, number_match, enter_code) while a second factor
       // waits, and identityLogin without a url continues that same page. A
       // sign-in whose answer was lost is asked again with its requestId.
-      if (command.op === 'identityPage' && typeof learnedTyped === 'function') learnedTyped(command);
+      if (['identityPage', 'identityTab'].includes(command.op) && typeof learnedTyped === 'function') learnedTyped(command);
       return identityOp(command);
     case 'brokerLock': {
       personTidy.reset(); // PET0912: a lock ends every pending change
@@ -21653,10 +21679,18 @@ const READ_ONLY_OPS = new Set(['ping', 'hello', 'taskReport', 'status', 'session
 let lease = null;
 let leaseEpoch = 0;
 let previousLeaseToken = null;
-const leaseLive = () => lease !== null && lease.expiresAt > Date.now();
+const leaseLive = () => {
+  if (lease && !lease.working && lease.expiresAt <= Date.now()) { lease = null; leaseEpoch++; }
+  return lease !== null;
+};
+const claimIdleMs = () => {
+  try { return loadEngineSettings().engine.claimIdleMs ?? LEASE_DEFAULT_MS; } catch { return LEASE_DEFAULT_MS; }
+};
+const claimActivity = command => !['ping', 'hello', 'sessions', 'session', 'settings', 'status', 'identityStatus', 'compact', 'journal', 'taskReport'].includes(command.op)
+  && !(command.op === 'identityTab' && ['list', 'status'].includes(command.action));
 const leaseView = () => (leaseLive()
   ? { agent: lease.agent, expiresAt: new Date(lease.expiresAt).toISOString(),
-    expiresInMs: Math.max(0, lease.expiresAt - Date.now()) } : null);
+    expiresInMs: Math.max(0, lease.expiresAt - Date.now()), ...(lease.working ? { working: true } : {}) } : null);
 // Refuses the op and says exactly which op to use instead: a caller that is
 // stale, or driving a session someone else holds, is corrected rather than
 // quietly served.
@@ -21726,13 +21760,16 @@ function sessionGate(command) {
       return { ok: false, error: 'session_leased: another agent holds this session', code: 'session_leased',
         holder: leaseView() };
     }
+    if (typeof queueDepth === 'number' && queueDepth > 0) return { ok: false, code: 'session_busy', error: 'the session is still working' };
+    if (command.lease !== undefined && command.lease !== lease?.token) return { ok: false, code: 'lease_expired', error: 'claim again without the stale lease' };
+    const idleMs = claimIdleMs();
     const ttlMs = Number.isSafeInteger(command.ttlMs)
-      ? Math.min(Math.max(command.ttlMs, 1_000), LEASE_MAX_MS) : LEASE_DEFAULT_MS;
-    if (previousLeaseToken !== null && command.lease !== previousLeaseToken) leaseEpoch++;
+      ? Math.min(Math.max(command.ttlMs, 1_000), LEASE_MAX_MS, idleMs) : idleMs;
+    if (previousLeaseToken === null || command.lease !== previousLeaseToken) leaseEpoch++;
     lease = {
       token: randomUUID(),
       agent: `${command.agent ?? 'unnamed'}`.slice(0, 64),
-      expiresAt: Date.now() + ttlMs,
+      ttlMs, expiresAt: Date.now() + ttlMs,
     };
     previousLeaseToken = lease.token;
     appendJournalEntry('claim', { ok: true, agent: lease.agent });
@@ -21744,6 +21781,7 @@ function sessionGate(command) {
       return { ok: false, error: 'session_leased: the lease belongs to another agent',
         code: 'session_leased', holder: leaseView() };
     }
+    if (lease?.working) return { ok: false, code: 'session_busy', error: 'the session is still working' };
     const released = lease !== null;
     if (released) leaseEpoch++;
     lease = null;
@@ -21752,10 +21790,11 @@ function sessionGate(command) {
   }
   if (command?.op === 'session' && !['closeIn', 'closeAt', 'idle'].some(key => Object.hasOwn(command, key))) return null; // AGENTSET20
   if (command?.op === 'settings' && !['set', 'site', 'forgetAccount', 'idle', 'closeAfter', 'remove'].some(key => Object.hasOwn(command, key))) return null; // AGENTSET20
-  if (!leaseLive()) return null;
+  if (!leaseLive()) return command?.lease !== undefined && !READ_ONLY_OPS.has(command?.op)
+    ? { ok: false, code: 'lease_expired', error: 'claim this session again before driving it' } : null;
   if (command?.lease === lease.token) {
-    // Driving keeps the lease alive; silence lets it lapse.
-    lease.expiresAt = Date.now() + LEASE_DEFAULT_MS;
+    // Passive discovery never keeps an abandoned session claimed.
+    if (claimActivity(command)) lease.expiresAt = Date.now() + lease.ttlMs;
     return null;
   }
   if (READ_ONLY_OPS.has(command?.op)) return null;
@@ -22047,7 +22086,12 @@ const server = createServer(socket => {
         begun = true;
         kernel.opSerial += 1;
         clearTimeout(queueTimer);
+        let workingLease = null;
         const finished = () => {
+          if (workingLease) {
+            workingLease.working = false;
+            workingLease.expiresAt = Date.now() + workingLease.ttlMs;
+          }
           offPersonList(); if (typeof viewControl === 'object') viewControl.ended(); // LIVEVIEW1112: the running operation ended: a lease that was asked for is granted
           sessionLifeCommandActive = false; // AGENTSET20
           queueDepth = Math.max(0, queueDepth - 1);
@@ -22112,6 +22156,10 @@ const server = createServer(socket => {
             journal: final => appendJournalEntry(command?.op ?? 'unknown', final, timing, { command: immediate, taskDoneEntry }) });
           finished();
           return;
+        }
+        if (typeof lease !== 'undefined' && lease && command.lease === lease.token && claimActivity(command)) {
+          workingLease = lease;
+          workingLease.working = true;
         }
         // Consume task hygiene in the serialized, session-admitted turn, before
         // preflight or supervision can answer without entering handle().

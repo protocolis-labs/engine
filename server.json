@@ -8,13 +8,13 @@
     "source": "github"
   },
   "websiteUrl": "https://protocolis.co/",
-  "version": "1.0.11",
+  "version": "1.0.12",
   "packages": [
     {
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "@protocolis/engine",
-      "version": "1.0.11",
+      "version": "1.0.12",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"

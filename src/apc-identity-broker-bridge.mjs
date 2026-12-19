@@ -969,12 +969,20 @@ export function createIdentityBrokerBridge({ getVault, confirmTransfer, sharedFi
   // The account's page, driven like any other page (2026-09-24): the account
   // is chosen exactly as a read chooses it, then the kernel acts on that
   // account's page. No vault value is read: fills are plain, non-secret text.
-  async function page(command) {
+  // The session process mints this scope. Neither the session label, the
+  // caller's agent name nor a tab ID obtained from another caller grants it.
+  const tabScope = randomUUID();
+  async function tab(command, epoch = 0) {
+    if (typeof command.identityId !== 'string' || !command.identityId) fail('identity_account_required', 'name the exact account');
+    return page(command, `${tabScope}:${epoch}`);
+  }
+  async function page(command, tabOwner = null) {
     const identity = await chooseNamed(command);
     if (identity.ok === false) return identity;
     const id = identity.id ?? identity.identityId;
     if (!id || id === 'default') fail('identity_account_required', 'choose the account whose page to drive');
-    return kernelRequest({ op: 'page', identityId: id, action: command.action, label: command.label,
+    return kernelRequest({ ...(tabOwner ? { op: 'tab', tabOwner, tabId: command.tabId, url: command.url } : { op: 'page' }),
+      identityId: id, action: command.action, label: command.label,
       value: command.value, phrase: command.phrase, group: command.group, checked: command.checked,
       limit: command.limit, timeoutMs: command.timeoutMs, paths: command.paths, path: command.path,
       viaPhrase: command.viaPhrase, download: command.download, awaitReply: command.awaitReply,
@@ -1151,7 +1159,7 @@ export function createIdentityBrokerBridge({ getVault, confirmTransfer, sharedFi
     } catch { return null; }
   }
 
-  return { setup, oauthRef, resolveOAuthRef, read, login, connect, respondToChallenge, page, navigate, taskRead,
+  return { setup, oauthRef, resolveOAuthRef, read, login, connect, respondToChallenge, page, tab, navigate, taskRead,
     observe: scoped('observe'), close: scoped('close'),
     forget: scoped('forget'), status, offerStatus, rememberedAccounts };
 }

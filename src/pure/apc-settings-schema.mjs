@@ -46,7 +46,7 @@ export const PASSKEY_CAPTURE_MODES = Object.freeze(['on-request', 'automatic']);
 // Catalogue coverage tests walk it; adding a validator key requires classification.
 export const SETTINGS_FIELDS = Object.freeze({
   settings: ['schema', 'engine', 'broker', 'siteAccounts'],
-  engine: ['idleTimeoutMs', 'stateRoot', 'knowledgeRoot', 'agentModel', 'taskDone', 'handoff', 'challenge', 'signIn', 'sites', 'closeAfterMs', 'siteKnowledge', 'accountLane', 'presentation', 'verification', 'fast', 'agentMode', 'apcCloud', 'proxy', 'replies', 'browser', 'cookieBanners', 'cardFill', 'entryHints', 'stealth', 'captchaVision'],
+  engine: ['idleTimeoutMs', 'claimIdleMs', 'stateRoot', 'knowledgeRoot', 'agentModel', 'taskDone', 'handoff', 'challenge', 'signIn', 'sites', 'closeAfterMs', 'siteKnowledge', 'accountLane', 'presentation', 'verification', 'fast', 'agentMode', 'apcCloud', 'proxy', 'replies', 'browser', 'cookieBanners', 'cardFill', 'entryHints', 'stealth', 'captchaVision'],
   broker: ['transferMode', 'paymentMode', 'paymentSiteCheck', 'siteBinding', 'pinSalt', 'pinHash', 'pinEnabled', 'classifier', 'sobrietyPolicy', 'sobrietyEscalation', 'oauth', 'addressSave', 'passkeyCapture'],
   // OAUTH16 (16 Nov 2026): per provider, the account sign-in offers lead with (an identityId) and whether, when the agent's
   // user asked to log in, the agent signs in with it without asking (use) or suggests it and asks (ask, the default).
@@ -228,7 +228,10 @@ export function validatedEngine(value) {
   if (!Object.hasOwn(engine, 'idleTimeoutMs') || !Object.hasOwn(engine, 'stateRoot')) {
     throw invalid('engine must contain exactly idleTimeoutMs and stateRoot');
   }
-  const { idleTimeoutMs, stateRoot } = engine;
+  const { idleTimeoutMs, stateRoot, claimIdleMs } = engine;
+  if (claimIdleMs !== undefined && (!Number.isSafeInteger(claimIdleMs) || claimIdleMs < 60_000 || claimIdleMs > 3_600_000)) {
+    throw invalid('engine.claimIdleMs must be between 1 and 60 minutes in milliseconds');
+  }
   if (idleTimeoutMs !== null
       && (typeof idleTimeoutMs !== 'number'
         || !Number.isSafeInteger(idleTimeoutMs)
@@ -467,6 +470,7 @@ export function validatedEngine(value) {
     }
   }
   return Object.freeze({ idleTimeoutMs, stateRoot,
+    ...(claimIdleMs === undefined ? {} : { claimIdleMs }),
     ...(siteKnowledge === undefined ? {} : { siteKnowledge: Object.freeze({ ...siteKnowledge }) }),
     ...(accountLane === undefined ? {} : { accountLane: Object.freeze({ eval: accountLane.eval }) }),
     ...(entryHints === undefined ? {} : { entryHints: Object.freeze({ ...entryHints }) }),

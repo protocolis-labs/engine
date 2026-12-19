@@ -354,6 +354,9 @@ export function settingsView(options = {}) {
   rows.push(
     { id: 'idle', group: 'Session defaults', key: 'engine.idleTimeoutMs', label: 'Close idle sessions after',
       current: settings.engine.idleTimeoutMs, value: durationWords(settings.engine.idleTimeoutMs), choices: IDLE_CHOICES },
+    { id: 'claimIdle', group: 'Session defaults', key: 'engine.claimIdleMs', label: 'Release idle agent claims after',
+      current: settings.engine.claimIdleMs ?? 300_000, value: durationWords(settings.engine.claimIdleMs ?? 300_000),
+      choices: [{ id: 'm1', label: '1 minute', ms: 60_000 }, ...IDLE_CHOICES.filter(row => row.ms && row.ms <= 3_600_000)] },
     { id: 'life', group: 'Session defaults', key: 'engine.closeAfterMs', label: 'Close all sessions after',
       inputScale: 60000, inputUnit: 'minutes', current: settings.engine.closeAfterMs ?? null, value: durationWords(settings.engine.closeAfterMs), choices: null },
     { id: 'replay', group: 'Procedures', key: 'replay.mode', label: 'Replay', current: replay.mode,

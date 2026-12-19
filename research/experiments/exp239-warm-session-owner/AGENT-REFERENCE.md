@@ -1881,6 +1881,35 @@ takes an address's own names, the browser's autofill names, and `street`, `apt`,
 `town`, `locality`, `province`, `region`, `zip` and `zip code`. A name it does not take is
 refused (`broker_address_field_invalid`), and nothing is made.
 
+## sessions, claim and release
+
+Start with `{"op":"sessions"}`. Match the **origin** and the intended account, not a title. An answering session reports `claimState` (`available`, `claimed`, `busy`, or `unknown`), its holder and remaining idle time when claimed. This is a snapshot, not permission. On the chosen label use `{"op":"claim","agent":"research","expect":{"id":"…","generation":1}}` with the actual session identity. Only `ok:true` and the returned `lease` give you the turn. Include `lease` on your work and on `{"op":"release","lease":"…"}`. Never reuse an expired token. If busy, held or unverified, do not take over.
+
+The person chooses **Release idle agent claims after** under Session defaults (1–60 minutes, default 5). `ttlMs` can request a shorter session claim. Work in progress is protected; the next idle interval starts on completion. Passive status and discovery are not work. Expiration releases control, not the browser or its cookies. Browser close timers are separate.
+
+## identityTab
+
+For concurrent work on the same **already signed-in** account, use separate APC session labels. `identityStatus` shows accounts and their `accountTabs` when present. With the exact intended `identityId`:
+
+```
+{"op":"identityTab","identityId":"…","action":"list"}
+{"op":"identityTab","identityId":"…","action":"claim","url":"https://example.org/inbox"}
+{"op":"identityTab","identityId":"…","action":"describe","tabId":"…"}
+{"op":"identityTab","identityId":"…","action":"release","tabId":"…"}
+```
+
+Claim always opens a fresh page for that account and origin: an available site is reused, never a former holder's document, form, sessionStorage or history. Use only the returned `tabId`, from the same session. Check the page before acting: a claim does not prove sign-in. `status` and `list` do not renew it. `navigate` takes a same-origin URL. Other tab actions: `text`, `find`, `click` (phrase), `fill`, `check`, `press`, `submit`, `hover`, `scroll`, `search`, `waitFor`, `settle`, `back`, `forward`. `release` leaves the site available; `close` closes only your tab. After idle expiry, claim anew.
+
+A grant dies with its document and its account, and nothing answers for it afterwards (`identity_tab_unavailable`: claim anew):
+
+- The page leaves the claimed origin, by a link, a redirect or its own script: the navigation is refused where possible, the pending action's result is withheld (`identity_tab_origin_changed`), and the grant is retired with its page.
+- A content read (`text`, `find`, `describe`, `waitFor`, `status`) whose document changes under it — even within the origin — is withheld (`identity_tab_document_changed`). An action's receipt (`click`, `back`, `submit`, …) may land a new same-origin document.
+- The account changes — a sign-in or sign-out, another account active in the profile, the person taking the page — retires every grant and available site of that account.
+- An explicit `close` or `release` answers only once the page is confirmed closed (under a bound). One the browser refuses is reported as `identity_tab_close_failed`: the tab stays listed as `closing`, its site is not handed to another claim until every closing tab on that site has closed, and the same `close` with that `tabId` retries it. Once the page is closed, by the retry or by another hand, the tab leaves the list and its holder's `close` by that `tabId` answers `closed:true`. Expiry and account changes retire the grant at once; a page that then will not close is logged, and its former holder can still close it by `tabId`.
+- `identityClose` and `identityShutdown` refuse with `identity_tabs_busy` while a grant is held or is still being created; release or close first. A tab still closing is no grant and does not hold them.
+
+Stop on either withheld code, a sign-in prompt or a challenge, and verify the outcome before repeating an action. No login, vault fills or popup driving in this mode. These tabs share cookies and site state: logging out or changing account settings affects everyone. Ordinary account operations without a tab binding still address the account page, not your tab.
+
 ## the account lane
 
 `{"op":"identityStatus"}` (or `apc status --json`, `accounts.identities`) lists the saved accounts and their `identityId`.

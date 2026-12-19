@@ -33,6 +33,7 @@ export const HOSTED_SETTINGS = Object.freeze({
   schema: 'apc-settings.v1',
   engine: Object.freeze({
     idleTimeoutMs: 21_600_000, // the stock default (required by the schema)
+    claimIdleMs: null, // no session claims or account tabs hosted
     stateRoot: null, // EXP239_STATE_ROOT, set by the starter, is where state lives
     knowledgeRoot: null,
     agentModel: null,
@@ -107,7 +108,7 @@ const REFUSED = ['settings', 'session', 'taskContract', 'sessions', 'close', 're
   'brokerAddField', 'brokerSaveAddress', 'brokerProposeEntryTidy',
   'compact', // release A (0.10.14.1): publishes automatic recordings; recording and replay are off hosted (F1)
   'identityStatus', 'identitySetup', 'identityRead', 'identityLogin', 'identityConnect',
-  'identityRespondChallenge', 'identityObserve', 'identityPage', 'identityNavigate', 'identityClose', 'identityForget',
+  'identityRespondChallenge', 'identityObserve', 'identityPage', 'identityTab', 'identityNavigate', 'identityClose', 'identityForget',
   'identityShutdown', 'dispatch', 'runFlow', 'journal', 'capability', 'artifacts', 'download', 'upload',
   // ENTRYHINTS1112: the adapter does not serve this op yet (this table allows no more than the adapter serves). A hosted
   // run still gets `entries` on its navigate replies; the op is allowed here when the adapter serves it.

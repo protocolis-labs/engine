@@ -8,6 +8,7 @@ export const PERSON_REMEDY = 'the person changes this in the APC TUI, Engine tab
 const entries = [
   ['engine.siteKnowledge.remember', 'agent', 'remember what APC learns itself; applies from the next command', 'true or false; absent means true'],
   ['engine.siteKnowledge.use', 'agent', 'use site knowledge from any source; applies from the next command', 'true or false; absent means true'],
+  ['engine.claimIdleMs', 'person', 'release idle claims without closing the browser', '1 to 60 minutes'],
   ['engine.idleTimeoutMs', 'agent', 'session life', '60 seconds to 2147483647 milliseconds; never or keep'],
   ['engine.closeAfterMs', 'agent', 'session life', '60 seconds to 2147483647 milliseconds; never (absent means never)'],
   ['engine.sites', 'agent', 'session life', 'rows with canonical origin and idle (duration or keep), closeAfter (duration or never), or both'],
@@ -102,6 +103,7 @@ const read = (settings, key) => key.split('.').reduce((value, part) => value?.[p
 function words(key, value) {
   if (key.startsWith('vault.')) return 'managed in vault controls; not inspected';
   if (['broker.pinSalt', 'broker.pinHash'].includes(key)) return value == null ? 'not configured' : 'configured';
+  if (key === 'engine.claimIdleMs') return durationWords(value ?? 300_000);
   if (['engine.idleTimeoutMs', 'engine.closeAfterMs'].includes(key)) return durationWords(value);
   if (key === 'siteAccounts') return `${value?.length ?? 0} remembered account choices`;
   if (key === 'engine.challenge.methods') return value.join(', ');

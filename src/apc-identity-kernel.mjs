@@ -9,6 +9,7 @@ import { clearDownloadFiles, createDownloadSlot, suggestedDownloadFilename } fro
 import { surfaceOptionsFromPolicy } from './browser-page-surface-options.mjs';
 import { describeOptions } from './apc-describe-options.mjs';
 import { publicUrl } from './apc-receipt-projection.mjs';
+import { createAccountTabs } from './apc-account-tabs.mjs';
 import { captureImage, imageFileRenderAwait, imageHeldRead, imageSceneHold } from './browser-page-image.mjs';
 // The identity kernel — APC's detached, non-visual owner of account sessions
 // (research/APC_IDENTITY_DURABILITY_REVIEW_2026-09-22.md, which revises the
@@ -690,6 +691,16 @@ export function createIdentityKernel(options = {}) {
   const identities = new Map(); // id -> stored row
   const identityDisplayNames = new Map(); // recorded evidence metadata, outside identity presentation
   const entries = new Map(); // id -> the live browser of that account
+  let pendingTabClaims = 0;
+  const tabs = createAccountTabs({ fail, log, closeTimeoutMs: CLOSE_TIMEOUT_MS,
+    idleMs: () => loadEngineSettings(engineSettingsOptions).engine.claimIdleMs ?? 300_000,
+    // Conservative fence for a cookie change outside the broker's own login
+    // and control events. No cookie material or fingerprint leaves this process.
+    sessionKey: async (entry, id, origin) => {
+      const cookies = await bounded(entry.context.cookies([origin, ...providerOriginsFor(id)]), CLOSE_TIMEOUT_MS,
+        () => new IdentityKernelError('identity_tab_unverified', 'account session could not be checked'));
+      return sha256(JSON.stringify(cookies.map(c => JSON.stringify([c.domain, c.path, c.name, c.value])).sort()));
+    } });
   const actionNotices = new WeakMap(); // origin cooldowns belong to this account session
   const downloadSlots = new WeakMap(); // one held file per live account, never shared with Chrome
   function downloadSlot(entry) {
@@ -741,9 +752,9 @@ export function createIdentityKernel(options = {}) {
     discoverSources: discoverPrivateBrokerSources,
   });
   const identityFillGuards = new Map(); // exact pages, including still-open popup openers
-  function fillGuard(id) {
+  function fillGuard(id, boundPage) {
     const entry = entries.get(profileId(id));
-    const page = entry ? activePage(entry) : null;
+    const page = boundPage ?? (entry ? activePage(entry) : null);
     if (!page) fail('identity_page_absent', 'no account page is open');
     if (!identityFillGuards.has(page)) {
       const guard = createBlindFillGuard({ pinDocument: () => pinPrivateBrokerDocument(page), currentUrl: () => page.url() });
@@ -829,7 +840,9 @@ export function createIdentityKernel(options = {}) {
       && step.kind === 'enter_code' && step.canSubmitCode && activePage(entry) === step.page;
     // (GOOGLESIGNIN1212: the account name kept for a release's re-read stays inside the kernel; no reply carries it.)
     const { signInAccount: _kept, ...shown } = row ?? {};
+    const accountTabs = tabs.list(entry, id);
     return Object.freeze({ ...shown,
+      ...(accountTabs.length ? { accountTabs } : {}),
       ...(pendingCode ? { humanStep: { id: step.id, kind: step.kind, status: 'waiting',
         canSubmitCode: true, expiresAt: new Date(step.expiresAt).toISOString() } } : {}),
       ...(row?.profileIdentityId ? { fingerprintHash: source?.fingerprintHash ?? null,
@@ -848,7 +861,7 @@ export function createIdentityKernel(options = {}) {
     if (!account) {
       if (page && originOf(page.url()) === 'https://github.com') {
         const root = profileId(id);
-        verifiedProviders.delete(root);
+        if (verifiedProviders.delete(root)) tabs.revoke(entries.get(root));
         for (const row of identities.values()) if (row.profileIdentityId === root) {
           updateRow(row.id, { state: 'active', pendingAction: null, lastVerifiedAt: null, lastOrigin: null });
         }
@@ -857,6 +870,8 @@ export function createIdentityKernel(options = {}) {
     }
     const proof = { ...account, verifiedAt: new Date().toISOString() };
     const root = profileId(id);
+    const previous = verifiedProviders.get(root);
+    if (previous && (previous.provider !== proof.provider || previous.account !== proof.account)) tabs.revoke(entries.get(root));
     verifiedProviders.set(root, proof);
     for (const row of identities.values()) {
       if (row.profileIdentityId !== root || row.provider !== proof.provider) continue;
@@ -900,7 +915,10 @@ export function createIdentityKernel(options = {}) {
 
   // One queue per account. `login` marks a queued sign-in, so a second one that
   // would submit credentials is refused instead of queued behind the first.
-  function run(id, { login = false, free = false } = {}, work) {
+  // A group of independent tab actions may overlap. Profile operations (including
+  // opening a new page) are barriers, and cookie checkpoints are always ordered.
+  const tabGroups = new Map();
+  function run(id, { login = false, free = false, tab = false } = {}, work) {
     id = profileId(id); // linked provider accounts share custody and one queue
     // LIVEVIEW1112 fix 4 (A2, A3): a person who has asked for the account's page, or has it, closes this queue. An
     // operation that arrives then is answered at once; one that was waiting is answered at his press and never runs;
@@ -916,16 +934,26 @@ export function createIdentityKernel(options = {}) {
     // reported ahead of its saved session, so a crash right after the reply cannot bring a signed-out session back. The
     // commit is bounded (one cookie listing); when it fails, the reply says the session state is not saved yet.
     let since = null;
-    const result = (chains.get(id) ?? Promise.resolve()).then(() => {
+    const prior = chains.get(id) ?? Promise.resolve();
+    const group = tab ? tabGroups.get(id) ?? { start: prior, saved: Promise.resolve() } : null;
+    if (group) tabGroups.set(id, group); else tabGroups.delete(id);
+    const save = () => {
+      const write = () => checkpointLive(id, 'operation', since);
+      if (!group) return write();
+      group.saved = group.saved.then(write, write);
+      return group.saved;
+    };
+    const result = (group?.start ?? prior).then(() => {
       if (held !== null && !held.begin()) return held.answer;
+      if (login) tabs.revoke(entries.get(id));
       since = Date.now(); return work();
     }).then(
       async value => {
         // A sign-in that went through is the session now: what an earlier start could not restore is no longer carried.
         if (login && value?.authenticated === true) { const live = entries.get(id); if (live) live.carried = []; }
-        return withSessionSaved(value, await checkpointLive(id, 'operation', since));
+        return withSessionSaved(value, await save());
       },
-      async error => { await checkpointLive(id, 'operation', since); throw error; });
+      async error => { await save(); throw error; });
     const done = result.then(() => {}, () => {});
     // The operation's own count ends with the operation (what "a sign-in is still running" asks about).
     done.then(() => {
@@ -933,8 +961,12 @@ export function createIdentityKernel(options = {}) {
       if (login) load.logins -= 1;
       if (load.total === 0 && loads.get(id) === load) loads.delete(id);
     });
-    chains.set(id, done);
-    done.then(() => { if (chains.get(id) === done) chains.delete(id); held?.end(); });
+    const tail = group ? Promise.all([prior, done]).then(() => {}) : done;
+    chains.set(id, tail);
+    done.then(() => held?.end());
+    tail.then(() => {
+      if (chains.get(id) === tail) { chains.delete(id); tabGroups.delete(id); }
+    });
     return held === null ? result : Promise.race([held.refused, result]);
   }
 
@@ -1115,10 +1147,11 @@ export function createIdentityKernel(options = {}) {
       const page = frame.page();
       // The slot is account-wide. Do not wait for asynchronous popup adoption
       // before invalidating it for the popup's initial PDF response.
-      if (frame === page.mainFrame()) downloadSlots.get(entry)?.clear();
+      if (!tabs.owns(page) && frame === page.mainFrame()) downloadSlots.get(entry)?.clear();
     });
     context.on?.('close', () => {
       if (entries.get(profileId(id)) !== entry) return;
+      tabs.revoke(entry);
       entries.delete(id);
       // LIVEVIEW1112 fix 4 (A12): the lease ends before anything else; with no browser left its save is a failed one.
       accountViews.end(id, 'browser_lost').catch(() => {});
@@ -1289,6 +1322,7 @@ export function createIdentityKernel(options = {}) {
     if (id === DEFAULT_IDENTITY) fail('identity_account_required', 'profile custody needs an account identity');
     return run(id, {}, async () => {
       const files = filesFor(paths, profileId(id));
+      tabs.guard(entries.get(profileId(id)));
       const existing = readProfileLease(files.leasePath);
       if (existing !== null) {
         let lease;
@@ -1342,7 +1376,7 @@ export function createIdentityKernel(options = {}) {
     if (signIn === null) return;
     const openedAt = Date.now();
     const press = entry.connectPress;
-    const afterPress = press && openedAt >= press.at && openedAt - press.at <= 10_000;
+    const afterPress = press && !tabs.has(entry) && openedAt >= press.at && openedAt - press.at <= 10_000;
     // Mark the candidate synchronously: opener() is asynchronous and the next inspect must not replay the root button.
     if (afterPress) entry.pendingPopup = page;
     Promise.resolve().then(() => page.opener?.()).then(async opener => {
@@ -1355,10 +1389,10 @@ export function createIdentityKernel(options = {}) {
       }
       // GOOGLESIGNIN1212 a reviewer (P09): follow a new tab opened without an opener link (`rel=noopener`) when it opened
       // AFTER a provider button press in this transaction (within 10 s) and lands on an expected provider origin.
-      if (!afterPress) return;
+      if (!afterPress || opener || tabs.owns(page)) return;
       // Opener-less candidates become working pages only after a matching provider origin is observed.
       const waitUntil = Math.min(Date.now() + 6_000, press.at + 10_000);
-      while (Date.now() < waitUntil && pageIsOpen(page) && entry.signIn === signIn) {
+      while (Date.now() < waitUntil && pageIsOpen(page) && entry.signIn === signIn && !tabs.owns(page)) {
         const orig = originOf(page.url());
         if (orig && press.providerOrigins.includes(orig)) {
           if (!signIn.popups.includes(page)) signIn.popups.push(page);
@@ -1408,6 +1442,9 @@ export function createIdentityKernel(options = {}) {
     pageOf: group => { const entry = entries.get(group); return entry === undefined || entry.closing ? null : activePage(entry); },
     // The release (A6): the provider account on the page as it is now, so a sign-in finished by hand is the row's
     // state; then the session's checkpoint (PROVIDERKEEP1112 part B), committed before the lease is released.
+    // Invalidate at the grant, even if the person closes the root and no
+    // page remains for the release's best-effort authentication reread.
+    onControl: group => tabs.revoke(entries.get(group)),
     reread: (group, page) => rereadAfterControl(group, page),
     save: async group => { const entry = entries.get(group); return entry === undefined ? 'none' : checkpointEntry(entry, 'view-release'); },
     journal: (op, fields) => log(`IDENTITY ${op} ${JSON.stringify(fields)}`),
@@ -1425,11 +1462,12 @@ export function createIdentityKernel(options = {}) {
   });
 
   async function freshSignIn(entry) {
+    tabs.revoke(entry);
     entry.connectStarting = false;
     for (const id of humanSteps.keys()) if (profileId(id) === entry.id) humanSteps.delete(id);
     for (const popup of entry.signIn?.popups ?? []) if (pageIsOpen(popup)) popup.close().catch(() => {});
     const blank = entry.context.pages().find(page => pageIsOpen(page) && page.url() === 'about:blank'
-      && page !== entry.signIn?.root);
+      && !tabs.owns(page) && page !== entry.signIn?.root);
     const root = pageIsOpen(entry.signIn?.root) ? entry.signIn.root : blank ?? await entry.context.newPage();
     entry.signIn = { root, popups: [] };
     return root;
@@ -1482,6 +1520,7 @@ export function createIdentityKernel(options = {}) {
     // (Only evidence of sign-out, a provider sign-in form where the account page should be, says it; a missing marker alone
     // does not: the a reviewer advisor's review 1, finding 6.)
     signedOut = signedOut === true && !authenticated && state === 'active';
+    if (signedOut || (row.state === 'authenticated') !== (state === 'authenticated')) tabs.revoke(entries.get(profileId(id)));
     return updateRow(id, {
       ...(accountKind ? { accountKind } : {}),
       state, pendingAction: state === 'challenge' ? verdict.pendingAction : null,
@@ -2180,14 +2219,44 @@ export function createIdentityKernel(options = {}) {
     await page.waitForLoadState('domcontentloaded', { timeout: Math.max(1, until - Date.now()) }).catch(() => {});
     await quiet();
   }
-  async function pageOp(command) {
+  // Only the exact claimed page is eligible. Never navigate the sign-in root,
+  // resume its provider transaction, or infer authentication from a tab claim.
+  async function tabOp(command) {
+    const id = registered(identityId(command.identityId));
+    if (id === DEFAULT_IDENTITY) fail('identity_account_required', 'choose a registered account');
+    const { action } = command;
+    if (action === 'list') return { ok: true, identityId: id, tabs: tabs.list(entries.get(profileId(id)), id) };
+    const target = ['claim', 'navigate'].includes(action) ? checkedUrl(command.url) : null;
+    if (target && providerOriginsFor(id).includes(target.origin)) fail('identity_tab_provider', 'use the account sign-in flow, not a tab');
+    if (!['claim', 'release', 'close', 'status', 'navigate', 'describe', 'text', 'find', 'click', 'check', 'fill', 'press',
+      'submit', 'hover', 'scroll', 'waitFor', 'settle', 'search', 'back', 'forward'].includes(action)) {
+      fail('identity_tab_action_invalid', 'unsupported tab action');
+    }
+    // Include queue wait, profile launch and newPage in the shutdown fence.
+    const claim = action === 'claim';
+    if (claim) pendingTabClaims++;
+    try {
+      return await run(id, { tab: !claim }, async () => {
+        refuseProfileLease(id);
+        const entry = claim ? await open(id) : entries.get(profileId(id));
+        return tabs.use(entry, command, target?.origin, async page => {
+          if (!target) return pageOp(command, page);
+          await allowTarget(target.href);
+          trackRequests(page);
+          await readFirefoxPage(page, { url: target.href, timeoutMs: timeoutFor(command.timeoutMs), device: entry.device });
+          return { ok: true, page: { role: 'account_tab', url: publicUrl(page.url()) } };
+        });
+      });
+    } finally { if (claim) pendingTabClaims--; }
+  }
+  async function pageOp(command, boundPage = null) {
     const id = registered(identityId(command.identityId));
     const action = command.action;
     if (!PAGE_ACTIONS.has(action)) fail('identity_page_action_invalid', `page action must be ${PAGE_ACTION_WORDS}`);
     if (action === 'eval' && readAccountLaneEval(engineSettingsOptions) === 'off') {
       fail('identity_page_eval_off', `eval on the account lane is off: the setting ${ACCOUNT_LANE_EVAL_SETTING} is "off"; the person sets it to "on" to allow it`);
     }
-    return run(id, {}, async () => {
+    const actOnPage = async () => {
       const entry = entries.get(profileId(id));
       // Saving already held bytes needs no live document or page gesture.
       if (action === 'download') {
@@ -2195,13 +2264,13 @@ export function createIdentityKernel(options = {}) {
         return { ...(entry ? await downloadSlot(entry).save(command.path)
           : { ok: false, error: 'there is no held download' }), identityId: id };
       }
-      const page = entry === undefined ? null : activePage(entry);
+      const page = boundPage ?? (entry === undefined ? null : activePage(entry));
       if (page === null || page.url() === 'about:blank') {
         return { ok: false, code: 'identity_page_absent', identity: publicRow(id),
           error: 'this account has no open page: navigate it (navigate with its identityId) first' };
       }
       const guardedOp = ({ click: 'clickPhrase', upload: 'dispatch' })[command.action] ?? command.action;
-      const refused = await fillGuard(id).before({ op: guardedOp });
+      const refused = await fillGuard(id, page).before({ op: guardedOp });
       if (refused) return refused;
       const downloadWait = Number.isSafeInteger(command.download?.timeoutMs)
         ? Math.min(Math.max(command.download.timeoutMs, 1_000), 120_000) : 30_000;
@@ -2502,7 +2571,7 @@ export function createIdentityKernel(options = {}) {
               error: committing.length ? `this is the form's last step: its control (${committing[0].words}) commits, and advance never presses it; nothing was pressed`
                 : 'no step control (Next, Continue...) shows: this is the form\'s last step, or it has none; nothing was pressed',
               // (The Leader, 18:41Z: advance refuses to commit only IMPLICITLY; the control is pressed by this one explicit call.)
-              ...(committing.length ? { next: JSON.stringify({ op: 'clickPhrase', phrase: committing[0].shown, identityId: id }) } : {}) };
+              ...(committing.length ? { next: JSON.stringify({ ...(boundPage ? { op: 'identityTab', action: 'click', tabId: command.tabId } : { op: 'clickPhrase' }), phrase: committing[0].shown, identityId: id }) } : {}) };
           } else if (matches.length > 1) {
             result = { ok: false, advanced: false, matched: matches.length, candidatePhrases: matches.map(row => row.words).slice(0, 4),
               error: 'several step controls show; nothing was pressed', next: 'clickPhrase the one the task needs' };
@@ -2751,11 +2820,11 @@ export function createIdentityKernel(options = {}) {
               }
               const answer = { ok: actedOn(done), ...done, ...(dialogs.length > 0 ? { dialogs } : {}) };
               result = await notices.finish(noticeToken, answer).catch(() => answer);
-              result = await keepDownloads(entry, downloads, result, deadlineAtMs);
+              if (!boundPage) result = await keepDownloads(entry, downloads, result, deadlineAtMs);
             }
           } catch (error) {
             // A delivered download survives even if the act's readback failed.
-            await keepDownloads(entry, downloads, {}, deadlineAtMs).catch(() => {});
+            if (!boundPage) await keepDownloads(entry, downloads, {}, deadlineAtMs).catch(() => {});
             throw error;
           } finally {
             downloads.close();
@@ -2770,10 +2839,14 @@ export function createIdentityKernel(options = {}) {
       }
       // The page may have moved (a click that navigated, a popup that closed):
       // the answer names where the account's page is now.
-      const now = activePage(entry) ?? page;
+      const now = boundPage ?? activePage(entry) ?? page;
+      if (boundPage && !pageIsOpen(now)) return { ...result, identityId: id, closed: true };
       const notice = challengeEdge ? await wallForReply(now, challengeEdge, { deadlineAtMs }, result.next) : {};
-      return { ...result, ...notice, identityId: id, page: await pageView(now), actionMs: Date.now() - startedAtMs };
-    });
+      const view = await pageView(now);
+      return { ...result, ...notice, identityId: id, page: boundPage ? { ...view, role: 'account_tab' } : view,
+        actionMs: Date.now() - startedAtMs };
+    };
+    return boundPage ? actOnPage() : run(id, {}, actOnPage);
   }
 
   // CONNECT27: the same start and evidence policy serves private broker
@@ -2798,6 +2871,7 @@ export function createIdentityKernel(options = {}) {
   // a fresh kernel still re-reads the account the person was asked to sign in (it answered no_account_name before).
   const noteSignInAccount = (id, account) => {
     if (typeof account !== 'string' || account.trim() === '' || account.length > 512) return;
+    if (signInAccountOf(id) !== account) tabs.revoke(entries.get(profileId(id)));
     signInAccounts.set(id, account);
     try { if (identities.get(id)?.signInAccount !== account) updateRow(id, { signInAccount: account }); } catch { /* the in-memory note still serves */ }
   };
@@ -3474,6 +3548,7 @@ export function createIdentityKernel(options = {}) {
         () => new IdentityKernelError('identity_plan_changed', 'sign-in inspection timed out'));
       if (JSON.stringify(surface) !== JSON.stringify(plan.surface)) fail('identity_plan_changed', 'sign-in page changed');
       const entryNow = entries.get(profileId(id));
+      tabs.revoke(entryNow);
       if (surface.kind === 'provider') {
         // Capture the entry document BEFORE the press: the click may synchronously navigate it.
         entryNow.sawRelyingEntryUrl = plan.url;
@@ -3709,6 +3784,7 @@ export function createIdentityKernel(options = {}) {
     const id = registered(identityId(command.identityId));
     return run(id, { free: true }, async () => {
       refuseProfileLease(id);
+      tabs.guard(entries.get(profileId(id)));
       // LIVEVIEW1112 fix 4 (A12): a person watching or in control loses the view first, with its reason, and what he
       // did by hand is saved while the browser is still there.
       await accountViews.end(id, 'session_ended');
@@ -3733,6 +3809,7 @@ export function createIdentityKernel(options = {}) {
         fail('identity_shared_profile', 'this profile holds linked accounts; a shared-session reset must be explicitly coordinated');
       }
       refuseProfileLease(id);
+      tabs.guard(entries.get(profileId(id)));
       await accountViews.end(id, 'session_ended'); // LIVEVIEW1112 fix 4 (A12): the view first
       humanSteps.delete(id);
       signInAccounts.delete(id);
@@ -3820,6 +3897,7 @@ export function createIdentityKernel(options = {}) {
       case 'observe': return observe(command);
       case 'currentAddress': return currentAddress(command);
       case 'frameOwners': return frameOwners(command);
+      case 'tab': return tabOp(command);
       case 'page': return pageOp(command);
       case 'checkpoint': return checkpointOp(command);
       case 'taskRead': return taskRead(command);
@@ -3854,7 +3932,10 @@ export function createIdentityKernel(options = {}) {
       case 'releaseProfile': return releaseProfile(command);
       case 'close': return closeIdentity(command);
       case 'forget': return forget(command);
-      case 'shutdown': return shutdown();
+      case 'shutdown':
+        if (pendingTabClaims) fail('identity_tabs_busy', 'an account tab is being claimed');
+        for (const entry of entries.values()) tabs.guard(entry);
+        return shutdown();
       default: fail('identity_command_invalid', 'unknown identity command');
     }
   }

@@ -50,7 +50,7 @@ const bounded = (work, ms, setTimer, clearTimer) => new Promise((resolve, reject
  * - `hooks.beforeReread(group)`, `hooks.beforeSave(group, attempt)`: fixture barriers (awaited); never set in a product run.
  */
 export function createAccountViews({ stateDirectory, viewerExecutable = () => null, resolveDisplay = async () => ({ ok: true, env: {} }),
-  consentSetting = () => 'ask', hosted = () => false, kernelPid = null, groupOf, browserOf, pageOf, reread = async () => {}, save = async () => 'none',
+  consentSetting = () => 'ask', hosted = () => false, kernelPid = null, groupOf, browserOf, pageOf, onControl = () => {}, reread = async () => {}, save = async () => 'none',
   onRelease = () => {}, journal = () => {}, hooks = {}, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout,
   sessionViewFactory = createSessionView, controlFactory = createViewControl, liveViewFactory = undefined } = {}) {
   const lanes = new Map(); // group -> its lane: one view, one lease, for every identity on that browser
@@ -164,6 +164,7 @@ export function createAccountViews({ stateDirectory, viewerExecutable = () => nu
     if (lane.view?.viewId) lane.viewId = lane.view.viewId;
     // Ruling 181: the press, not the grant, closes the door. Every admitted operation that has not begun is answered now.
     if (state === 'asked' || state === 'control') refuseQueued(lane.group);
+    if (before !== 'control' && state === 'control') onControl(lane.group);
     if (before === 'control' && state !== 'control' && lane.settling === null) settle(lane, state);
     try { lane.view?.changed(); } catch { /* the view's own trouble never reaches the queue */ }
   }

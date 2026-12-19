@@ -66,6 +66,7 @@ export const AGENT_OP_PARAMETERS = Object.freeze({
   identityLogin: `${auth}, steps?`, identityConnect: auth,
   identityRespondChallenge: 'identityId, challengeId, code, requestId?, expectedAuthenticated?',
   identityObserve: `${account}, timeoutMs?, expectedAuthenticated?`, identityPage: page,
+  identityTab: 'identityId, action, url?, tabId?, label?, value?, phrase?, group?, checked?, limit?, timeoutMs?, pick?, key?, within?, text?, query?, full?, ms?, gone?',
   identityNavigate: `${account}, url, timeoutMs?, wallPatienceMs?, then?`,
   identityClose: `${account}, timeoutMs?`, identityForget: `${account}, timeoutMs?, device?`, identityShutdown: '',
   navigate: 'url?, back?, forward?, record?, task?, taskBy?, budget?, today?, then?, identityId?', observe: 'gateBudgetMs?', read: 'limit?, frame?, show?, identityId?',
@@ -172,7 +173,7 @@ export const AGENT_PAGE_FREE_OPS = Object.freeze(new Set(['settings', 'session',
   'brokerAudit', 'brokerByTitle', 'brokerConfirm', 'brokerOAuthSetup', 'brokerOAuthRef', 'brokerPersonalRef', 'brokerMarkVerified',
   'brokerHeadlessLogin', 'brokerLock', 'brokerList', 'brokerFind', 'brokerCreateEntry', 'brokerAddField', 'brokerSaveAddress', 'brokerProposeEntryTidy', 'responses',
   'identityStatus', 'identitySetup', 'identityRead', 'identityLogin', 'identityConnect', 'identityRespondChallenge', 'identityObserve',
-  'identityPage', 'identityNavigate', 'identityClose', 'identityForget', 'identityShutdown']));
+  'identityPage', 'identityTab', 'identityNavigate', 'identityClose', 'identityForget', 'identityShutdown']));
 const pageOp = op => !AGENT_PAGE_FREE_OPS.has(op);
 // The page ops whose required parameters are checked here, before the op
 // runs: an op missing its words answers with what it takes, never a
@@ -657,6 +658,17 @@ export function prepareAgentCommand(input, { replay = true, replies = 'full' } =
   const positional = positionGiven(input);
   if (positional) for (const key of input.op === 'drag' ? ['path', 'of', 'at'] : ['at', 'of']) allowed.add(key);
   const unknown = Object.keys(input).filter(key => !allowed.has(key));
+  // Never drop a binding and accidentally drive the account's sign-in page.
+  if (Object.hasOwn(input, 'tabId') && input.op !== 'identityTab') return refuse('tabId requires identityTab');
+  if (input.op === 'identityTab') {
+    if (!input.identityId || typeof input.action !== 'string') return refuse('name an exact account and tab action');
+    if (['claim', 'list'].includes(input.action) && Object.hasOwn(input, 'tabId')) {
+      return refuse('claim and list take no tabId; other actions require the returned tabId');
+    }
+    if (['claim', 'navigate'].includes(input.action) ? typeof input.url !== 'string' : Object.hasOwn(input, 'url')) {
+      return refuse('only claim and navigate take a required https url');
+    }
+  }
   if (positional) {
     const position = positionOf(input);
     if (position.error) return refuse(position.error);

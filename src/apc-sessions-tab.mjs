@@ -288,7 +288,8 @@ export function sessionDetails(row, now = Date.now()) {
     // REPLAYDESIGN27: said plainly where a replay asks the agent's permission (the page writes on its own).
     ...row.steps.map((step, index) => `${index + 1}. ${step.kind}${step.target ? ` · ${step.target}` : ''}${step.landingWrites ? ' · its page writes on its own; replay asks permission' : ''}`)];
   if (row.kind === 'closed') return [row.label, row.origin ?? 'Origin unknown', `${row.estimatedTime ? 'Last seen about ' : 'Closed at '}${sessionClock(row.closedAt)} · ${row.reason}`];
-  if (row.kind === 'account') return [row.label, `${row.provider} · account page · Firefox · ${row.browser}`, row.statusLabel, row.origin ?? 'Origin unknown'];
+  if (row.kind === 'account') return [row.label, `${row.provider} · account page · Firefox · ${row.browser}`, row.statusLabel, row.origin ?? 'Origin unknown',
+    ...(row.accountTabs ?? []).map(tab => `Tab: ${sessionHost(tab.origin)} · ${tab.state}${tab.expiresAt ? ` until ${sessionClock(tab.expiresAt)}` : ''}`)];
   const opened = row.plan?.opened ?? row.session?.startedAt;
   return [row.label, `${row.origin ?? 'Page unknown'}${row.page?.title ? ` · ${sessionWords(row.page.title)}` : ''}`,
     row.answering ? `Idle ${durationWords(Math.floor(Math.max(0, now - (row.idle?.lastActivityAt ?? now)) / 1000) * 1000)} · ${row.lane?.state === 'healthy' ? 'Chrome + Firefox' : 'Chrome'}` : 'not answering',
