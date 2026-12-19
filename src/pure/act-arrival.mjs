@@ -1,6 +1,5 @@
-// ACTGATE1812: a wall is met the moment it is detected, by the engine, inside the op that detected it — the rule a
-// flow's steps and a sign-in's press already keep ("one gate at every wall arrival"), kept now for an agent's single
-// steps.
+// ACTGATE1812: a wall is met the moment it is detected, by the engine — the rule a flow's steps and a sign-in's press
+// already keep ("one gate at every wall arrival"), kept now for an agent's single steps.
 //
 // Why: a submit press can open a verification puzzle a moment after the press, and the act's own look has ended before
 // it opens. The gate ran only from observe, challengeResolve, the flows and signIn, so nothing looked again; the
@@ -8,18 +7,29 @@
 // it: the engine works a verification itself, on detection, and the agent is told nothing about it.
 //
 // This module is the decision, pure and site-neutral: no page, no setting, no clock, no vendor. It says which
-// commands wait for the page's answer and which only glance, when a standing puzzle is worked again, and what a
+// commands are looked at before they read and which after them, when a standing puzzle is worked again, and what a
 // reply says. The owner (research/experiments/exp239-warm-session-owner/owner.mjs) does the work through the gate it
 // already has (duringGate → gateIfWalled), so the person's engine.challenge.autoSolve switch, the passive mode and
 // every bound of the solver loop are the same ones. The journal hears the meeting (act.challenge). The agent hears
 // one line while a puzzle stands, for a grace; after it, the person's line the engine always gave — unless the engine
 // is showing the puzzle to the person by itself, which only its window can do without the agent.
+//
+// Where the waiting went (19 Dec, the owner's word: no time on a click). The page's answer to a press can come a
+// moment after it (measured on live checkbox widgets: the puzzle came on view 1.4–2.5 s after the act), and a reply
+// that waited for it made every click pay for a puzzle almost none opens. A command's reply now waits for nothing
+// that has not happened. One cheap read looks for a puzzle already on view, and only that is met inside the command.
+// A press that found nothing arms a watch beside the command (the owner's arrivalArm): the page's answer is waited
+// for and looked at again there, under no command's time, and a puzzle that comes on view is met under a context of
+// the watch's own, while no command is on the page. The agent is told nothing of it. A command that arrives while the
+// engine is working a puzzle waits for that meeting first, so it answers with the page after, as it did when the
+// meeting ran inside the press. What a press no longer carries is the word that its puzzle could not be cleared: the
+// next command on the page is given it.
 
 const INPUT_DELIVERED = Symbol.for('apc.inputDelivered');
 
 export const ACT_ARRIVAL = Object.freeze({
-  // The presses: each toggles, chooses or submits, so each can be the gesture a verification waits for. Their
-  // arrival is waited for (the runtime's waitForArrival): no request the act began still out, then the surface still.
+  // The presses: each toggles, chooses or submits, so each can be the gesture a verification waits for. One cheap
+  // read follows each at once, and a press that finds nothing on view arms the watch beside it (arrivalArm).
   watched: Object.freeze(['clickPhrase', 'check', 'submit', 'press', 'search', 'refine', 'dispatch']),
   // The looks whose answer is the page as it stands: met before they read it, so the agent is given the page after
   // a puzzle, never the page while it stood.
@@ -31,26 +41,31 @@ export const ACT_ARRIVAL = Object.freeze({
     'readDocument', 'ariaRegion', 'readData', 'network', 'responses', 'screenshot', 'eval', 'localStorage',
     'embeddedState', 'dismissConsent', 'dismiss', 'hover', 'scroll', 'explore', 'waitFor', 'settle', 'advance',
     'fill', 'upload', 'download', 'drag', 'verify', 'finish']),
-  // What the page's answer to a press must come to before the look: the surface still this long after its last change
-  // and no request the press began still out (the runtime's waitForArrival), within watchMs whatever the page does.
-  // A widget's first request leaves within tens of milliseconds of the gesture (measured on the vendor's own demo,
-  // 18 Dec: the tick's puzzle was on view 1.4 s after the press, while the act itself had answered in 0.5 s — its own
-  // settle ends before a widget's frames arrive), so a short quiet window still holds the look while one is out; on a
-  // page that did nothing more the press answers about this much later and no more (measured 18 Dec, five presses
-  // each: +0.4 s with a 400 ms window, +0.2 s with this one; a look pays nothing).
+  // The ops that run the gate or prime the page themselves (observe, challengeResolve, a sign-in, a flow) and two
+  // that hold the page for it. None is looked at by this; each waits for a meeting in flight as a page-facing one
+  // does, so two gates never work one page.
+  gated: Object.freeze(['observe', 'challengeResolve', 'signIn', 'runFlow', 'holdChallenge', 'primeOrigin']),
+  // What the watch lets the page come to before it looks: the surface still this long after its last change and no
+  // request the press began still out (the runtime's waitForArrival). A widget's first request leaves within tens
+  // of milliseconds of the gesture (measured on the vendor's own demo, 18 Dec: the tick's puzzle was on view 1.4 s
+  // after the press, while the act itself had answered in 0.5 s).
   quietMs: 200,
-  // The watch's ceiling past a press: a page whose requests never come to rest answers within this, wall or not.
+  // The watch's ceiling past a press: a page whose requests never come to rest is looked at within this, wall or not.
   watchMs: 3_000,
-  // How long a press's watch holds on when the page carries a captcha-named frame and nothing is on view yet. A
-  // widget's answer can come after the page first went still: measured on a live checkbox widget, the tick's own
-  // request left late and its puzzle came on view 1.4 s after the act, the tick itself having answered in 0.5 s. A page
-  // that carries no such frame pays nothing; one that carries one and opens nothing answers this much later.
+  // How long the watch holds on when the page carries a captcha-named frame and nothing is on view yet. A widget's
+  // answer can come after the page first went still (measured on a live checkbox widget: the tick's own request left
+  // late and its puzzle came on view 1.4 s after the act). The page pays nothing for it: the watch is beside the
+  // command, and the reply has gone.
   lateMs: 2_500,
-  // How often the held watch looks again.
+  // How often the watch looks again, and how long one of its reads may take before it counts as no wall.
   pollMs: 150,
-  // The look that classifies the arrival for the gate, and what a meeting leaves the op for its reply.
+  pollReadMs: 2_000,
+  // The look that classifies the arrival for the gate, and what a meeting leaves an op for its reply.
   lookMs: 8_000,
   reserveMs: 3_000,
+  // What a meeting in the watch has: the time a command has by default (OP_LIMIT_DEFAULT_MS in
+  // src/apc-op-bounds.mjs), of which the reserve above is left to no reply.
+  meetingMs: 45_000,
 });
 
 // The one line an agent is given while something stands: no word of what it is, and nothing to call.
@@ -74,21 +89,47 @@ export function actArrivalPlan(command, response, { dispatched = 0 } = {}) {
     // not keep still delivered one (the checkbox flipped to its busy state), so `ok` is not the test.
     const delivered = response[INPUT_DELIVERED] === true || (Number.isSafeInteger(dispatched) && dispatched > 0);
     if (!delivered) return null;
-    return Object.freeze({ op: command.op, waited: true, looked: false, quietMs: ACT_ARRIVAL.quietMs,
+    return Object.freeze({ op: command.op, press: true, looked: false, quietMs: ACT_ARRIVAL.quietMs,
       watchMs: ACT_ARRIVAL.watchMs, lateMs: ACT_ARRIVAL.lateMs, pollMs: ACT_ARRIVAL.pollMs,
       lookMs: ACT_ARRIVAL.lookMs, reserveMs: ACT_ARRIVAL.reserveMs });
   }
   if (ACT_ARRIVAL.looked.includes(command.op)) {
     if (response.ok !== true) return null;
-    return Object.freeze({ op: command.op, waited: false, looked: true, quietMs: 0, watchMs: 0, lateMs: 0, pollMs: 0,
+    return Object.freeze({ op: command.op, press: false, looked: true, quietMs: 0, watchMs: 0, lateMs: 0, pollMs: 0,
       lookMs: ACT_ARRIVAL.lookMs, reserveMs: ACT_ARRIVAL.reserveMs });
   }
   if (ACT_ARRIVAL.glanced.includes(command.op)) {
     if (response.ok !== true) return null;
-    return Object.freeze({ op: command.op, waited: false, looked: false, quietMs: 0, watchMs: 0, lateMs: 0, pollMs: 0,
+    return Object.freeze({ op: command.op, press: false, looked: false, quietMs: 0, watchMs: 0, lateMs: 0, pollMs: 0,
       lookMs: ACT_ARRIVAL.lookMs, reserveMs: ACT_ARRIVAL.reserveMs });
   }
   return null;
+}
+
+/**
+ * Whether the command reads or moves the page at all (one of the three lists), whatever it answered: the owner
+ * counts such a command as on the page while it runs, and a watch meets nothing on a page a command is on.
+ */
+export function actArrivalPageFacing(command) {
+  if (!command || typeof command !== 'object' || typeof command.op !== 'string') return false;
+  const { op } = command;
+  return ACT_ARRIVAL.watched.includes(op) || ACT_ARRIVAL.looked.includes(op) || ACT_ARRIVAL.glanced.includes(op);
+}
+
+/**
+ * Whether the command must wait for a meeting in flight before it starts: one that reads or moves the page, or one
+ * that runs the gate or primes the page itself. Two gates never work one page, and a command never works beside one.
+ */
+export function actArrivalWaitsForMeeting(command) {
+  return actArrivalPageFacing(command)
+    || (!!command && typeof command === 'object' && typeof command.op === 'string' && ACT_ARRIVAL.gated.includes(command.op));
+}
+
+/** The bounds of the watch beside a press, and of the meeting it may make: a press's own, with no press behind them. */
+export function actArrivalWatchPlan() {
+  return Object.freeze({ press: true, looked: false, quietMs: ACT_ARRIVAL.quietMs, watchMs: ACT_ARRIVAL.watchMs,
+    lateMs: ACT_ARRIVAL.lateMs, pollMs: ACT_ARRIVAL.pollMs, pollReadMs: ACT_ARRIVAL.pollReadMs,
+    lookMs: ACT_ARRIVAL.lookMs, reserveMs: ACT_ARRIVAL.reserveMs, meetingMs: ACT_ARRIVAL.meetingMs });
 }
 
 /**

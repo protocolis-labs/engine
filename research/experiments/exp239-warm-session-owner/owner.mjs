@@ -335,7 +335,7 @@ import { solverModelStatus, classifyCells, detectObjects, templateMatchPiece } f
 import { warmBundledClip } from '../../../src/browser-kernel-check-kind-clip.mjs'; // CAPTCHAKIND1112 K1.28: registers picture scorer & warms local CLIP off op path at engine start
 import { solverRoute, instructionKeyword, clipPrompts, cellCrops, pieceYBand, solverPlan, SOLVER_POLICY } from '../../../src/pure/challenge-solver.mjs'; // CAPTCHASOLVE1112 part 4: SOLVER_POLICY (the meeting's attempt floor)
 import { challengePolicy } from '../../../src/pure/challenge-view.mjs';
-import { ACT_ARRIVAL, actArrivalPlan, actArrivalMet, actArrivalWall, arrivalStandHeld, arrivalSaidNow } from '../../../src/pure/act-arrival.mjs'; // ACTGATE1812: a wall met on detection
+import { ACT_ARRIVAL, actArrivalPlan, actArrivalMet, actArrivalWaitsForMeeting, actArrivalWall, actArrivalWatchPlan, arrivalStandHeld, arrivalSaidNow } from '../../../src/pure/act-arrival.mjs'; // ACTGATE1812: a wall met on detection
 import { readChallengeImage } from '../../../src/challenge-solver-text.mjs';
 import { startDefaultModelsBackground } from '../../../src/apc-default-models.mjs'; // 1.0.5: the default models with every install
 import * as firefoxLane from '../../../src/browser-kernel-firefox-lane.mjs';
@@ -3207,11 +3207,18 @@ const summarizeGate = ledger => ({
   cycles: ledger.cycles, reentries: ledger.reentries,
 });
 
-// ACTGATE1812: a wall is met the moment it is detected, by the engine, inside the op that detected it (the rule a
-// flow's steps and a sign-in's press keep: one gate at every wall arrival). guardedHandle runs it two ways. A press
-// (src/pure/act-arrival.mjs says which, and only when its input reached the page) is met after it: the page's answer
-// to it is waited for (the runtime's waitForArrival), then one cheap read asks whether a challenge surface is on view
-// and, if so, the solver's own discovery whether a puzzle is showing. A look (read, describe) is met before it reads
+// ACTGATE1812: a wall is met the moment it is detected, by the engine (the rule a flow's steps and a sign-in's press
+// keep: one gate at every wall arrival): inside the op that found it, or beside a press, in a watch of its own.
+// guardedHandle runs it two ways. A press (src/pure/act-arrival.mjs says which, and only when its input reached the
+// page) is looked at at once after it: one cheap read asks whether a challenge surface is on view and, if so, the
+// solver's own discovery whether a puzzle is showing. Only that is met inside the press; its reply waits for nothing
+// else (the owner's word, 19 Dec). The page's answer to a press can come a moment after it (measured on live checkbox
+// widgets: 1.4–2.5 s), so a press that found nothing arms the watch beside the command (arrivalArm): the answer is
+// waited for there (the runtime's waitForArrival), the page is looked at again, and a puzzle that comes on view is
+// met under a context of the watch's own — never while a command is on the page, and one meeting at a time on a
+// document (arrivalSingleFlight). A command that arrives while the engine is working a puzzle waits for that meeting
+// first (supervised → arrivalMeetingIdle), so it answers with the page after, as it did when the meeting ran inside
+// the press. A look (read, describe) is met before it reads
 // the page, so its answer is the page after; every other op that moves the page glances after it, with no wait. A
 // showing puzzle is classified by the gate's own look, and the captcha class goes through the same gate observe and
 // challengeResolve run (duringGate → gateIfWalled) under what the op has left less a reserve for the reply — the
@@ -3224,6 +3231,19 @@ const summarizeGate = ledger => ({
 // did, unless the engine is showing the puzzle to the person by itself. A read that fails is no wall: the command's
 // answer stands as it was. The journal hears flags and a count (act.challenge), never page text.
 let arrivalStand = null; // { generation, atMs, quiet, honest }: the document a puzzle on view was last worked on
+// Revised 19 Dec on the owner's word (no time on a click): a press's reply waits for nothing; what waits is the watch
+// beside it.
+let arrivalMeeting = null; // { generation, done }: the meeting in flight on a document, if any
+let arrivalPageBusy = 0; // commands on the page (none that is mere connection housekeeping), in flight
+let arrivalWatch = null; // { generation }: the watch in flight, if any; a newer press on the page takes it over
+const arrivalWatchIs = watch => arrivalWatch === watch;
+const arrivalPause = ms => new Promise(resolve => { const timer = setTimeout(resolve, ms); timer.unref?.(); });
+// The document a watch was armed on is gone: the page moved on, or the runtime was replaced.
+const arrivalGone = generation => typeof runtime === 'undefined' || runtime === null
+  || (Number.isSafeInteger(generation) && runtime.pageRevision?.()?.documentGeneration !== generation);
+// One standing puzzle, one meeting — a puzzle the engine CLEARED holds nothing: a page that opens one again on the
+// same document, before any look saw the page without it, is met again.
+const arrivalHeldNow = generation => arrivalStandHeld(arrivalStand, generation) && arrivalStand.cleared !== true;
 // Only the engine's own window reaches a person without the agent: where the person's settings open a window without
 // asking and window comes first, the challenge view opens on their screen when the gate reports a remaining puzzle
 // (src/apc-challenge-view.mjs). With chat first, or a window that asks, the agent brings it to them. The permission
@@ -3283,83 +3303,178 @@ async function meetActArrival(command, response, { actAtMs = null, revisionBefor
   if (met === null || met.cleared === true) return response;
   return arrivalSaid(response, met.said);
 }
-// One arrival: { said, cleared }, or null when no wall was found.
+// One arrival, looked at at once: { said, cleared }, or null when no wall was found. A press that finds nothing on
+// view arms the watch beside it (the page may still answer it): the press answers now.
 async function arrivalLook(command, plan, actAtMs, revisionBefore) {
-  if (plan.waited) {
-    await runtime.waitForArrival({ sinceMs: actAtMs, quietMs: plan.quietMs, deadlineAtMs: opUntil(plan.watchMs) }).catch(() => null);
-  }
   const revisionAfter = typeof runtime.pageRevision === 'function' ? runtime.pageRevision() : null;
-  const navigated = plan.waited && Number.isSafeInteger(revisionBefore?.documentGeneration)
+  const navigated = plan.press === true && Number.isSafeInteger(revisionBefore?.documentGeneration)
     && Number.isSafeInteger(revisionAfter?.documentGeneration)
     && revisionAfter.documentGeneration !== revisionBefore.documentGeneration;
   // Each read answers within what the look has left (never more than lookMs), or counts as no wall.
   const lookBudgetMs = Math.max(0, Math.min(opLeft(), plan.lookMs));
   const lookStartedMs = performance.now(), lookStartedWallMs = Date.now();
   const lookLeft = () => Math.max(0, lookBudgetMs - (performance.now() - lookStartedMs));
+  const generation = revisionAfter?.documentGeneration ?? null;
   let onView = (await arrivalRead(runtime.challengeOnView(), lookBudgetMs))?.onView === true;
   // A verification widget's answer can come after the page first went still: its request leaves late and its puzzle
   // opens on the answer (measured on a live checkbox widget: 1.4 s after the tick, the tick itself having answered
-  // in 0.5 s). While the page carries a captcha-named frame, a press's watch holds on for that answer and looks again as
-  // soon as one is on view; a page that carries none pays nothing. The meeting keeps its look and the reply their time.
-  if (!onView && plan.waited && plan.lateMs > 0 && typeof runtime.captchaWidgetPresent === 'function'
-      && (await arrivalRead(runtime.captchaWidgetPresent(), lookLeft()))?.present === true) {
-    const lateUntilMs = performance.now() + Math.min(plan.lateMs, Math.max(0, opLeft() - plan.reserveMs - plan.lookMs));
-    while (!onView && performance.now() < lateUntilMs) {
-      await new Promise(resolve => setTimeout(resolve, plan.pollMs));
-      onView = (await arrivalRead(runtime.challengeOnView(), lookLeft()))?.onView === true;
-    }
-  }
-  // A surface seen the moment it appears is often still loading: its frames are requests that began with it. The page's
-  // answer is waited for once more, within what the look has left, so the gate classifies what the surface became and
-  // not a frame half loaded.
-  if (onView) {
-    const settleMs = Math.max(250, Math.min(plan.watchMs, lookLeft() - 500));
-    await runtime.waitForArrival({ sinceMs: actAtMs ?? lookStartedWallMs, quietMs: plan.quietMs > 0 ? plan.quietMs : ACT_ARRIVAL.quietMs,
-      deadlineAtMs: Date.now() + settleMs }).catch(() => null);
-  }
+  // in 0.5 s). The watch beside the press waits for that answer and meets the puzzle if it comes; the page pays
+  // nothing for it, and the reply has gone.
+  if (!onView && plan.press === true && plan.lateMs > 0) arrivalArm(command, actAtMs, generation);
   // A challenge-size captcha surface on view is a wall by the observation's own classifier, whether or not the solver
   // has a route for its shape: it is met, and the gate says what became of it.
-  const showing = onView;
-  if (!showing) {
+  if (!onView) {
     // Nothing stands: a puzzle worked before on this page is gone, and one opened again is a new meeting.
     arrivalStand = null;
     if (!navigated) return null;
-  }
-  const generation = revisionAfter?.documentGeneration ?? null;
-  if (showing && arrivalStandHeld(arrivalStand, generation)) return { said: arrivalSaidNow(arrivalStand, arrivalNow()), cleared: false };
+  } else if (arrivalHeldNow(generation)) return { said: arrivalSaidNow(arrivalStand, arrivalNow()), cleared: false };
   let probe = null;
-  if (!showing) {
+  if (!onView) {
     // The act replaced the document: whether the arrival is a wall, from the cheap probe a navigate's own reply uses.
     probe = await chromeGatePort.readSurface({ deadlineAtMs: opUntil(1_000) }).catch(() => null);
     if (probe?.walled !== true && probe?.kind === null && probe?.demand !== true) return null;
   }
-  const observation = await chromeGatePort.observe({ deadlineAtMs: opUntil(plan.lookMs) }).catch(() => null);
-  if (observation === null || !isWalledState(observation.state)) return null;
-  if (observation.state !== 'captcha') return { said: actArrivalWall(probe?.kind ?? null), cleared: false };
-  // The meeting: the gate takes the arrival under what the op has left, a reserve kept for the reply, and a solve
-  // attempt starts only when a whole one fits before that (the sign-in's own rule).
-  const op = currentOp();
-  const left = op === null ? Infinity : op.left();
-  const budgetCapMs = Number.isFinite(left) ? Math.max(0, left - plan.reserveMs) : null;
-  const ledger = newGateLedger(performance.now());
-  const met = await duringGate('gateIfWalled', observation, { ledger, purpose: 'interact', arrival: 'action',
-    ...(budgetCapMs === null ? {} : { budgetCapMs }), attemptFloorMs: SOLVER_POLICY.attemptBudgetMs + 2_000 }).catch(() => null);
-  if (met === null) return null;
-  lastObservation = met.observation;
-  arrivalStand = { generation };
-  const settled = settleGate(ledger);
-  appendJournalEntry('act.challenge', { ok: settled.resolved === true, resolved: settled.resolved === true,
-    ticked: Array.isArray(settled.toolsRun) && settled.toolsRun.includes('widget-activation'),
-    solved: ledger.solverOutcome === 'solved',
-    attempts: Number.isSafeInteger(ledger.solverAttempts) ? ledger.solverAttempts : 0, act: command?.op ?? null });
-  // The person's line only for a challenge that still stands: read on the page as it is after the gate (the gate's
-  // own line for observe and navigate, an object with its `next`). It is said after the grace, and at once where the
-  // stand left no quiet line.
-  const person = settled.resolved === true ? {} : personCanSolveLine(settled, lastObservation?.state ?? observation.state, lastObservation);
-  const quiet = actArrivalMet(settled);
-  arrivalStand = { generation, atMs: performance.now(), quiet,
-    honest: typeof person?.next === 'string' && person.next !== '' ? { next: person.next } : quiet };
-  return { said: arrivalSaidNow(arrivalStand, arrivalNow()), cleared: settled.resolved === true };
+  const met = await arrivalMeet(command, plan, { actAtMs, lookStartedWallMs, lookLeft, generation, probe, onView, inOp: true,
+    waitMs: Math.max(0, Math.min(opLeft(), ACT_ARRIVAL.meetingMs) - ACT_ARRIVAL.reserveMs) });
+  if (met !== ARRIVAL_SHARED) return met;
+  // Another meeting took the puzzle while this one stood by: say what became of it.
+  onView = (await arrivalRead(runtime.challengeOnView(), lookLeft()))?.onView === true;
+  if (!onView) { arrivalStand = null; return null; }
+  return arrivalHeldNow(generation) ? { said: arrivalSaidNow(arrivalStand, arrivalNow()), cleared: false } : null;
+}
+// The meeting itself, where the puzzle was found: inside the command that found it, or in the watch's own context. A
+// surface seen the moment it appears is often still loading (its frames are requests that began with it): the page's
+// answer is waited for once more, within what the look has left, so the gate classifies what the surface became and
+// not a frame half loaded. The captcha class goes through the same gate observe and challengeResolve run (duringGate →
+// gateIfWalled) under what the context has left less a reserve for the reply, and a solve attempt starts only when a
+// whole one fits before that (the sign-in's own rule): the tick, the solver and every bound are the gate's own, by the
+// person's engine.challenge.autoSolve switch and never in a passive gate. Another wall's class is said and left — to a
+// command; the watch has nobody to tell. `busy`: a command is on the page (the watch's meetings only: a command looks
+// for itself when it ends). Answers ARRIVAL_SHARED when another meeting took the puzzle.
+async function arrivalMeet(command, plan, { actAtMs, lookStartedWallMs, lookLeft, generation, probe, onView, inOp, busy, waitMs }) {
+  return arrivalSingleFlight(generation, async () => {
+    if (onView) {
+      const settleMs = Math.max(250, Math.min(plan.watchMs, lookLeft() - 500));
+      await runtime.waitForArrival({ sinceMs: actAtMs ?? lookStartedWallMs, quietMs: plan.quietMs > 0 ? plan.quietMs : ACT_ARRIVAL.quietMs,
+        deadlineAtMs: Date.now() + settleMs }).catch(() => null);
+    }
+    const observation = await chromeGatePort.observe({ deadlineAtMs: opUntil(plan.lookMs) }).catch(() => null);
+    if (observation === null || !isWalledState(observation.state)) return null;
+    if (observation.state !== 'captcha') return inOp ? { said: actArrivalWall(probe?.kind ?? null), cleared: false } : null;
+    // The meeting: the gate takes the arrival under what the context has left, a reserve kept for the reply, and a
+    // solve attempt starts only when a whole one fits before that (the sign-in's own rule).
+    const op = currentOp();
+    const left = op === null ? Infinity : op.left();
+    const budgetCapMs = Number.isFinite(left) ? Math.max(0, left - plan.reserveMs) : null;
+    const ledger = newGateLedger(performance.now());
+    const met = await duringGate('gateIfWalled', observation, { ledger, purpose: 'interact', arrival: 'action',
+      ...(budgetCapMs === null ? {} : { budgetCapMs }), attemptFloorMs: SOLVER_POLICY.attemptBudgetMs + 2_000 }).catch(() => null);
+    if (met === null) return null;
+    lastObservation = met.observation;
+    arrivalStand = { generation };
+    const settled = settleGate(ledger);
+    appendJournalEntry('act.challenge', { ok: settled.resolved === true, resolved: settled.resolved === true,
+      ticked: Array.isArray(settled.toolsRun) && settled.toolsRun.includes('widget-activation'),
+      solved: ledger.solverOutcome === 'solved',
+      attempts: Number.isSafeInteger(ledger.solverAttempts) ? ledger.solverAttempts : 0, act: command?.op ?? null });
+    // The person's line only for a challenge that still stands: read on the page as it is after the gate (the gate's
+    // own line for observe and navigate, an object with its `next`). It is said after the grace, and at once where the
+    // stand left no quiet line.
+    const person = settled.resolved === true ? {} : personCanSolveLine(settled, lastObservation?.state ?? observation.state, lastObservation);
+    const quiet = actArrivalMet(settled);
+    arrivalStand = { generation, atMs: performance.now(), quiet, cleared: settled.resolved === true,
+      honest: typeof person?.next === 'string' && person.next !== '' ? { next: person.next } : quiet };
+    return { said: arrivalSaidNow(arrivalStand, arrivalNow()), cleared: settled.resolved === true };
+  }, { busy, waitMs });
+}
+// One meeting at a time on a document. The first caller that is free to (no meeting in flight, and `busy` false)
+// meets; another that comes meanwhile stands by for that one, under `waitMs`, and answers ARRIVAL_SHARED, to look
+// again at what became of the puzzle.
+const ARRIVAL_SHARED = Object.freeze({ shared: true });
+async function arrivalSingleFlight(generation, meet, { busy = () => false, waitMs = ACT_ARRIVAL.meetingMs } = {}) {
+  if (arrivalMeeting !== null || busy()) {
+    await Promise.race([arrivalMeeting?.done.catch(() => null), arrivalPause(waitMs)]);
+    return ARRIVAL_SHARED;
+  }
+  let release = () => {};
+  const done = new Promise(resolve => { release = resolve; });
+  arrivalMeeting = { generation, done };
+  try { return await meet(); } finally { arrivalMeeting = null; release(); }
+}
+// A command waits here for a meeting in flight on its page, under what the op has less the reply's reserve, and no
+// longer than the op itself lasts: it then answers with the page after, as it did when the meeting ran inside the
+// press that opened the puzzle.
+async function arrivalMeetingIdle() {
+  const meeting = arrivalMeeting;
+  if (meeting === null) return;
+  const ms = Math.max(0, Math.min(opLeft(), ACT_ARRIVAL.meetingMs) - ACT_ARRIVAL.reserveMs);
+  const op = typeof currentOp === 'function' ? currentOp() : null;
+  let onEnd = null;
+  const ended = op?.signal ? new Promise(resolve => {
+    onEnd = () => resolve();
+    if (op.signal.aborted) resolve();
+    else op.signal.addEventListener('abort', onEnd, { once: true });
+  }) : null;
+  try { await Promise.race([meeting.done.catch(() => null), arrivalPause(ms), ended]); }
+  finally { if (onEnd !== null && op.signal.aborted === false) op.signal.removeEventListener('abort', onEnd); }
+}
+// A command's time on the page, from before its first step to after its last (supervised): the watch meets nothing
+// while one is there. One that reads or moves the page, or runs the gate itself, waits first for a meeting in flight.
+async function arrivalCommandEntered(command) {
+  arrivalPageBusy += 1;
+  if (actArrivalWaitsForMeeting(command)) await arrivalMeetingIdle();
+}
+const arrivalCommandLeft = () => { arrivalPageBusy = Math.max(0, arrivalPageBusy - 1); };
+// The watch beside a press. One on a document at a time: a newer press on the same document takes it over. It ends
+// when the document changes, when the page becomes the person's, or when it has looked as long as it is given. A
+// puzzle it finds is met while no command is on the page (a command looks for itself when it ends), under a context
+// of the watch's own: what a command's meeting would have had. Nothing it does is said to the agent: the journal
+// holds the figures, and the next command finds the puzzle cleared, or standing, and says what it always would.
+function arrivalArm(command, actAtMs, generation) {
+  const plan = actArrivalWatchPlan();
+  const watch = { generation };
+  arrivalWatch = watch;
+  const settle = () => { if (arrivalWatch === watch) arrivalWatch = null; };
+  try {
+    const context = createOpContext({ op: 'arrival', limitMs: plan.watchMs + plan.lateMs + plan.meetingMs });
+    (async () => {
+      try {
+        const raced = await raceOpEnd(context, () => opStore.run(context, async () => {
+          const back = opPhase('arrival');
+          try {
+            const onView = await arrivalWatchLook(plan, actAtMs, generation, watch);
+            if (!onView || !arrivalWatchIs(watch) || arrivalGone(generation) || arrivalIsPersons()) return;
+            const untilMs = performance.now() + plan.meetingMs;
+            while (arrivalPageBusy > 0 && performance.now() < untilMs && arrivalWatchIs(watch)) await arrivalPause(plan.pollMs);
+            if (arrivalPageBusy > 0 || !arrivalWatchIs(watch) || arrivalGone(generation) || arrivalIsPersons() || arrivalHeldNow(generation)) return;
+            if ((await arrivalRead(runtime.challengeOnView(), plan.pollReadMs))?.onView !== true) return;
+            // The read took its time: the page may have moved on under it.
+            if (arrivalGone(generation)) return;
+            await arrivalMeet(command, plan, { actAtMs, lookStartedWallMs: Date.now(), lookLeft: () => plan.lookMs, generation,
+              probe: null, onView: true, inOp: false, busy: () => arrivalPageBusy > 0 });
+          } catch { /* a read that failed is no wall */ } finally { back(); }
+        }));
+        // Past its time the work is let to fail fast, as a command's is.
+        if (raced?.done === false) { context.end(raced.why); await Promise.race([raced.running, arrivalPause(2_000)]); }
+      } catch { /* the watch never fails a command */ } finally { settle(); }
+    })();
+  } catch { settle(); }
+}
+// What the watch watches: the page's answer to the press (no request it began still out, then a moment of still, or
+// the ceiling), then a look; and while the page carries a captcha-named frame and nothing is on view, a look every
+// pollMs until the late window ends — a widget's answer can come after the page first went still.
+async function arrivalWatchLook(plan, actAtMs, generation, watch) {
+  await runtime.waitForArrival({ sinceMs: actAtMs, quietMs: plan.quietMs, deadlineAtMs: opUntil(plan.watchMs) }).catch(() => null);
+  let onView = (await arrivalRead(runtime.challengeOnView(), plan.pollReadMs))?.onView === true;
+  if (onView || plan.lateMs <= 0 || typeof runtime.captchaWidgetPresent !== 'function') return onView;
+  if ((await arrivalRead(runtime.captchaWidgetPresent(), plan.pollReadMs))?.present !== true) return false;
+  const lateUntilMs = performance.now() + plan.lateMs;
+  while (!onView && performance.now() < lateUntilMs) {
+    if (!arrivalWatchIs(watch) || arrivalGone(generation) || arrivalIsPersons()) return false;
+    await arrivalPause(plan.pollMs);
+    onView = (await arrivalRead(runtime.challengeOnView(), plan.pollReadMs))?.onView === true;
+  }
+  return onView;
 }
 // The last gate any op ran, so a challengeResolve on the same document reuses
 // its verdict (and collects the second kernel it left running) instead of
@@ -8928,6 +9043,10 @@ async function supervised(command) {
   const connectionOnly = ['hello', 'status', 'ping', 'sessions', 'claim', 'release'].includes(command.op);
   let result;
   try {
+    // ACTGATE1812: a command that is not connection housekeeping is on the page while it runs (the watch beside a
+    // press meets nothing meanwhile); a page-facing one waits first for a meeting in flight, so it answers with the
+    // page after it.
+    if (!connectionOnly && typeof arrivalCommandEntered === 'function') await arrivalCommandEntered(command);
     if (!connectionOnly && typeof condFirstPending !== 'undefined') condFirstPending = null;
     if (!connectionOnly && typeof condFirstReady !== 'undefined') condFirstReady = null;
     if (!connectionOnly && typeof condFirstUp !== 'undefined') condFirstUp = null;
@@ -8975,6 +9094,7 @@ async function supervised(command) {
     if (!command.op?.startsWith('broker')) throw error;
     return brokerErrorReply(error);
   } finally {
+    if (!connectionOnly && typeof arrivalCommandLeft === 'function') arrivalCommandLeft();
     if (navigation && kernel.navigationTarget === command.url) kernel.navigationTarget = null;
   }
   return command.op?.startsWith('broker') || result?.code?.startsWith('broker_')

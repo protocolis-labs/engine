@@ -2478,11 +2478,14 @@ apply immediately.
 With nothing pending, a window show shows the page itself (its whole view) in the same window under the same
 permission and says `detected:"no challenge pending; showing the page"`; it closes on hide or when the page moves on.
 
-A verification the engine meets on a page is worked by the engine itself, inside the op that met
-it: a press (clickPhrase, check, submit, press, search, refine, dispatch) waits for the page's
-answer to it and looks, `describe` and `read` look before they read, and every other page op
-looks after it. One it clears is never mentioned: the reply is the ordinary one, and the journal
-holds the figures (`act.challenge {resolved, ticked, solved, attempts, act}`). While the puzzle
+A verification the engine meets on a page is worked by the engine itself, on detection: a press
+(clickPhrase, check, submit, press, search, refine, dispatch) is looked at at once after it, and
+when nothing is on view yet the engine keeps watching beside it for the page's answer, working a
+puzzle that opens a moment later without holding the reply; `describe` and `read` look before they
+read, and every other page op looks after it. An op that arrives while a puzzle is being worked
+waits for that and answers with the page after. One the engine clears is never mentioned: the
+reply is the ordinary one, and the journal holds the figures (`act.challenge {resolved, ticked,
+solved, attempts, act}`). While the puzzle
 stands, `next` says only “Stand by: the engine is handling this page. Wait, then look again.”
 Wait (`waitFor`), then look again (`describe`); the engine works that puzzle no further on the
 same page. The line holds for about fifteen seconds; if the puzzle still stands after that,
