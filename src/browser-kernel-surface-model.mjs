@@ -2,6 +2,7 @@ import { composeTaskLinksFactsReader } from './browser-page-task-links.mjs';
 import { retainTaskLinksModel } from './task-links-output.mjs';
 import { imageMapReader } from './browser-page-image-map.mjs';
 import { segmentedFieldInPage } from './browser-page-segment-state.mjs';
+import { codeBoxInPage } from './browser-page-code-box.mjs';
 import { pageElementVisible, helperField, pageDialogGone, pageWallReading } from './browser-page-visibility.mjs';
 import { frontDialogsSource } from './pure/dialogs-in-front.mjs';
 import { menuOpenersSource } from './pure/menu-opener.mjs';
@@ -3067,6 +3068,7 @@ function composeSecretPageText(source) {
     .replaceAll('__APC_PAGE_SURFACES__', () => `(${pageSurfaces})`)
     .replaceAll('__APC_TOKEN_FIELD__', () => `(${tokenFieldState})`)
     .replaceAll('__APC_SEGMENTED_FIELD__', () => `(${segmentedFieldInPage})`)
+    .replaceAll('__APC_CODE_ROW__', () => `(${codeBoxInPage})`)
     .replaceAll('__APC_COMPACT_CHOICE__', () => `(${compactChoice})`)
     .replaceAll('__APC_TEXT_STEPPERS__', () => `(${textSteppersInPage})`)
     .replaceAll('__APC_TOKEN_OPTION__', () => `((options, wanted) => (${tokenOptionIndex})(options, wanted, ${JSON.stringify(TOKEN_OPTION_RULES)}))`)
@@ -3164,6 +3166,8 @@ function projectField(raw) {
   return Object.freeze({
     kind: 'field',
     label,
+    ...(typeof raw.ref === 'string' && /^f-[0-9a-f]{24}$/u.test(raw.ref) ? { ref: raw.ref,
+      ...(sensitiveKind === null && raw.labelEnd ? { labelEnd: boundedText(raw.labelEnd, 64) } : {}) } : {}),
     ...(typeof raw.caption === 'string' && raw.caption.length > 0 && raw.caption.length <= 80 ? { caption: raw.caption } : {}),
     ...(Number.isSafeInteger(raw.listingRow) && raw.listingRow >= 0 ? { listingRow: raw.listingRow } : {}),
     type: typeof raw.type === 'string' ? raw.type.slice(0, 24) : 'text',
@@ -3606,9 +3610,9 @@ export function projectSurfaceModel(facts) {
     }
   }
 
-  // A display-only caption cannot change the identity of an otherwise identical model.
-  const digestModel = fields.some(field => field.caption)
-    ? { ...model, fields: fields.map(({ caption, ...field }) => field) } : model;
+  // Display hints and document-local random handles are not model identity.
+  const digestModel = fields.some(field => field.caption || field.ref)
+    ? { ...model, fields: fields.map(({ caption, ref, labelEnd, ...field }) => field) } : model;
   const digest = createHash('sha256')
     .update(`APC-SURFACE-MODEL-V2\u0000${canonicalJson(digestModel)}`)
     .digest('hex');
@@ -4457,6 +4461,18 @@ function gatherSurfaceFactsSource(options = {}) {
   // Every activation's element, index for index with activations (withElements
   // or not): what an overlay holds is read from it.
   const activationNodes = [];
+  // A single label can name a whole code row. Decide from the live row, not
+  // the query-filtered fields or their order. Never promote a peer to a write
+  // target, change its routing, or use its digit as a generated field name.
+  const codeRows = new WeakMap();
+  const inCodeRow = (element, display) => {
+    if (codeRows.has(element)) return codeRows.get(element);
+    const row = __APC_CODE_ROW__(element, { op: 'maskRow' });
+    if (!row) return false;
+    const masked = row.some(cell => sensitiveKindOf(cell, accessibleName(cell), display) === 'one-time-code');
+    for (const cell of row) codeRows.set(cell, masked);
+    return masked;
+  };
   // A field outside the requested rows (including in another same-origin document) is
   // named and classified by this same read. Only a normal row allocates an alias or a slot.
   const fieldDetailsRead = new WeakMap();
@@ -4632,11 +4648,13 @@ function gatherSurfaceFactsSource(options = {}) {
     const primaryName = (fileName?.name ?? '') || (native && own === placeholder && exampleLike(placeholder) ? besideText(element, shows) : '')
       || own || (native ? besideText(element, shows) : '');
     const pickerPrompt = !primaryName && picker && generated(developer) ? promptShown(element) : '';
+    const maskCell = element.tagName === 'INPUT' && (withElements || !!value) && element.maxLength <= 1 && inCodeRow(element, display);
+    if (maskCell && value) value = '[masked]';
     const named = primaryName || pickerPrompt
-      || (generatedFallback ? placeholder || normalize(shows || value) || contextName() : developer);
+      || (generatedFallback ? placeholder || (maskCell ? '' : normalize(shows || value)) || contextName() : developer);
     const sensitiveKind = sensitiveKindOf(element, named, display);
     const details = { choice, native, accessibleSlider, value, editor, placeholder, tokenState, own, picker, shows,
-      developer, generatedFallback, fileName, primaryName, pickerPrompt, named, sensitiveKind };
+      developer, generatedFallback, fileName, primaryName, pickerPrompt, named, sensitiveKind, maskCell };
     fieldDetailsRead.set(element, details);
     return details;
   };
@@ -4753,7 +4771,7 @@ function gatherSurfaceFactsSource(options = {}) {
       }
       if (segmented && !withElements) continue;
       const { choice, native, accessibleSlider, value, editor, placeholder, tokenState, own, picker, shows,
-        developer, generatedFallback, fileName, primaryName, pickerPrompt, named: fieldName, sensitiveKind } = fieldDetails(element, type);
+        developer, generatedFallback, fileName, primaryName, pickerPrompt, named: fieldName, sensitiveKind, maskCell } = fieldDetails(element, type);
       if (editor) editors += 1;
       if (!choice && type !== 'file' && __APC_HELPER_FIELD__(element, own || (native ? besideText(element, shows) : ''))) continue;
       let named = fieldName;
@@ -4862,8 +4880,9 @@ function gatherSurfaceFactsSource(options = {}) {
         // so), when a bare name labels a credential-shaped value ("Token"
         // holding ghp_…), and where it holds a labelled secret or key material
         // among other words.
-        ...(tokenState && sensitiveKind === null ? { tokenField: true, tokens: tokenState.tokens } : {}),
-        value: sensitiveKind !== null ? (value === '' ? '' : '[masked]')
+        ...(withElements && maskCell ? { maskCodeCell: true } : {}),
+        ...(tokenState && sensitiveKind === null && !maskCell ? { tokenField: true, tokens: tokenState.tokens } : {}),
+        value: sensitiveKind !== null || maskCell ? (value === '' ? '' : '[masked]')
           : secret.shownSecret(element, named, `${value ?? ''}`) ? '[masked]' : tokenState ? tokenState.tokens.join(', ') : normalize(secret.redactLabelled(`${value ?? ''}`)),
         ...(sensitiveKind !== null ? { sensitiveKind } : {}),
         ...(placeholder && placeholder.length <= 60 && !placeholder.includes(named) && !named.includes(placeholder)
@@ -4929,6 +4948,46 @@ function gatherSurfaceFactsSource(options = {}) {
   if (priority && fields.length > fieldCap) {
     fieldsCapped = true;
     fields.splice(0, fields.length, ...selectBudget(fields, fieldCap, 'fields'));
+  }
+  // LONGFIELD1812: only in the runtime's isolated main world. Keep identity on the
+  // node, not an ordinal or a prefix. An action may recover a ref, never mint one.
+  if (options.privateFieldRefs === true && window === window.top && !fieldsCapped) {
+    const long = fields.filter(field => field.label.length > 128 && !field.segmented
+      && !['checkbox', 'radio', 'switch', 'file', 'color', 'stepper'].includes(field.type));
+    if (long.length) try {
+      const key = Symbol.for('apc.longFieldRefs.v1');
+      if (!withElements && !Object.hasOwn(globalThis, key)) Object.defineProperty(globalThis, key, { value: new WeakMap() });
+      const refs = globalThis[key];
+      const counts = new Map();
+      for (const { label } of long) counts.set(label, (counts.get(label) ?? 0) + 1);
+      for (const field of long) {
+        const node = fieldNodes.get(field);
+        if (!node?.isConnected || !refs) continue;
+        if (counts.get(field.label) !== 1 || field.disabled || node.matches(':disabled') || node.readOnly) {
+          refs.delete(node);
+          continue;
+        }
+        const details = fieldDetailsRead.get(node);
+        const signature = JSON.stringify([field.label, details?.named, field.name, node.id, field.group, field.type,
+          field.role, field.sensitiveKind, field.context, node.autocomplete]);
+        let entry = refs.get(node);
+        if (entry?.signature !== signature || entry.form !== node.form || entry.href !== location.href) {
+          refs.delete(node);
+          if (withElements) continue;
+          const bytes = crypto.getRandomValues(new Uint8Array(12));
+          const ref = 'f-' + Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+          entry = { signature, form: node.form, href: location.href, ref };
+          refs.set(node, entry);
+        }
+        field.ref = entry.ref;
+        // Distinguish questions with the same displayed start. Never extend a
+        // generated name derived from a value, or a masked field's display.
+        if (!withElements && !field.sensitiveKind && details?.own === field.label
+            && secret.redactLabelled(field.label) === field.label && !secret.shownSecret(node, '', field.label)) {
+          field.labelEnd = field.label.slice(128).slice(-64);
+        }
+      }
+    } catch { for (const field of long) delete field.ref; }
   }
   // A choice and the label bound to it are already described as a field.
   // Retain DOM identity through the field budget: equal words elsewhere are

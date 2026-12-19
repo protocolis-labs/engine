@@ -8,6 +8,8 @@ import { warmSidecars } from './apc-warm-route-store.mjs';
 import { browserProcessAlive } from './apc-browser-session-status.mjs';
 import { canonicalSiteOrigin, loadApcSettings, setEngineSettings } from './apc-settings.mjs';
 import { openKnowledgeDirectory } from './apc-knowledge-root.mjs';
+import { siteMapFileName } from './apc-site-map.mjs';
+import { siteMapValid } from './pure/site-map.mjs';
 import { siteOfAddress } from './pure/task-scope.mjs';
 
 const entries = dir => { try { return readdirSync(dir, { withFileTypes: true }); } catch (error) { if (error.code === 'ENOENT') return []; throw error; } };
@@ -126,12 +128,12 @@ export function siteMemoryOpenLabels({ stateRoot, sessionsRoot, now = Date.now()
   return [...live].sort();
 }
 // (`memoryRoot`, KNOWLEDGE32: the base of the learned stores' scopes. Absent, the state root; null, nothing to list.)
-export function siteMemoryInventory({ stateRoot, memoryRoot = stateRoot, settingsOptions = {}, lastUsed = new Map(), knowledgeLastUsed = new Map() }) {
+export function siteMemoryInventory({ stateRoot, memoryRoot = stateRoot, settingsOptions = {}, lastUsed = new Map(), knowledgeLastUsed = new Map(), includeEntryHints = false }) {
   const rows = new Map(), counted = new Set();
   const rowFor = (origin, accept = canonicalSiteOrigin) => {
     if (typeof origin !== 'string' || accept(origin) !== origin) return null;
     if (!rows.has(origin)) rows.set(origin, { kind: 'site-memory', id: origin, origin, label: origin,
-      knowledge: 0, knowledgeLastUsed: knowledgeLastUsed.get(origin) ?? null, procedures: 0, rule: null, lastUsed: lastUsed.get(origin) ?? null, files: [] });
+      hasSavedSiteMap: false, knowledge: 0, knowledgeLastUsed: knowledgeLastUsed.get(origin) ?? null, procedures: 0, rule: null, lastUsed: lastUsed.get(origin) ?? null, files: [] });
     return rows.get(origin);
   };
   for (const scope of memoryRoot === null ? [] : scopes(memoryRoot)) {
@@ -175,15 +177,27 @@ export function siteMemoryInventory({ stateRoot, memoryRoot = stateRoot, setting
       if (!entry.isFile() || !leftover && !/^[a-f0-9]{64}\.json$/u.test(entry.name)) continue;
       const file = path.join(maps, entry.name), record = siteMapJson(file);
       if (record?.schema !== 'apc-site-map.v1' || typeof record.site !== 'string' || record.site === '') continue;
-      const origins = new Set();
-      for (const address of [...(Array.isArray(record.origins) ? record.origins : []), ...Object.keys(record.entries !== null && typeof record.entries === 'object' ? record.entries : {})]) {
-        try { if (siteOfAddress(address) === record.site) origins.add(new URL(address).origin); } catch { /* not an address */ }
+      // Report saved map presence separately from knowledge counts and forget-only leftovers.
+      const saved = !leftover && entry.name === siteMapFileName(record.site) && siteMapValid(record);
+      const entries = Object.keys(record.entries !== null && typeof record.entries === 'object' ? record.entries : {});
+      const origins = new Set(), hintCounts = new Map();
+      const mapOrigin = address => siteOfAddress(address) === record.site ? new URL(address).origin : null;
+      for (const address of Array.isArray(record.origins) ? record.origins : []) {
+        const origin = mapOrigin(address); if (origin) origins.add(origin);
+      }
+      for (const address of entries) {
+        const origin = mapOrigin(address);
+        if (origin) { origins.add(origin); if (saved && includeEntryHints) hintCounts.set(origin, (hintCounts.get(origin) ?? 0) + 1); }
       }
       if (origins.size === 0) origins.add(`https://${record.site}`);
       for (const origin of origins) {
         const row = rowFor(origin, webOrigin);
         if (!row) continue;
         row.files.push({ kind: 'knowledge', file, label }); if (!leftover) row.knowledge++;
+        if (saved) {
+          row.hasSavedSiteMap = true;
+          if (includeEntryHints) row.savedEntryHints = (row.savedEntryHints ?? 0) + (hintCounts.get(origin) ?? 0);
+        }
       }
     }
     const dir = path.join(scope, 'procedure-store'); if (!realDirectory(dir)) continue;

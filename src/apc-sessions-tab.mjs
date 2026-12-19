@@ -133,7 +133,23 @@ export function createSessionsTabBackend({ env = process.env, now = Date.now, di
     return env.APC_IDENTITY_STATE_ROOT ? { stateRoot: env.APC_IDENTITY_STATE_ROOT, timeoutMs: 1500 }
       : state ? { stateRoot: path.join(state, 'identity-kernel'), timeoutMs: 1500 } : { timeoutMs: 1500 };
   };
+  async function procedureInventory(memoryRoot) {
+    if (memoryRoot === null) return [];
+    let labels = []; try { labels = readdirSync(path.join(memoryRoot, 'labels'), { withFileTypes: true }).filter(item => item.isDirectory() && labelOK(item.name)).map(item => item.name); } catch {}
+    const procedures = [];
+    for (const label of ['default', ...labels]) {
+      for (const row of await readProcedures({ sessionScopeRoot: label === 'default' ? memoryRoot : path.join(memoryRoot, 'labels', label) }))
+        procedures.push({ ...row, kind: 'procedure', id: `${label}:${row.id}`, procedureId: row.id, label: row.name, sessionLabel: label });
+    }
+    return procedures;
+  }
   return {
+    // Site controls needs neither account/session status nor an owner round-trip.
+    async siteInventory() {
+      const options = memoryOptions();
+      return { siteMemory: siteMemoryInventory({ ...options, includeEntryHints: true }), procedures: await procedureInventory(options.memoryRoot),
+        memoryReported: options.memoryRoot !== null };
+    },
     async snapshot() {
       const [sessions, accounts, closed] = await Promise.all([
         discover({ env, includeUnresponsive: true, concurrency: 4 }), readAccounts(identityOptions()), readClosed({ env, now }),
@@ -152,13 +168,7 @@ export function createSessionsTabBackend({ env = process.env, now = Date.now, di
             answering: row.state === 'ready' });
         }
       }));
-      const { memoryRoot } = memoryOptions();
-      let labels = []; try { labels = readdirSync(path.join(memoryRoot, 'labels'), { withFileTypes: true }).filter(item => item.isDirectory() && labelOK(item.name)).map(item => item.name); } catch {}
-      const procedures = [];
-      if (memoryRoot !== null) for (const label of ['default', ...labels]) {
-        for (const row of await readProcedures({ sessionScopeRoot: label === 'default' ? memoryRoot : path.join(memoryRoot, 'labels', label) }))
-          procedures.push({ ...row, kind: 'procedure', id: `${label}:${row.id}`, procedureId: row.id, label: row.name, sessionLabel: label });
-      }
+      const procedures = await procedureInventory(memoryOptions().memoryRoot);
       const accountRows = (accounts.identities ?? []).filter(row => row.accountId).map(row => {
         const item = { ...row, kind: 'account', label: row.label || row.provider || 'Saved account', identityId: row.id,
           id: `account:${row.id}`, statusAvailable: !accounts.unavailable, online: accounts.online === true,

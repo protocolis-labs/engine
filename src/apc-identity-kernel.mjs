@@ -4050,6 +4050,8 @@ async function ensureIdentityKernel(options = {}) {
     const live = await liveStatus(options);
     const action = kernelReleaseAction({ live, installed });
     if (action === 'keep') return withScopeNotice(live);
+    // A graphical link must never restart a live kernel or interrupt its account browsers.
+    if (options.noRestart === true) return { restartRequired: true };
     if (action === 'finish_first') return { live, notice: OLDER_KERNEL_BUSY };
     await socketRequest(paths.socketPath, { op: 'shutdown' }, 30_000).catch(() => null);
     const goneBy = Date.now() + 10_000;
@@ -4089,6 +4091,7 @@ async function ensureIdentityKernel(options = {}) {
 export async function identityKernelRequest(command, options = {}) {
   if (!isPlainObject(command)) fail('identity_command_invalid', 'command is required');
   const ensured = await ensureIdentityKernel(options);
+  if (ensured?.restartRequired) fail('identity_kernel_unavailable', 'Registration needs the current kernel.');
   const reply = await socketRequest(pathsFor(options).socketPath, command, timeoutFor(options.timeoutMs));
   return ensured?.notice && isPlainObject(reply)
     ? { ...reply, warnings: [...(Array.isArray(reply.warnings) ? reply.warnings : []), ensured.notice] } : reply;

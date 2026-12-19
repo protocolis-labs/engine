@@ -12,7 +12,7 @@
 // line 2, city, state, postal code and country. A name, a company, a phone or an email is never part of a row.
 import { personalEntryType, personalFieldChoices, personalFieldMeaning } from '../apc-broker-personal.mjs';
 import { PROFILE_TYPE, profileDisplayName } from './profile-schema.mjs';
-import { splitBillingAddress } from './billing-address-split.mjs';
+import { billingCountryOfSplit, splitBillingAddress } from './billing-address-split.mjs';
 
 // The parts of a place, in the order one line reads them.
 export const ADDRESS_PLACE_PARTS = Object.freeze(['address line 1', 'address line 2', 'city', 'state', 'postal code', 'country']);
@@ -64,6 +64,40 @@ function itemPlace(fields) {
   }
   return parts;
 }
+// Person-owned import planning only. The caller must publish the new entries and
+// source markers together under the vault's existing write fence. Never route
+// addresses or source ids through an agent reply, appearance state or log.
+export function planCardBillingAddresses({ cards = [], entries = [], handledSourceIds = [], writable = false } = {}) {
+  const result = { creates: [], handledSourceIds: [] };
+  if (!writable || !Array.isArray(cards) || !Array.isArray(entries) || !Array.isArray(handledSourceIds)
+    || entries.some(row => personalEntryType(row?.type) === 'address' && row.readRefused)) return result;
+  const normalizedSplit = split => ({ ...split, country: billingCountryOfSplit(split) === 'US' ? 'United States' : 'Canada' });
+  const seen = new Set();
+  for (const entry of entries) {
+    if (personalEntryType(entry?.type) !== 'address') continue;
+    const parts = itemPlace(entry.fields);
+    if (!parts['address line 1']) continue;
+    const split = splitBillingAddress(addressOneLine(parts));
+    seen.add(sameKey(split ? normalizedSplit(split) : parts));
+  }
+  const handled = new Set(handledSourceIds);
+  for (const card of cards) {
+    if (personalEntryType(card?.type) !== 'card' || card.pending || card.readRefused || card.readOnly
+      || typeof card.id !== 'string' || !card.id || card.id.length > 256 || handled.has(card.id)) continue;
+    const split = splitBillingAddress(card.billing);
+    if (!split) continue;
+    const parts = normalizedSplit(split), key = sameKey(parts);
+    // Mark even if an equivalent address already exists. Forgetting an address
+    // must not quietly make the next pass restore it from the same card.
+    handled.add(card.id);
+    result.handledSourceIds.push(card.id);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.creates.push({ title: 'Billing address', parts });
+  }
+  return result;
+}
+
 // A profile's home or work place, from its own labels.
 function profilePlace(values, which) {
   const parts = {};

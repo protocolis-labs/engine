@@ -37,7 +37,7 @@ const providerFor = id => {
 
 export function createBrokerOAuthFlow({ getVault, stateRoot, confirmTransfer = defaultConfirmTransfer,
   kernelRequest = identityKernelRequest, kernelStatus = readIdentityKernelStatus, settingsOptions = {},
-  destinations = DESTINATIONS, openSignInWindow = openBrokerSignInWindow } = {}) {
+  accountSaveOptions, destinations = DESTINATIONS, openSignInWindow = openBrokerSignInWindow } = {}) {
   const request = (command, options = {}) => kernelRequest(command, { ...options, ...(stateRoot ? { stateRoot } : {}) });
   const status = () => kernelStatus(stateRoot ? { stateRoot } : {});
   const targetsFor = provider => {
@@ -179,7 +179,7 @@ export function createBrokerOAuthFlow({ getVault, stateRoot, confirmTransfer = d
       ] }).entry;
       unsaved.add(profile.id);
       // One atomic KDBX save commits both linked records before any browser work.
-      await vault.save();
+      await vault.save(accountSaveOptions);
       unsaved.delete(profile.id);
       const result = { ok: true, accountId: profile.id, identityId: identityIdForAccount(provider.id, profile.id),
         credentialEntryId: login?.id ?? null, provider: provider.id };

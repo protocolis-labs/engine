@@ -31,6 +31,7 @@ export const OP_CARDS = Object.freeze({
       reload: 'true permits reload if needed; false never reloads',
       provider: 'provider name from the account offer',
       identityId: IDENTITY, accountId: 'id from the account offer',
+      accountPosition: 'with provider, the number shown by a linked account in Broker → Accounts, not the site suggestion order. Use instead of login, identityId or accountId',
       requestId: 'resume the live sign-in a reply named', restart: 'true starts this sign-in over',
     },
     example: { op: 'signIn' },

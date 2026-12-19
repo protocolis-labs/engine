@@ -1,3 +1,4 @@
+import { DOCUMENT_KIND_FIELD, isDocumentType } from './pure/profile-schema.mjs';
 import { withNativeDiscoveryRead } from './apc-broker-read-guard.mjs';
 import { createHash } from "node:crypto";
 import kdbx from "kdbxweb";
@@ -84,7 +85,9 @@ function text(entry, label) {
     }
 }
 // Personal entries and browser settings never enter the login matcher.
+const privateDocument = entry => entry.fields.has(DOCUMENT_KIND_FIELD) || isDocumentType(text(entry, 'APC Type'));
 export function isHumanLogin(e) {
+    if (privateDocument(e)) return false;
     return !['local.keeweb.keevault.identity.v1', 'local.keeweb.keevault.browser-preferences.v1']
         .some(key => e.customData?.get(key)?.value === '1')
         // PROFILES35: a person's profile, their email and phone items and a crypto wallet are personal entries too.
@@ -108,6 +111,7 @@ export function humanFillRevision(sourceHash, entry) {
         .update(sourceHash).update(entry.uuid.bytes).digest('base64url');
 }
 export function humanLoginEligible(entry, db) {
+    if (privateDocument(entry)) return false;
     for (let group = entry.parentGroup; group; group = group.parentGroup) {
         if (group.uuid.id === db.meta.recycleBinUuid?.id || group.enableSearching === false)
             return false;

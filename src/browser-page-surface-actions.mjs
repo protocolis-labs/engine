@@ -3719,8 +3719,10 @@ async function withSurfaceElements(page, deadlineAtMs, input, use) {
       const left = deadlineAtMs - Date.now();
       if (scope !== page && (left <= 0 || frameSilent(scope))) { framesUnread += 1; return null; }
       if (left <= 0) return null;
-      const freshnessOptions = scope === page && typeof input.onFreshnessControl === 'function'
-        ? { privateFreshness: true } : {};
+      const freshnessOptions = scope === page ? {
+        ...(typeof input.onFreshnessControl === 'function' ? { privateFreshness: true } : {}),
+        ...(input.privateFieldRefs === true ? { privateFieldRefs: true, looks: true } : {}),
+      } : {};
       const asked = input.namedClickOnly === true
         ? readNamedClickSurface(scope, gatherReader, { withElements: true, linkLimit: 200, ...freshnessOptions }, deadlineAtMs,
           { handle: true, onlyNew: true, ownWords: typeof input.phrase === 'string' ? input.phrase : '' }) // (HIDDENMARKS01431: the words asked, for the own-words candidates)
@@ -4554,6 +4556,7 @@ export async function describePage(page, input = {}, readers = { gatherSurfaceFa
     if (word !== null) gatherOptions.withinWord = word;
   }
   if (input.privateFreshness === true) gatherOptions.privateFreshness = true;
+  if (input.privateFreshnessFallbackTrusted === true) gatherOptions.privateFieldRefs = true;
   if (input.full === true) gatherOptions.full = true;
   if (input.surfaceOptions?.foregroundControls === true) gatherOptions.foregroundControls = true;
   // (ONTOP01015 D8: the menu opener whose own press showed its menu, kept by the kernel: src/pure/menu-opener.mjs.)
@@ -6177,7 +6180,14 @@ function visibleTextInPageSource(scopeOrOptions) {
     }
   } else if (withinRegions !== null) { for (const region of withinRegions) walkRoot(region, 0); } else if (root) walkRoot(root, 0);
   const text = pieces.join('\n').normalize('NFKC');
-  return options.retainSource === true && options.documentOrder === true ? text : text.slice(0, limit);
+  const result = options.retainSource === true && options.documentOrder === true ? text : text.slice(0, limit);
+  // Capture the title in the text snapshot, not by asking a potentially different page later.
+  if (options.readContext === true) {
+    const raw = document.title;
+    const title = typeof raw === 'string' && raw.length <= 100 ? raw.trim() : '';
+    return { text: result, title: title && !/[\p{Cc}\p{Cf}\\/?#@=]/u.test(title) && result.includes(title) ? title : '' };
+  }
+  return result;
 }
 
 export const visibleTextInPage = composeSecretPageFunction(visibleTextInPageSource);
@@ -12225,7 +12235,13 @@ export async function fillByLabel(page, input = {}, options = {}) {
   // EDGEFRAMES F5 (EF11): closed shadow roots holding controls, counted once, where the fill finds no box.
   let closedShadowSaid = null;
   await releaseFilledFields(page);
-  const { wanted, group } = wantedOf(input, 'label');
+  const byRef = input.ref !== undefined;
+  if (byRef && (typeof input.ref !== 'string' || !/^f-[0-9a-f]{24}$/u.test(input.ref)
+      || ['label', 'group', 'pick', 'within', 'near', 'target', 'targetElement'].some(key => input[key] !== undefined))) {
+    fail('page_action_input_invalid', 'fill takes one described field ref instead of a label or other selector');
+  }
+  const { wanted, group } = byRef ? { wanted: null, group: null } : wantedOf(input, 'label');
+  input = { ...input, privateFieldRefs: byRef && options.isolatedView === true };
   if (typeof input.value !== 'string' || input.value.length > 16_384) {
     fail('page_action_input_invalid', 'value must be a bounded string');
   }
@@ -12236,7 +12252,7 @@ export async function fillByLabel(page, input = {}, options = {}) {
   // the month, clicks the day and checks the field. What the compiler does
   // not take (no date, a native date box, a text box that opens nothing)
   // comes back here unchanged.
-  if (!input.targetElement && typeof options.readDocument === 'function') {
+  if (!byRef && !input.targetElement && typeof options.readDocument === 'function') {
     const dated = await fillDateByLabel(page, { ...input, deadlineAtMs }, options);
     if (dated !== null) return frozen({ schema: PAGE_ACTION_SCHEMA, action: 'fill', candidateOnly: true, ...dated });
   }
@@ -12275,7 +12291,13 @@ export async function fillByLabel(page, input = {}, options = {}) {
       ...(typeof choice.offered === 'string' ? { offered: choice.offered } : {}), ...(choice.leftOpen ? { leftOpen: true } : {}),
       ...(choice.fieldGone ? { fieldGone: true } : {}), ...(choice.closeUnread ? { closeUnread: true } : {}) });
   };
-  return untilFoundOn(page, deadlineAtMs, () => withSurfaceElements(page, deadlineAtMs, input, async ({ surfaces, element }) => {
+  const staleRef = () => frozen({ schema: PAGE_ACTION_SCHEMA, action: 'fill', candidateOnly: true,
+    filled: false, matched: 0, refused: 'stale_field_ref', next: 'This field changed or is unavailable. Nothing was typed. Run describe again.' });
+  // A page can change the question on focus, or replace the control while it
+  // handles input. Check the exact held node with the original isolated reader
+  // at both boundaries; a detached handle can still echo a convincing value.
+  let checkPinned = null;
+  const fillFrom = async ({ surfaces, element }) => {
     const compositeFields = [];
     const candidates = surfaces.flatMap(surface => surface.facts.fields.map((field, index) => ({
       ...field, index, surface, frame: surface.frame, frameName: surface.frameName })))
@@ -12283,7 +12305,11 @@ export async function fillByLabel(page, input = {}, options = {}) {
         if (field.segmented === true && field.segment !== true) { compositeFields.push(field); return false; }
         return !CHOICE_TYPES.has(field.type) && !['file', 'color'].includes(field.type);
       });
-    const mainMatch = match(candidates, { wanted, group });
+    // Ref misses are terminal. No label, folded-name, date, picker-trigger or retry fallback.
+    const pinned = byRef ? candidates.filter(field => input.privateFieldRefs && field.surface.scope === page
+      && field.ref === input.ref && !field.disabled && !field.surface.facts.fieldsCapped) : null;
+    if (byRef && pinned.length !== 1) return staleRef();
+    const mainMatch = byRef ? { pool: pinned, disabled: [] } : match(candidates, { wanted, group });
     // Group labels are a new tier only when the original fields say nothing.
     let { pool: named, disabled } = mainMatch.pool.length === 0 && mainMatch.disabled.length === 0
       ? match(compositeFields, { wanted, group }) : mainMatch;
@@ -12399,6 +12425,21 @@ export async function fillByLabel(page, input = {}, options = {}) {
     // SWAPFILL24 target.
     let target = await element(field.surface, 'fieldElements', field.index), replaced = false;
     fillScope = field.surface?.scope ?? null;
+    if (byRef) {
+      const reader = input.surfaceOptions?.foregroundControls === true ? getForegroundSurfaceFacts() : gatherSurfaceFacts;
+      const check = pageFunctionOfText(`(node, ref) => {
+        if (!node.isConnected) return false;
+        const { facts, fieldElements } = (${reader})({ withElements: true, privateFieldRefs: true, looks: true, linkLimit: 200 });
+        const index = facts.fields.findIndex(field => field.ref === ref);
+        return !facts.fieldsCapped && index >= 0 && fieldElements[index] === node && node.isConnected
+          && !facts.fields.some((field, at) => at !== index && field.ref === ref);
+      }`);
+      checkPinned = () => within(target.evaluate(check, input.ref), Math.min(1_500, remaining()), false).catch(() => false);
+      stillWanted(input);
+      await target.focus().catch(() => {});
+      if (!await checkPinned()) return staleRef();
+      await requireKeyTarget(target);
+    }
     // FORMVERIFY1812: a structured box (its own type, inputmode or autocomplete; or a number however it is shown) holds the
     // value when it shows the same significant characters in its own display form: one rule at every check below.
     const controlFacts = await target?.evaluate?.(node => ({ type: `${node.type ?? ''}`, inputMode: `${node.inputMode ?? node.getAttribute?.('inputmode') ?? ''}`,
@@ -12431,7 +12472,7 @@ export async function fillByLabel(page, input = {}, options = {}) {
     if (input.value !== '' && [null, 'one-time-code', 'password'].includes(kind)
       && ['text', 'tel', 'number', 'search', 'password'].includes(field.type)) {
       stillWanted(input);
-      const typed = await fillCodeBox(page, target, input.value, { code: kind === 'one-time-code', masked: kind !== null,
+      const typed = await fillCodeBox(page, target, input.value, { code: kind === 'one-time-code', masked: kind !== null || field.maskCodeCell === true,
         deadlineAtMs, signal: input.signal, onPhase: input.onPhase, onWrite: noteSensitiveWrite });
       if (typed !== null) return frozen({ ...base, matched: 1, ...described, ...typed });
     }
@@ -12944,7 +12985,7 @@ export async function fillByLabel(page, input = {}, options = {}) {
       stillWanted(input);
       if (Date.now() >= deadlineAtMs) return unconfirmed('settlement_deadline', delivery);
       let now = await read(target);
-      if (!now?.connected) {
+      if (!byRef && !now?.connected) {
         // Framework replacement: read a unique equivalent control in the
         // original frame, never the detached node's stale selected value.
         now = await withSurfaceElements(page, deadlineAtMs, input, async ({ surfaces: fresh, element: freshElement }) => {
@@ -13044,7 +13085,7 @@ export async function fillByLabel(page, input = {}, options = {}) {
         // A caller who placed the box (within, near, pick) or pinned it (a ref: one exact element, whose inventory proves
         // nothing about the page) is never followed elsewhere: main's reply stands.
         // An inventory cut short (fieldsCapped) proves no uniqueness: a twin may lie past the cap.
-        if (replaced || hiddenText || personalText || surfaces.some(surface => surface.facts.fieldsCapped)
+        if (byRef || replaced || hiddenText || personalText || surfaces.some(surface => surface.facts.fieldsCapped)
           || named.length !== 1 || candidates.filter(other => sameName(other.label)).length !== 1
           || input.targetElement != null || input.within != null || input.near != null || input.pick != null || remaining() <= 1_000) return false;
         const wasSearch = field.type === 'search'
@@ -13592,7 +13633,16 @@ export async function fillByLabel(page, input = {}, options = {}) {
       ...(limit ? { atLimit: limit } : {}), ...(sliderDiagnostic ?? {}), ...(!bounded && field.type !== 'select' ? await lengthEvidence(now, lengthHeld) : {}),
       ...(editorVerdict?.said ?? {}), ...formatting });
     // SWAPFILL24 reply end.
-  })).catch(async error => {
+  };
+  const attempt = () => withSurfaceElements(page, deadlineAtMs, input, async handles => {
+    const result = await fillFrom(handles);
+    if (byRef && result.filled === true && !await checkPinned?.()) {
+      return frozen({ schema: PAGE_ACTION_SCHEMA, action: 'fill', candidateOnly: true, filled: false, matched: 1,
+        unconfirmed: true, reason: 'field_changed_after_input', next: 'The field changed during input. Run describe and check the result before retrying.' });
+    }
+    return result;
+  });
+  return (byRef ? attempt() : untilFoundOn(page, deadlineAtMs, attempt)).catch(async error => {
     if (error?.code !== 'page_key_focus_elsewhere') throw error;
     // EDGEFRAMES F5 (EF10): a box in a sandboxed frame that leaves out allow-same-origin, which the keys did not reach: said
     // by a closed code naming the sandbox, never only "focus elsewhere".

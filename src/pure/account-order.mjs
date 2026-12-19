@@ -148,6 +148,14 @@ export function orderTopWords({ defaultId = null, mode = 'ask' } = {}) {
 
 // The rows a screen draws for one provider: every account it lists, in the order, plus one masked row for each stored id it
 // cannot show (6.6: an account a screen cannot show keeps its place). `accounts` are {identityId, label} the screen lists.
+// Public rank is among linked accounts. A saved-order placeholder still retains its
+// internal position/default story but does not claim a visible account number.
+export function withLinkedAccountRanks(rows) {
+  let rank = 0;
+  return rows.map(row => row.shown && !row.gone && typeof row.accountId === 'string' && row.accountId
+    ? { ...row, rank: ++rank } : row);
+}
+
 export function orderRows({ stored = [], defaultId = null, mode = 'ask', aliases = {}, accounts = [], placeholder = 'Saved account not shown here' } = {}) {
   const byId = new Map(accounts.filter(row => typeof row?.identityId === 'string').map(row => [row.identityId, row]));
   const ids = effectiveOrder({ stored, defaultId, aliases, listed: [...byId.keys()] });

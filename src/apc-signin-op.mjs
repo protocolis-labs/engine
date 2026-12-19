@@ -79,6 +79,7 @@ export function signInRefusal(code, info = {}) {
       : routeNext([{ needs: 'agent', say: '{"op":"brokerUnlock"} opens it with the saved passphrase, no prompt;' },
       { needs: 'person', say: 'with no saved passphrase a person unlocks it (apc broker).' }], { lead: 'The broker vault is locked:', tail: 'Then call signIn again.' }),
     signin_unavailable: () => 'The page could not be read for signIn; describe it, then call signIn again (an engine lane without this reader takes brokerFill with the labels describe shows).',
+    signin_account_position_unavailable: () => 'A numbered Broker account could not be resolved here. Check Broker → Accounts; the session form was not filled.',
     no_login_named: () => `No saved login matches '${words(info.login)}'. brokerFind lists them.`,
     logins_ambiguous: () => `${info.total ?? info.matches?.length ?? 'Several'} logins match ${info.login ? `'${words(info.login)}'` : site}: ${listed(info.matches ?? [])}. Pass one id as login.`,
     no_login_for_site: () => `No login is saved for ${site}. Pass login.${info.hints?.length
@@ -359,6 +360,9 @@ function argumentError(command) {
   if (command.accountId !== undefined && (typeof command.accountId !== 'string' || !command.accountId.trim() || command.accountId.length > 128)) {
     return 'accountId is a saved account entry id';
   }
+  if (command.accountPosition !== undefined && (!Number.isSafeInteger(command.accountPosition) || command.accountPosition < 1 || command.accountPosition > 200
+    || !['google','microsoft','github'].includes(command.provider?.toLowerCase())
+    || ['login','identityId','accountId','fields','within'].some(key => command[key] !== undefined))) return 'accountPosition takes the Broker account number (1–200) with provider; omit other account or form selectors';
   if (command.fields !== undefined) {
     const fields = command.fields;
     if (!fields || typeof fields !== 'object' || Array.isArray(fields)) return 'fields is {username?, password?}';
@@ -543,6 +547,7 @@ async function signInAttempt(command, deps, carry) {
     const routed = await deps.providerRoute({ command, surface, choice, settings, vault, startAddress, withinWords });
     if (routed) return routed;
   }
+  if (command.accountPosition !== undefined) return refuse('signin_account_position_unavailable');
   if (choice.withinAbsent) return refuse('signin_within_absent', { within: command.within, shows: choice.withinAbsent.shows });
   // READER REMEDY (17 Nov): a lone e-mail box, or a lone box with its one button, is a username step only when the
   // engine's own reading of the page says sign-in. A newsletter, a site search or a contact form is never typed into.

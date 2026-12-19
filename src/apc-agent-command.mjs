@@ -49,7 +49,7 @@ export const AGENT_OP_PARAMETERS = Object.freeze({
   brokerTransferComplete: 'transferSession, transferId, cancel?, pin?, approved?, relayApproved?',
   brokerFill: 'values, transferSession?, identityId?',
   // SIGNIN0104: one call that signs in with a saved login; it finds the boxes (frames included) itself.
-  signIn: 'login?, submit?, fields?, transferSession?, reload?',
+  signIn: 'login?, submit?, fields?, transferSession?, reload?, accountPosition?',
   brokerUpdateEntry: 'entryId, title?, notes?, folder?', brokerUpdateField: 'entryId, label, value, secret?, expectedUsername?',
   brokerAudit: '', brokerByTitle: 'title', brokerConfirm: 'mode', brokerOAuthSetup: setup,
   brokerOAuthRef: 'provider, field, accountId?, entryId?', sessionAuth: '', brokerMarkVerified: 'origin?, title?',
@@ -570,6 +570,7 @@ export function prepareAgentCommand(input, { replay = true, replies = 'full' } =
   // (eight help calls on one task) and the miss offer was taken once in fourteen; the reference's scan section
   // documents the refs for agents that find scan in help.
   for (const key of QUIET_KEYS[input.op] ?? []) allowed.add(key);
+  if (input.op === 'fill') allowed.add('ref'); // Only advertised alongside a long field in describe.
   if (input.op === 'read' && replies === 'adaptive') for (const key of ['from', 'scope', 'end']) allowed.add(key);
   if (pageOp(input.op)) allowed.add('dialog');
   // POPUP0104: any page op may name the kept pop-up it acts in ("popup":"w1") or the main page ("main"); quiet, so
@@ -937,6 +938,11 @@ export function prepareAgentCommand(input, { replay = true, replies = 'full' } =
   const fileRefusal = command.op === 'navigate' ? fileLoadRefusal(command.url) : null;
   if (fileRefusal) return refuse(fileRefusal === 'gate' ? FILE_GATE_UNAVAILABLE_WORDS : 'navigate cannot open that address');
   const byRef = ['clickPhrase', 'fill', 'check', 'press', 'hover', 'scroll', 'drag'].includes(command.op);
+  const fieldRef = command.op === 'fill' && command.ref !== undefined;
+  if (fieldRef && (typeof command.ref !== 'string' || !/^f-[0-9a-f]{24}$/u.test(command.ref)
+      || ['label', 'target', 'group', 'pick', 'within', 'identityId'].some(key => command[key] !== undefined))) {
+    return refuse(viewError ?? 'fill takes a described field ref instead of a label or other selector on the warm page');
+  }
   const accountScan = typeof command.identityId === 'string' || ['identityPage', 'identityNavigate'].includes(command.op);
   const scanThen = command.then === 'scan' || record(command.then) && (command.then.op === 'scan' || Object.hasOwn(command.then, 'scan'));
   if (accountScan && (command.op === 'scan' || command.op === 'identityPage' && command.action === 'scan' || scanThen
@@ -949,7 +955,7 @@ export function prepareAgentCommand(input, { replay = true, replies = 'full' } =
   // Required parameters, named from the schema (never their values).
   if (CHECKED.has(command.op)) {
     const missing = required(AGENT_OP_PARAMETERS[command.op]).filter(key => command[key] === undefined || command[key] === null)
-      .filter(key => !(byRef && command.target !== undefined && ['phrase', 'label'].includes(key))
+      .filter(key => !(fieldRef && key === 'label') && !(byRef && command.target !== undefined && ['phrase', 'label'].includes(key))
         && !(command.op === 'drag' && command.toTarget !== undefined && key === 'to')
         // POSITION (0.10.5 row 5): a path is drawn inside the one surface its phrase names: no `to`.
         && !(command.op === 'drag' && Array.isArray(command.path) && key === 'to'));

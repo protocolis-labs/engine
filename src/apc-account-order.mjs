@@ -3,11 +3,20 @@
 // src/apc-settings.mjs.
 import { identityIdForAccount } from './apc-broker-identities.mjs';
 import { OAUTH_DEFAULT_PROVIDERS, oauthPreference } from './pure/apc-settings-schema.mjs';
-import { orderRows, orderTopWords, ORDER_GONE_LABEL, ORDER_TOP_WORDS, ORDER_UNSURE_LABEL } from './pure/account-order.mjs';
+import { orderRows, orderTopWords, withLinkedAccountRanks, ORDER_GONE_LABEL, ORDER_TOP_WORDS, ORDER_UNSURE_LABEL } from './pure/account-order.mjs';
 import { forgetAccountsInOrder, loadApcSettings, readAccountOrderState } from './apc-settings.mjs';
 import { maskAccountLabel } from './pure/sign-in-accounts.mjs';
 
 const PROVIDER_NAMES = Object.freeze({ google: 'Google', microsoft: 'Microsoft', github: 'GitHub' });
+
+// The account registry the graphical Broker and explicit rank selection share.
+// The engine supplies verified stable ids, not rendered labels or screen positions.
+export function accountOrderRegistryRows(status) {
+  return (Array.isArray(status?.identities) ? status.identities : []).filter(row => {
+    if (!OAUTH_DEFAULT_PROVIDERS.includes(row?.provider) || row.profileKind === 'api') return false;
+    try { return row.id === identityIdForAccount(row.provider, row.accountId); } catch { return false; }
+  }).map(row => ({ identityId: row.id, provider: row.provider, label: row.label || 'Saved account', accountId: row.accountId }));
+}
 
 // Every identity a vault entry can have in an order: an account (oauth-profile) and a not-yet-set-up login both hash the
 // provider with the entry's own id.
@@ -59,7 +68,7 @@ export function accountOrderView({ accounts = [], aliases = {}, placeholder = 'S
       top: hasDefault ? (rows[0].gone ? rows[0].words : orderTopWords({ defaultId, mode })) : ORDER_TOP_WORDS.none,
       ...(hasDefault && rows[0].gone ? { defaultGone: true } : {}),
       // A default the list cannot show (another vault's, or one no longer saved) is named, never drawn as an account.
-      ...(defaultId !== null && !rows[0]?.shown ? { defaultNotShown: true } : {}), rows };
+      ...(defaultId !== null && !rows[0]?.shown ? { defaultNotShown: true } : {}), rows: withLinkedAccountRanks(rows) };
   });
   return { available: true, file: state, providers };
 }

@@ -335,6 +335,7 @@ import { solverModelStatus, classifyCells, detectObjects, templateMatchPiece } f
 import { warmBundledClip } from '../../../src/browser-kernel-check-kind-clip.mjs'; // CAPTCHAKIND1112 K1.28: registers picture scorer & warms local CLIP off op path at engine start
 import { solverRoute, instructionKeyword, clipPrompts, cellCrops, pieceYBand, solverPlan, SOLVER_POLICY } from '../../../src/pure/challenge-solver.mjs'; // CAPTCHASOLVE1112 part 4: SOLVER_POLICY (the meeting's attempt floor)
 import { challengePolicy } from '../../../src/pure/challenge-view.mjs';
+import { ACT_ARRIVAL, actArrivalPlan, actArrivalMet, actArrivalWall, arrivalStandHeld, arrivalSaidNow } from '../../../src/pure/act-arrival.mjs'; // ACTGATE1812: a wall met on detection
 import { readChallengeImage } from '../../../src/challenge-solver-text.mjs';
 import { startDefaultModelsBackground } from '../../../src/apc-default-models.mjs'; // 1.0.5: the default models with every install
 import * as firefoxLane from '../../../src/browser-kernel-firefox-lane.mjs';
@@ -3205,6 +3206,161 @@ const summarizeGate = ledger => ({
   patienceWindowMs: ledger.patienceWindowMs, waitedMs: ledger.waitedMs, preGateMs: ledger.preGateMs,
   cycles: ledger.cycles, reentries: ledger.reentries,
 });
+
+// ACTGATE1812: a wall is met the moment it is detected, by the engine, inside the op that detected it (the rule a
+// flow's steps and a sign-in's press keep: one gate at every wall arrival). guardedHandle runs it two ways. A press
+// (src/pure/act-arrival.mjs says which, and only when its input reached the page) is met after it: the page's answer
+// to it is waited for (the runtime's waitForArrival), then one cheap read asks whether a challenge surface is on view
+// and, if so, the solver's own discovery whether a puzzle is showing. A look (read, describe) is met before it reads
+// the page, so its answer is the page after; every other op that moves the page glances after it, with no wait. A
+// showing puzzle is classified by the gate's own look, and the captcha class goes through the same gate observe and
+// challengeResolve run (duringGate → gateIfWalled) under what the op has left less a reserve for the reply — the
+// tick, the solver and every bound are the gate's own, by the person's engine.challenge.autoSolve switch and never
+// in a passive gate. One standing puzzle, one meeting: a puzzle the gate could not clear is not met again on the
+// same document by every look and press that follows (each would pay the window); it is met again when the page
+// clears it and opens it anew. A press that replaced the document is probed for a wall as a navigate's own reply
+// probes it; another wall's class is said and left. The agent is told nothing of a cleared puzzle, and only to stand
+// by while one stands — for a grace (src/pure/act-arrival.mjs), after which the reply asks for a person as it always
+// did, unless the engine is showing the puzzle to the person by itself. A read that fails is no wall: the command's
+// answer stands as it was. The journal hears flags and a count (act.challenge), never page text.
+let arrivalStand = null; // { generation, atMs, quiet, honest }: the document a puzzle on view was last worked on
+// Only the engine's own window reaches a person without the agent: where the person's settings open a window without
+// asking and window comes first, the challenge view opens on their screen when the gate reports a remaining puzzle
+// (src/apc-challenge-view.mjs). With chat first, or a window that asks, the agent brings it to them. The permission
+// is read as it stands now (the person may change it during a session), through the policy every reader shares.
+const arrivalEngineShows = () => {
+  try {
+    return typeof challengeView !== 'undefined' && challengeView?.available === true
+      && challengePolicy(challengeSettings).methods[0] === 'window' && challengePolicy(loadEngineSettings()).window === 'auto';
+  } catch { return false; }
+};
+const arrivalNow = () => ({ nowMs: performance.now(), engineShows: arrivalEngineShows() });
+// A read that does not answer in time is no wall: no step of a look may hold a command for good (a page that froze, a
+// view that closed under it). The gate's own meeting keeps its bounds; these two reads had none. Their time is what the
+// look has left — the op's own, never more than a look — so a loaded machine still meets the wall.
+const arrivalRead = (promise, ms) => Promise.race([
+  Promise.resolve(promise).then(value => value ?? null, () => null),
+  new Promise(resolve => { const timer = setTimeout(() => resolve(null), ms); timer.unref?.(); }),
+]);
+// The person's view holds the page, or a person was asked and has not answered: the page is the person's.
+const arrivalIsPersons = () => typeof challengeView !== 'undefined' && challengeView !== null
+  && (challengeView.busy?.() === true || challengeView.hasPendingOffer?.() === true);
+const arrivalCanLook = () => typeof runtime !== 'undefined' && runtime !== null && typeof currentOp === 'function'
+  && currentOp() !== null && typeof runtime.challengeOnView === 'function';
+// A reply and what is said on it, the reply's own marks kept (a journal mark is not enumerable).
+const arrivalSaid = (response, said) => {
+  const kept = { ...response };
+  for (const key of Object.getOwnPropertySymbols(response)) {
+    if (!Object.hasOwn(kept, key)) Object.defineProperty(kept, key, Object.getOwnPropertyDescriptor(response, key));
+  }
+  return { ...kept, ...said };
+};
+// A look's own meeting, before the look reads the page. Answers what its reply is to say while a puzzle stands.
+async function meetOpenPuzzle(command) {
+  const plan = actArrivalPlan(command, { ok: true });
+  if (plan === null || plan.looked !== true || !arrivalCanLook() || arrivalIsPersons()) return null;
+  const back = opPhase('arrival');
+  let met = null;
+  try { met = await arrivalLook(command, plan, null, null); }
+  catch { met = null; } // a read that failed is no wall
+  finally { back(); }
+  return met !== null && met.cleared !== true ? met.said : null;
+}
+// A press's own meeting, after it: watched for its arrival, or glanced at once.
+async function meetActArrival(command, response, { actAtMs = null, revisionBefore = null } = {}) {
+  if (!response || typeof response !== 'object' || Array.isArray(response)) return response;
+  if (!arrivalCanLook()) return response;
+  // What the op dispatched: the kernel's own count on the op context.
+  const op = currentOp();
+  const dispatched = Number.isSafeInteger(op[Symbol.for('apc.inputDispatched')]) ? op[Symbol.for('apc.inputDispatched')] : 0;
+  const plan = actArrivalPlan(command, response, { dispatched });
+  if (plan === null || plan.looked === true || arrivalIsPersons()) return response;
+  const back = opPhase('arrival');
+  let met = null;
+  try { met = await arrivalLook(command, plan, actAtMs, revisionBefore); }
+  catch { met = null; } // a read that failed is no wall
+  finally { back(); }
+  if (met === null || met.cleared === true) return response;
+  return arrivalSaid(response, met.said);
+}
+// One arrival: { said, cleared }, or null when no wall was found.
+async function arrivalLook(command, plan, actAtMs, revisionBefore) {
+  if (plan.waited) {
+    await runtime.waitForArrival({ sinceMs: actAtMs, quietMs: plan.quietMs, deadlineAtMs: opUntil(plan.watchMs) }).catch(() => null);
+  }
+  const revisionAfter = typeof runtime.pageRevision === 'function' ? runtime.pageRevision() : null;
+  const navigated = plan.waited && Number.isSafeInteger(revisionBefore?.documentGeneration)
+    && Number.isSafeInteger(revisionAfter?.documentGeneration)
+    && revisionAfter.documentGeneration !== revisionBefore.documentGeneration;
+  // Each read answers within what the look has left (never more than lookMs), or counts as no wall.
+  const lookBudgetMs = Math.max(0, Math.min(opLeft(), plan.lookMs));
+  const lookStartedMs = performance.now(), lookStartedWallMs = Date.now();
+  const lookLeft = () => Math.max(0, lookBudgetMs - (performance.now() - lookStartedMs));
+  let onView = (await arrivalRead(runtime.challengeOnView(), lookBudgetMs))?.onView === true;
+  // A verification widget's answer can come after the page first went still: its request leaves late and its puzzle
+  // opens on the answer (measured on a live checkbox widget: 1.4 s after the tick, the tick itself having answered
+  // in 0.5 s). While the page carries a captcha-named frame, a press's watch holds on for that answer and looks again as
+  // soon as one is on view; a page that carries none pays nothing. The meeting keeps its look and the reply their time.
+  if (!onView && plan.waited && plan.lateMs > 0 && typeof runtime.captchaWidgetPresent === 'function'
+      && (await arrivalRead(runtime.captchaWidgetPresent(), lookLeft()))?.present === true) {
+    const lateUntilMs = performance.now() + Math.min(plan.lateMs, Math.max(0, opLeft() - plan.reserveMs - plan.lookMs));
+    while (!onView && performance.now() < lateUntilMs) {
+      await new Promise(resolve => setTimeout(resolve, plan.pollMs));
+      onView = (await arrivalRead(runtime.challengeOnView(), lookLeft()))?.onView === true;
+    }
+  }
+  // A surface seen the moment it appears is often still loading: its frames are requests that began with it. The page's
+  // answer is waited for once more, within what the look has left, so the gate classifies what the surface became and
+  // not a frame half loaded.
+  if (onView) {
+    const settleMs = Math.max(250, Math.min(plan.watchMs, lookLeft() - 500));
+    await runtime.waitForArrival({ sinceMs: actAtMs ?? lookStartedWallMs, quietMs: plan.quietMs > 0 ? plan.quietMs : ACT_ARRIVAL.quietMs,
+      deadlineAtMs: Date.now() + settleMs }).catch(() => null);
+  }
+  // A challenge-size captcha surface on view is a wall by the observation's own classifier, whether or not the solver
+  // has a route for its shape: it is met, and the gate says what became of it.
+  const showing = onView;
+  if (!showing) {
+    // Nothing stands: a puzzle worked before on this page is gone, and one opened again is a new meeting.
+    arrivalStand = null;
+    if (!navigated) return null;
+  }
+  const generation = revisionAfter?.documentGeneration ?? null;
+  if (showing && arrivalStandHeld(arrivalStand, generation)) return { said: arrivalSaidNow(arrivalStand, arrivalNow()), cleared: false };
+  let probe = null;
+  if (!showing) {
+    // The act replaced the document: whether the arrival is a wall, from the cheap probe a navigate's own reply uses.
+    probe = await chromeGatePort.readSurface({ deadlineAtMs: opUntil(1_000) }).catch(() => null);
+    if (probe?.walled !== true && probe?.kind === null && probe?.demand !== true) return null;
+  }
+  const observation = await chromeGatePort.observe({ deadlineAtMs: opUntil(plan.lookMs) }).catch(() => null);
+  if (observation === null || !isWalledState(observation.state)) return null;
+  if (observation.state !== 'captcha') return { said: actArrivalWall(probe?.kind ?? null), cleared: false };
+  // The meeting: the gate takes the arrival under what the op has left, a reserve kept for the reply, and a solve
+  // attempt starts only when a whole one fits before that (the sign-in's own rule).
+  const op = currentOp();
+  const left = op === null ? Infinity : op.left();
+  const budgetCapMs = Number.isFinite(left) ? Math.max(0, left - plan.reserveMs) : null;
+  const ledger = newGateLedger(performance.now());
+  const met = await duringGate('gateIfWalled', observation, { ledger, purpose: 'interact', arrival: 'action',
+    ...(budgetCapMs === null ? {} : { budgetCapMs }), attemptFloorMs: SOLVER_POLICY.attemptBudgetMs + 2_000 }).catch(() => null);
+  if (met === null) return null;
+  lastObservation = met.observation;
+  arrivalStand = { generation };
+  const settled = settleGate(ledger);
+  appendJournalEntry('act.challenge', { ok: settled.resolved === true, resolved: settled.resolved === true,
+    ticked: Array.isArray(settled.toolsRun) && settled.toolsRun.includes('widget-activation'),
+    solved: ledger.solverOutcome === 'solved',
+    attempts: Number.isSafeInteger(ledger.solverAttempts) ? ledger.solverAttempts : 0, act: command?.op ?? null });
+  // The person's line only for a challenge that still stands: read on the page as it is after the gate (the gate's
+  // own line for observe and navigate, an object with its `next`). It is said after the grace, and at once where the
+  // stand left no quiet line.
+  const person = settled.resolved === true ? {} : personCanSolveLine(settled, lastObservation?.state ?? observation.state, lastObservation);
+  const quiet = actArrivalMet(settled);
+  arrivalStand = { generation, atMs: performance.now(), quiet,
+    honest: typeof person?.next === 'string' && person.next !== '' ? { next: person.next } : quiet };
+  return { said: arrivalSaidNow(arrivalStand, arrivalNow()), cleared: settled.resolved === true };
+}
 // The last gate any op ran, so a challengeResolve on the same document reuses
 // its verdict (and collects the second kernel it left running) instead of
 // paying the window again — measured before: observe then challengeResolve
@@ -8730,7 +8886,13 @@ async function guardedHandle(command) {
     const watch = typeof formReturnedWatch === 'function' ? formReturnedWatch() : null;
     const watched = watch?.beforeAct(command) ?? null;
     let response;
+    // ACTGATE1812: when this command began, and the document it began on: an act's arrival is watched from here.
+    const arrivalActAt = Date.now(), arrivalRevision = typeof runtime !== 'undefined' && runtime !== null
+      && typeof runtime?.pageRevision === 'function' ? runtime.pageRevision() : null;
     const edgeBefore = typeof edgeOpBefore === 'function' ? edgeOpBefore(command) : null; // EDGE-NAV: before the op runs
+    // ACTGATE1812: a puzzle already open is met before a look reads the page, so the look answers with the page after it.
+    let arrivalHeld = null;
+    if (typeof meetOpenPuzzle === 'function') arrivalHeld = await meetOpenPuzzle(command);
     try { response = await handle(command); }
     catch (error) {
       watch?.release(watched);
@@ -8745,6 +8907,10 @@ async function guardedHandle(command) {
     if (fillNote && response && typeof response === 'object' && !Array.isArray(response) && response.ok !== false) response = { ...response, fillNote };
     if (watch) response = await watch.afterAct(watched, command, response, context.filledVaultFields);
     if (typeof addressSave !== 'undefined') response = await addressSave.after(command, response); // ADDRESSSAVE
+    // ACTGATE1812: a wall this command's own input opened is met here, inside the command's own time.
+    if (typeof meetActArrival === 'function') response = await meetActArrival(command, response, { actAtMs: arrivalActAt, revisionBefore: arrivalRevision });
+    // ACTGATE1812: a look that found a puzzle standing says only that the page is being handled.
+    if (arrivalHeld !== null && response && typeof response === 'object' && response.ok !== false) response = arrivalSaid(response, arrivalHeld);
     if (command.op === 'embeddedState' && blindFillGuard.paused()) {
       const scrubbed = scrubTypedSecrets(response, { agent: false });
       if (dataWithheld() || JSON.stringify(scrubbed) !== JSON.stringify(response)) return { ok: false,
@@ -12638,7 +12804,7 @@ async function handle(command, { brokerPermit = null, searchTyping = false } = {
       }
       const explicitOffset = from !== undefined && retainedEnd === undefined;
       const frame = command.frame;
-      const readInput = (extra = {}) => ({ ...(frame !== undefined ? { frame } : {}),
+      const readInput = (extra = {}) => ({ readContext: true, ...(frame !== undefined ? { frame } : {}),
         ...(typeof command.within === 'string' ? { within: command.within } : {}), // REL0105-WINDOWS (Gap 5, rule A)
         ...(typeof command.frames === 'boolean' ? { frames: command.frames } : {}),
         ...(command.show !== undefined ? { show: command.show } : {}),
@@ -12779,7 +12945,12 @@ async function handle(command, { brokerPermit = null, searchTyping = false } = {
           }
         }
       }
+      // Only the chosen read identifies the page. Never forward a session path, credentials,
+      // query or fragment. A document title must not add private text or defeat a read limit.
+      const page = chosen.readOrigin ? { origin: chosen.readOrigin } : null;
+      if (page && chosen.readTitle && cut.text.includes(chosen.readTitle)) page.title = chosen.readTitle;
       return { ok: command.show !== true || shown, text: cut.text, scope,
+        ...(page ? { page } : {}),
         ...(chosen?.frame ? { frame: chosen.frame } : {}),
         ...(chosen?.framesCut === true || (chosen?.framesIncluded === true && (from ?? 0) + cut.text.length < sourceCharacters) ? { framesCut: true } : {}),
         // (How many frames were not read: set aside, or out of time.)
@@ -16092,7 +16263,7 @@ async function handle(command, { brokerPermit = null, searchTyping = false } = {
       const scanTargetChoice = typeof scanTargetOf === 'function' ? await scanTargetOf(command) : null;
       if (scanTargetChoice?.refusal) return scanTargetChoice.refusal;
       try {
-      if ((command.target === undefined && typeof command.label !== 'string') || typeof command.value !== 'string') {
+      if ((command.target === undefined && command.ref === undefined && typeof command.label !== 'string') || typeof command.value !== 'string') {
         return { ok: false, error: 'fill requires a described label and a string value' };
       }
       const stampBefore = currentTaskStamp();
@@ -16105,6 +16276,7 @@ async function handle(command, { brokerPermit = null, searchTyping = false } = {
       // Preserve explicit option picks (including "first") and the op's
       // deadline; the fill reader owns suggestion freshness and readback.
       const deliver = () => runtime.fillByLabel({ ...scanTargetChoice?.input, label: command.label, value: command.value,
+        ...(command.ref !== undefined ? { ref: command.ref } : {}),
         ...(typeof command.group === 'string' ? { group: command.group } : {}),
         ...((Number.isSafeInteger(command.pick) || typeof command.pick === 'string') ? { pick: command.pick } : {}),
         ...(typeof command.within === 'string' ? { within: command.within } : {}),
@@ -16126,7 +16298,7 @@ async function handle(command, { brokerPermit = null, searchTyping = false } = {
       opCheck();
       taskLedger = recordTaskEvidence(taskLedger, command, result, { stamp: stampBefore });
       // No field says it, shown: one in a part the page holds shut.
-      const hidden = result.filled !== true && (result.matched ?? 0) === 0 && !(result.candidates?.length > 0)
+      const hidden = command.ref === undefined && result.filled !== true && (result.matched ?? 0) === 0 && !(result.candidates?.length > 0)
         && !(result.controls?.length > 0) ? await hiddenOf(command.label) : null;
       const appeared = result.filled === true && typeof appearedSince === 'function' ? await appearedSince(command.confirm !== undefined ? confirmBefore : linesBefore) : null;
       let reply = await withEffect((typeof scanMissHint === 'function' ? scanMissHint : reply => reply)({ ok: result.filled === true, ...result, ...scanTargetChoice?.receipt,
@@ -18522,6 +18694,10 @@ function appendJournalEntry(op, response, timing, admission = null) {
     // CAPTCHASOLVE1112 part 4 (1.6's rule for the meeting): what the gate ran, as flags and a count.
     ...(op === 'signIn.challenge' ? { resolved: response?.resolved === true, ticked: response?.ticked === true,
       solved: response?.solved === true, attempts: Number.isSafeInteger(response?.attempts) ? response.attempts : 0 } : {}),
+    // ACTGATE1812: an act's own meeting with a challenge, as flags, a count and the act's name (a closed word).
+    ...(op === 'act.challenge' ? { resolved: response?.resolved === true, ticked: response?.ticked === true,
+      solved: response?.solved === true, attempts: Number.isSafeInteger(response?.attempts) ? response.attempts : 0,
+      ...(typeof response?.act === 'string' && /^[a-z][a-zA-Z]{1,23}$/u.test(response.act) ? { act: response.act } : {}) } : {}),
     // A successful command can leave verification pending. Keep only the verdict and count.
     ...(op === 'challengeResolve' && typeof response?.resolved === 'boolean' ? { resolved: response.resolved } : {}),
     ...(op === 'challengeResolve' && Number.isSafeInteger(response?.gate?.solverAnswers) && response.gate.solverAnswers >= 0

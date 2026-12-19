@@ -1336,8 +1336,9 @@ export async function listRecordedProcedures({ sessionScopeRoot } = {}) {
       try { const url = new URL(recipe?.origin); if (/^https?:$/u.test(url.protocol)) site = url.origin; } catch {}
       rows.push({ id, site, name: steps.map(step => `${step.kind}${step.target ? ` ${step.target}` : ''}`).slice(0, 2).join(' → ') || 'Unreadable procedure',
         steps, stepsCount: steps.length, slotsCount: Array.isArray(recipe?.slots) ? recipe.slots.length : 0, recordedAt: record?.sealedAt ?? null, lastUsed: counters.lastCompletedAt ?? null,
-        // Being able to start a recipe does not mean it covers the whole task.
-        replayExtent: reason ? 'unavailable' : record.automatic ? 'opening'
+        // A saved recipe can be replayable without covering the complete procedure. Full here
+        // describes this saved recording only, not runtime permission or a verified live start.
+        replayExtent: reason || counters.deterministic === false ? 'unavailable' : record.automatic ? 'opening'
           : recipe.barrier || recipe.steps.some(step => step.gap || step.barrier || step.safety?.landingWrote) ? 'partial' : 'full',
         replayable: reason === null, refusal: reason ? reason.replaceAll('_', ' ') : null });
     }

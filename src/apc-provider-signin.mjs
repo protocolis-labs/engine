@@ -29,6 +29,8 @@ import { PERSONAL_ENTRY_TYPES } from './apc-broker-personal.mjs';
 import { findBrokerEntries } from './apc-broker-find.mjs';
 import { oauthVaultLogins } from './apc-identity-broker-bridge.mjs';
 import { providerSignInUrl } from './apc-provider-evidence.mjs';
+import { accountOrderRegistryRows } from './apc-account-order.mjs';
+import { ACCOUNT_ORDER_MAX, orderRows, withLinkedAccountRanks } from './pure/account-order.mjs';
 
 const SUPPORTED_PROVIDERS = new Set(Object.keys(OAUTH_PROVIDER_DESCRIPTORS));
 const loginCapable = entry => !PERSONAL_ENTRY_TYPES.has(entry?.type)
@@ -233,6 +235,26 @@ export function planProviderAccountSignIn({
       };
     })
     .filter(r => r.provider && r.identityId);
+
+  // Explicit number means the Broker's linked provider rank, not the order of site
+  // suggestions. Assist only on a matching live registry + vault entry, never create.
+  if (command.accountPosition !== undefined) {
+    const provider = typeof command.provider === 'string' ? command.provider.toLowerCase() : null;
+    const pref = preferences?.[provider];
+    const unavailable = () => ({ route: true, refusal: 'provider_account_position_unavailable',
+      error: 'That linked account number is not available for this provider. Check Broker → Accounts. No account was selected.' });
+    if (!providers.includes(provider) || !pref || !Number.isSafeInteger(command.accountPosition)
+      || command.accountPosition < 1 || command.accountPosition > ACCOUNT_ORDER_MAX
+      || ['login','identityId','accountId','fields','within'].some(key => command[key] !== undefined)) return unavailable();
+    const present = new Set(entries.map(entry => entry.id));
+    const accounts = accountOrderRegistryRows(kernelStatus).filter(row => row.provider === provider && present.has(row.accountId));
+    const row = withLinkedAccountRanks(orderRows({ stored: pref.order, defaultId: pref.default, accounts }))
+      .find(item => item.rank === command.accountPosition);
+    const picked = row && savedProfiles.find(item => item.provider === provider && item.identityId === row.identityId && item.entry.id === row.accountId);
+    if (!picked) return unavailable();
+    return { route:true, provider, source:'profile', identityId:picked.identityId, accountId:picked.entry.id,
+      title:picked.entry.title, reason:'explicit_position' };
+  }
 
   const vaultOAuth = oauthVaultLogins(vault, { siteBinding });
   const aliases = vaultOAuth?.available === true && vaultOAuth.aliases ? vaultOAuth.aliases : {};

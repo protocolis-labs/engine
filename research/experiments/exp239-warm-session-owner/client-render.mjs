@@ -124,6 +124,7 @@ function fieldLine(field) {
     if (field.verificationNote) parts.push(`— ${field.verificationNote}`);
   } else {
     parts.push(`field ${quote(field.label)}${field.caption ? ` caption ${quote(field.caption)}` : ''} ${field.type}`);
+    if (field.ref) parts.push(`${field.labelEnd ? `ends ${quote(field.labelEnd)} ` : ''}fill ref ${quote(field.ref)}`);
     // 0.10.14 item 10 (the owner's ask): `empty` only where the model KNOWS the value is '' and the field shows nothing of
     // its own; never for a hidden, masked or unknown value (an agent would type over a filled box). A placeholder is the
     // page's hint, never a value: labelled, and printed only when no value is.
@@ -222,7 +223,7 @@ export function renderModel(model) {
     for (const line of rendered) counts.set(line, (counts.get(line) ?? 0) + 1);
     return [...counts].map(([line, count]) => (count > 1 ? `${line} ×${count}` : line));
   };
-  const ownFields = (model.fields ?? []).filter(field => field.listed !== true);
+  const ownFields = (model.fields ?? []).filter(field => field.listed !== true || field.ref);
   // The choices of one named group (a facet's checkboxes, a set of radios)
   // on one line: the group and kind said once, each choice by its words and
   // state — check takes the phrase and the group, never the form's name.
@@ -277,7 +278,7 @@ export function renderModel(model) {
     const head = /^(.{3,}?[:,(])/u.exec(`${name ?? ''}`);
     return head ? `${head[1]} …` : `${name ?? ''}`;
   };
-  for (const field of (model.fields ?? []).filter(item => item.listed === true)) {
+  for (const field of (model.fields ?? []).filter(item => item.listed === true && !item.ref)) {
     const key = `${['checkbox', 'radio', 'switch'].includes(field.type) ? 'check' : 'field'} ${quote(shape(field.label))} ${field.type}`;
     held.set(key, (held.get(key) ?? 0) + 1);
   }

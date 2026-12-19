@@ -265,7 +265,9 @@ and `name`. A removed, renamed or navigated target refuses with `stale_target`: 
 - `read {limit?, frame?, show?, frames?}` → the page's visible text (its main part, else its body; open shadow roots' text
   follows, then each frame a person sees — never one hidden by its style or held by a hidden
   frame — in the order shown,
-  under its name: `[frame frame-middle]`). `truncated:true` says the read hit its bound;
+  under its name: `[frame frame-middle]`). For HTTP(S), `page.origin` identifies the top page (scheme, host and port,
+  never the path, query or fragment). `page.title` is optional: a short title already in the returned text.
+  This is not a full address or a signal that a new tab opened. `truncated:true` says the read hit its bound;
   `frames:true` requests visible frame identity for this read.
   `framesCut:true` says frame text was cut. `frame` selects a visible frame by its exact name/title
   or zero-based index (among at most 16 visible frame candidates), bypassing the top page's text
@@ -550,11 +552,16 @@ first.
 
 ## fill, check and pickers
 
+**Long questions.** `label` takes at most 128 characters. On the warm page, when `describe` gives a field a `ref`, copy it instead of guessing from the first words:
+`{"op":"fill","ref":"f-14d41db02aa38b925bbc030f","value":"Yes"}`. `labelEnd` is a display hint, not a selector.
+Use the ref by itself, without `label`, `target`, `group`, `pick` or `within`. It names one field in the current main document, not a scan target or an account-lane selector.
+A changed, replaced, disabled or ambiguous field detected before input returns `stale_field_ref` without typing. If the field changes during input, `unconfirmed` means the page may already have received the value. Run `describe` again and check before retrying. No ref? Use an unambiguous part of the label or narrow by group or region.
+
 APC masks one-time codes and passwords in every reply on purpose; the action still happened; check `filled` / `confirmedBy`.
 
 | Op | Arguments | Answer (besides `ok`) |
 |---|---|---|
-| `fill` | `label`, `value`, `group?`, `pick?`, `within?` | `filled`, `value` (read back from the field; a text box hears its value's last character typed again over itself, so a page that listens for keys (a filter on keyup) hears a key and the box never holds anything else; a number box or an editor hears End, an emptied box a Backspace, an open suggestion list nothing; a box that pops up a list (role combobox, aria-haspopup listbox or true, aria-autocomplete list or both; never a search box or a datalist box) and is not typed key by key hears its last character as a key that changes it (the rest filled first), and a list it then opens is named: `suggestions` and `next`, nothing chosen without `pick`; a change the page makes to the value beyond its own form (capitals, spacing), or a box replaced, answers `unconfirmed` and `filled: false` with the page's `value`); a picker's `chosen` (or `pressed` + `unconfirmed` when the page never showed it chosen: look before retrying); a slider is moved by its keys and watched until it holds the value (a value between its steps: the nearest, `filled: false`; past its limit or a neighbouring thumb: `filled: false`, `atLimit {limit, min, max, value, blockedBy?}` — a number box holding a number past its min/max says so too, `outside: true`); `refused: password_field \| no_such_option \| several_options \| value_mismatch \| date_format \| not_a_number` (`value_mismatch`: the option a numeric `pick` names, `offered`, is not the value; a `pick` that chose among several fields is not also the option's); a calendar's day or range in one call (**Dates**, below); never a vault ref; a name, an address or a phone is typed as asked (a made-up passenger, a test address), while a password, a card's or an account's details and a secret answer `refused: private_broker_required` (the broker fills those) |
+| `fill` | `label` or `ref`, `value`, `group?`, `pick?`, `within?` | `filled`, `value` (read back from the field; a text box hears its value's last character typed again over itself, so a page that listens for keys (a filter on keyup) hears a key and the box never holds anything else; a number box or an editor hears End, an emptied box a Backspace, an open suggestion list nothing; a box that pops up a list (role combobox, aria-haspopup listbox or true, aria-autocomplete list or both; never a search box or a datalist box) and is not typed key by key hears its last character as a key that changes it (the rest filled first), and a list it then opens is named: `suggestions` and `next`, nothing chosen without `pick`; a change the page makes to the value beyond its own form (capitals, spacing), or a box replaced, answers `unconfirmed` and `filled: false` with the page's `value`); a picker's `chosen` (or `pressed` + `unconfirmed` when the page never showed it chosen: look before retrying); a slider is moved by its keys and watched until it holds the value (a value between its steps: the nearest, `filled: false`; past its limit or a neighbouring thumb: `filled: false`, `atLimit {limit, min, max, value, blockedBy?}` — a number box holding a number past its min/max says so too, `outside: true`); `refused: password_field \| no_such_option \| several_options \| value_mismatch \| date_format \| not_a_number` (`value_mismatch`: the option a numeric `pick` names, `offered`, is not the value; a `pick` that chose among several fields is not also the option's); a calendar's day or range in one call (**Dates**, below); never a vault ref; a name, an address or a phone is typed as asked (a made-up passenger, a test address), while a password, a card's or an account's details and a secret answer `refused: private_broker_required` (the broker fills those) |
 | `check` | `phrase`, `checked?` (default true), `group?`, `pick?`, `within?` | `toggled` (the state now), `checked`; a toggle button (`aria-pressed`: Bold, Mute, a chip) is a choice too, its `checked` its pressed state (**Widgets**, below) |
 | `search` | `text`, `label?`, `then?` | `searched {field, opened?, by}`, `via?`, `landed?` (search entry), `page` (results), `appeared` |
 
@@ -2470,6 +2477,18 @@ apply immediately.
 
 With nothing pending, a window show shows the page itself (its whole view) in the same window under the same
 permission and says `detected:"no challenge pending; showing the page"`; it closes on hide or when the page moves on.
+
+A verification the engine meets on a page is worked by the engine itself, inside the op that met
+it: a press (clickPhrase, check, submit, press, search, refine, dispatch) waits for the page's
+answer to it and looks, `describe` and `read` look before they read, and every other page op
+looks after it. One it clears is never mentioned: the reply is the ordinary one, and the journal
+holds the figures (`act.challenge {resolved, ticked, solved, attempts, act}`). While the puzzle
+stands, `next` says only “Stand by: the engine is handling this page. Wait, then look again.”
+Wait (`waitFor`), then look again (`describe`); the engine works that puzzle no further on the
+same page. The line holds for about fifteen seconds; if the puzzle still stands after that,
+`next` asks for a person as it always did, and the routes above apply. Only where the person's
+settings open a window without asking and window comes first does it hold for as long as the
+puzzle stands: there the engine is showing the puzzle to the person by itself.
 
 The person can also watch this session's page on their own screen and take it over. They start that themselves: no
 agent operation opens it and no agent word is a yes for it. Their watching changes nothing for you. While they have

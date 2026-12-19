@@ -185,6 +185,31 @@ const DOCUMENT_BY_STEM = new Map(PROFILE_DOCUMENTS.map(doc => [doc.stem, doc]));
 export const PROFILE_DOCUMENT_IDS = Object.freeze(PROFILE_DOCUMENTS.map(doc => doc.id));
 export const MAX_PROFILE_DOCUMENT_BYTES = 15 * 1024 * 1024;
 
+// Standalone Documentation is deliberately NOT a profile upload slot or a
+// personal-fill detail kind. Only the unlocked viewer creates or opens one.
+export const DOCUMENTATION = Object.freeze({ type: 'document', title: 'Documentation', icon: 'file-image' });
+export const DOCUMENT_KIND_FIELD = 'APC Document Kind';
+export const DOCUMENT_KINDS = Object.freeze([
+  Object.freeze({ id: 'licence', title: 'Driving licence' }),
+  Object.freeze({ id: 'passport', title: 'Passport' }),
+  Object.freeze({ id: 'signature', title: 'Handwritten signature' }),
+  Object.freeze({ id: 'other', title: 'Other document' }),
+]);
+export const isDocumentType = type => String(type ?? '').trim().toLowerCase() === DOCUMENTATION.type;
+export const documentKind = id => DOCUMENT_KINDS.find(row => row.id === id) ?? null;
+
+// No paths, client filenames, active formats or inline-profile slot names.
+// Identify the container here; the viewer also decodes the selected image.
+export function documentImageName(bytes) {
+  if (!(bytes instanceof Uint8Array) || bytes.length < 24 || bytes.length > MAX_PROFILE_DOCUMENT_BYTES) return null;
+  const at = (offset, signature) => signature.every((byte, i) => bytes[offset + i] === byte);
+  if (at(0, [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82]) && at(bytes.length - 8, [73, 69, 78, 68])) return 'document.png';
+  if (at(0, [255, 216, 255]) && at(bytes.length - 2, [255, 217])) return 'document.jpg';
+  if (at(0, [82, 73, 70, 70]) && at(8, [87, 69, 66, 80, 86, 80, 56])
+      && new DataView(bytes.buffer, bytes.byteOffset).getUint32(4, true) === bytes.length - 8) return 'document.webp';
+  return null;
+}
+
 const EXTENSION = Object.freeze({ 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/heic': 'heic',
   'application/pdf': 'pdf' });
 const MIME = Object.freeze({ png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', heic: 'image/heic',

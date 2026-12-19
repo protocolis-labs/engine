@@ -1736,6 +1736,17 @@ export async function captchaOnView(view) {
   return null;
 }
 
+// ACTGATE1812: how many frame elements of the main document say captcha — parked or shown, of any size. It is the one
+// read that tells a press's arrival whether a verification widget is on the page at all and so may still answer after the
+// page first went still (the pure decision's late window). It classifies nothing and ticks nothing: an element whose
+// title, name, id, class or src says captcha is counted, through the same read the frame reasons use.
+async function captchaWidgetFrameCount(view) {
+  const surfaces = typeof view.frames === 'function' ? view.frames() : [view];
+  const main = surfaces.find(surface => { try { return surface.parentFrame() === null; } catch { return false; } }) ?? surfaces[0];
+  return main.locator('iframe, frame').evaluateAll(list => list.filter(element =>
+    /captcha/iu.test(`${element.title} ${element.name} ${element.id} ${element.className} ${element.getAttribute('src') ?? ''}`)).length);
+}
+
 async function composedControlContext(locator) {
   if (typeof locator?.evaluate !== 'function') return '';
   try {
@@ -20056,6 +20067,61 @@ export class BrowserKernelPlaywrightRuntime {
       payloads: bounded, totalBytes: used, candidateOnly: true });
   }
 
+  // ACTGATE1812: an act's arrival is watched until the page's own answer to it has come to rest — no request that
+  // began since the act is still out, then the surface still for quietMs — or the deadline, whatever the page does.
+  // A verification a widget opens a moment after the press is on view by then (its frames are requests); a page that
+  // did nothing more settles at once. Read-only: no input, no navigation; the same settle a look uses.
+  async waitForArrival(input = {}) {
+    this.#requireLivePage();
+    if (!this.#page || !this.#context) {
+      fail('browser_kernel_playwright_context_unavailable', 'arrival wait requires an open context');
+    }
+    const startedAtMs = this.#clock();
+    const sinceMs = Number.isSafeInteger(input.sinceMs) ? input.sinceMs : startedAtMs;
+    const quietMs = Number.isSafeInteger(input.quietMs) && input.quietMs >= 50
+      && input.quietMs <= 2_000 ? input.quietMs : 400;
+    if (!Number.isSafeInteger(input.deadlineAtMs) || input.deadlineAtMs <= startedAtMs
+      || input.deadlineAtMs - startedAtMs > 30_000) {
+      fail('browser_kernel_playwright_readback_input_invalid', 'arrival deadline is invalid');
+    }
+    const out = () => [...this.#inflightRequests.values()].filter(entry => entry.startedAtMs >= sinceMs
+      && entry.respondedAtMs === null && !READINESS_IGNORED_TYPES.has(entry.type)).length;
+    while (out() > 0 && this.#clock() < input.deadlineAtMs - quietMs) {
+      await new Promise(resolve => setTimeout(resolve, 80));
+    }
+    // Quiet already held is quiet: the window judged is the quietMs before this call, not another quietMs after it —
+    // a page whose whole answer to the act was nothing more settles at once (measured 18 Dec: +0.4 s a press
+    // otherwise, on a page with no verification at all).
+    const settled = await this.waitForSurfaceSettled({ quietMs, deadlineAtMs: input.deadlineAtMs,
+      anchorAt: this.#clock() - quietMs }).catch(() => null);
+    return frozen({ schema: 'apc-browser-kernel-arrival.v1',
+      settled: settled?.settled === true && out() === 0, quietMs, out: out(),
+      waitedMs: Math.max(0, Math.round(this.#clock() - startedAtMs)), candidateOnly: true });
+  }
+
+  // ACTGATE1812: whether a challenge surface is on view, by the observation's own classifier (a rendered
+  // captcha-named surface of challenge size, or a parked challenge frame) — the one cheap read an act's arrival
+  // makes before it asks the solver's discovery whether a puzzle is showing. It classifies nothing else and ticks
+  // nothing: a page that carries only a badge or a quiet box answers null.
+  async challengeOnView(input = {}) {
+    this.#requireLivePage();
+    if (!this.#page || !this.#context) return null;
+    const found = await captchaOnView(this.#view());
+    return found === null ? null : frozen({ schema: 'apc-browser-kernel-challenge-on-view.v1',
+      onView: true, candidateOnly: true });
+  }
+
+  // ACTGATE1812: whether the page carries a captcha-named frame at all, parked or shown (captchaWidgetFrameCount). A
+  // press on a page that does is given the late window before its look ends; a page that does not answers at once.
+  // Read-only, and null when it cannot be read (no live view): no read of a look may hold a command.
+  async captchaWidgetPresent(input = {}) {
+    this.#requireLivePage();
+    if (!this.#page || !this.#context) return null;
+    const count = await captchaWidgetFrameCount(this.#view()).catch(() => null);
+    if (!Number.isSafeInteger(count) || count < 0) return null;
+    return frozen({ schema: 'apc-browser-kernel-captcha-widget.v1', present: count > 0, frames: count, candidateOnly: true });
+  }
+
   // Readiness predicate: wait until the page is complete and the DOM has
   // been quiet for the given window; the deadline is a hard ceiling, never a
   // target. `anchorAt` (runtime clock) makes quiet mean "quiet since this
@@ -22388,13 +22454,25 @@ export class BrowserKernelPlaywrightRuntime {
     let framesUnread = 0;
     let framesIncluded = false;
     let framesFailed = 0; // FRAMESFAILED01015
+    let readOrigin, readTitle;
     try {
       text = await this.#onSettledDocument(async () => {
+        // Re-sample on document retry, before any frame aggregation or show-induced navigation.
+        if (input.readContext === true) {
+          readOrigin = readTitle = undefined;
+          const address = URL.parse(this.#page.url());
+          if (address?.protocol === 'https:' || address?.protocol === 'http:') readOrigin = address.origin;
+        }
         // (Within a region the page's own document is read only when it holds the region.)
         if (scoped && !scoped.main) return '';
-        if (input.frame === undefined) return this.#bounded(() => this.#pageRead(visibleTextInPage,
-          { scope, limit: cap + 1, looks: true, ...order, ...(scoped ? { within: scoped.words, ...(scoped.word ? { withinWord: scoped.word } : {}) } : {}) },
-          input.deadlineAtMs), input.deadlineAtMs);
+        if (input.frame === undefined) {
+          const result = await this.#bounded(() => this.#pageRead(visibleTextInPage,
+            { scope, limit: cap + 1, looks: true, readContext: input.readContext === true, ...order, ...(scoped ? { within: scoped.words, ...(scoped.word ? { withinWord: scoped.word } : {}) } : {}) },
+            input.deadlineAtMs), input.deadlineAtMs);
+          if (typeof result === 'string') return result;
+          readTitle = result.title;
+          return result.text;
+        }
         // A frame named by the agent is found, seen and read in isolated worlds
         // (the frame reader), never the page's own; the R3 profile keeps the
         // driver's reads, as it does everywhere.
@@ -22533,6 +22611,7 @@ export class BrowserKernelPlaywrightRuntime {
     }
     const answer = {
       schema: 'apc-browser-kernel-visible-text.v1', scope, url: this.#page.url(), text, ...(scoped ? { within: scoped.words, ...(scoped.candidates ? { region: scoped.region, candidates: scoped.candidates } : {}) } : {}),
+      ...(readOrigin ? { readOrigin, readTitle } : {}),
       ...(sourceCharacters !== null ? { sourceCharacters, sourceFrom } : {}),
       ...(frame !== null ? { frame } : {}), ...(framesCut ? { framesCut: true } : {}),
       ...(framesUnread > 0 ? { framesUnread } : {}), ...(framesIncluded ? { framesIncluded: true } : {}), ...(framesFailed > 0 ? { framesFailed } : {}),

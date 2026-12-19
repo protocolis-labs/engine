@@ -53,7 +53,7 @@ import { PROFILE_TYPE, PROFILE_FOLDER, PROFILE_SECTIONS, PROFILE_DOCUMENTS, PROF
   profileSectionRows, profileDisplayName, profileInitials, profileDocumentOf, profileMimeOf, profileOtherDocumentName, detailFolderPath } from './pure/profile-schema.mjs';
 import { BROKER_OAUTH_PROVIDERS, createBrokerOAuthFlow } from './apc-broker-oauth-flow.mjs';
 import { canonicalSiteOrigin, loadApcSettings, loadReplaySettings, setReplaySettings, setEngineSettings, setBrokerSettings, listSiteAccounts, rememberSiteAccount, setFastKey, fastKeySlots, setOpenRouterKey, proxyAuthConfigured, setProxyAuth, readCloudSettings, setCloudKey, moveAccountOrder, forgetAccountsInOrder, apcSettingsPath, apcAccountOrderPath } from './apc-settings.mjs';
-import { accountOrderView, forgetRemovedEntry, vaultOrderIds } from './apc-account-order.mjs';
+import { accountOrderRegistryRows, accountOrderView, forgetRemovedEntry, vaultOrderIds } from './apc-account-order.mjs';
 
 const PACKAGE_VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 const PROTOCOLIS_GLYPHS = [
@@ -231,7 +231,8 @@ export function cardFieldUnconfirmed(entry, label) {
 
 export function entryFlags(entry) {
   return [isAgentEntry(entry) ? { glyph: '⇄', tone: 'agent' } : null, isPending(entry) ? { glyph: '⧖', tone: 'warn' } : null,
-    hasPasskey(entry) ? { glyph: '⚿', tone: 'agent' } : null, hasTotp(entry) ? { glyph: '◷', tone: 'agent' } : null].filter(Boolean);
+    hasPasskey(entry) ? { glyph: '⚿', tone: 'agent' } : null, hasTotp(entry) ? { glyph: '◷', tone: 'agent' } : null,
+    entry?.type === 'address' && entry.tags?.includes('from-card') ? { glyph: '↳', tone: 'mute' } : null].filter(Boolean);
 }
 
 // ---------------------------------------------------------------------------
@@ -2552,8 +2553,9 @@ function EntryItem({ c, item, width, selected, focus, showFolder, relativeTo, on
   // TABS15: agent ⇄, pending signup ⧖, passkey ⚿, two-factor ◷ (each one cell).
   const flags = entryFlags(entry);
   const flagW = (flags.length ? flags.length + 1 : 0) + (expired ? 2 : 0);
-  const ageW = 4;
-  // bar · space · glyph · space · title · flags · age · space
+  const rank = Number.isSafeInteger(item.accountRank) ? String(item.accountRank) : '';
+  const ageW = Math.max(4, rank.length + 1);
+  // bar · space · glyph · space · title · flags · rank (Accounts) or age · space
   const person = entry.type === PROFILE_TYPE;
   const titleW = Math.max(4, width - 4 - flagW - ageW - 1 - (person ? 1 : 0));
   let folderLabel = '';
@@ -2573,7 +2575,7 @@ function EntryItem({ c, item, width, selected, focus, showFolder, relativeTo, on
       h(Marked, { text: person ? profileDisplayName(entry.title) : entry.title || '(untitled)', width: titleW, hits: titleHits, base: { bold: selected }, mark }),
       expired ? T({ ...c('warn') }, ' !') : '',
       flags.length ? T(null, ' ', ...flags.map((flag, index) => T({ key: index, ...c(flag.tone) }, flag.glyph))) : '',
-      T({ ...c('mute') }, padStart(ageOf(entry.deletedAt ?? entry.modifiedAt ?? entry.createdAt), ageW)),
+      T({ ...c('mute') }, padStart(rank || ageOf(entry.deletedAt ?? entry.modifiedAt ?? entry.createdAt), ageW)),
       ' ')),
     B({ height: 1 }, T({ inverse: selected && c.mono },
       bar, person ? '    ' : '   ',
@@ -3434,15 +3436,30 @@ function BrokerTui({ initialVaultPath, initialSection, bus, sessionsBackend, fai
   const inBin = scopeKey === 'bin';
   const scoped = useMemo(() => (inBin ? categoryListing?.bin ?? [] : allEntries.filter(entry => inScope(entry, scopeKey))),
     [inBin, categoryListing, allEntries, scopeKey]);
+  const [accounts, setAccounts] = useState(null);
+  const [rankAccounts, setRankAccounts] = useState([]);
+  const [orderTick, setOrderTick] = useState(0);
+  // Compute ranks from the whole vault, not the terminal's search or folder results.
+  const linkedOrder = useMemo(() => {
+    if (category !== 'oauth' || !vault?.isOpen) return new Map();
+    const present = vaultOrderIds((listing?.entries ?? []).map(entry => entry.id));
+    const view = accountOrderView({ accounts: rankAccounts, present });
+    return new Map((view.providers ?? []).flatMap((group, providerIndex) => group.rows.filter(row => row.rank).map(row => [row.accountId,
+      { ...row, group, provider: group.provider, visiblePosition: providerIndex * 1000 + row.rank }])));
+  }, [category, vault, listing, rankAccounts, settings, orderTick, searching]);
   const items = useMemo(() => {
-    if (!searching) return sortEntries(scoped, sortId).map(entry => ({ entry }));
+    const withRank = item => linkedOrder.has(item.entry.id) ? { ...item, accountRank: linkedOrder.get(item.entry.id).rank } : item;
+    if (!searching) {
+      const slot = entry => linkedOrder.get(entry.id)?.visiblePosition ?? Number.MAX_SAFE_INTEGER;
+      return sortEntries(scoped, sortId).sort((a, b) => slot(a) - slot(b)).map(entry => withRank({ entry }));
+    }
     const pool = searchOpts.allFolders && !inBin ? allEntries : scoped;
     const found = searchEntries(pool, query, searchOpts);
     const ranked = parseQuery(query).terms.length > 0;
-    if (ranked) return found;
+    if (ranked) return found.map(withRank);
     const byId = new Map(found.map(result => [result.entry.id, result]));
-    return sortEntries(found.map(result => result.entry), sortId).map(entry => byId.get(entry.id));
-  }, [searching, scoped, allEntries, query, searchOpts, sortId, inBin]);
+    return sortEntries(found.map(result => result.entry), sortId).map(entry => withRank(byId.get(entry.id)));
+  }, [searching, scoped, allEntries, query, searchOpts, sortId, inBin, linkedOrder]);
   // What a search would find beyond the current folder (empty-state hint).
   const elsewhere = useMemo(() => {
     if (!searching || searchOpts.allFolders || inBin || items.length > 0) return 0;
@@ -3689,6 +3706,22 @@ function BrokerTui({ initialVaultPath, initialSection, bus, sessionsBackend, fai
     done?.(result);
     return result;
   }), [vault, toast, refreshListing, serialVault, rereadVault]);
+
+  // A person opening Profiles opts into the normal vault view. Run the
+  // automatic import once on that transition, never from rendering or a read API.
+  useEffect(() => {
+    if (!onProfiles || screen !== 'browser' || !vault?.isOpen || vault.readOnly === true) return undefined;
+    let binding;
+    try { binding = loadBinding(); } catch { return undefined; }
+    if (!binding.writable || !binding.vaultPath || path.resolve(binding.vaultPath) !== path.resolve(vaultPath ?? '')) return undefined;
+    let active = true;
+    void serialVault(async () => {
+      if (!active || vaultRef.current !== vault || !vault.isOpen) return;
+      const result = await vault.personTidyStore().importCardAddresses();
+      if (result.made) await rereadVault(vault);
+    }).catch(() => { if (active) toast('Billing addresses were not saved. Open Profiles again to retry.', 'warn'); });
+    return () => { active = false; };
+  }, [onProfiles, screen, vault, vaultPath, serialVault, rereadVault, toast]);
 
   // --- clipboard -------------------------------------------------------
   const copyValue = useCallback(async (value, what, { secret = true, origin } = {}) => {
@@ -3956,7 +3989,6 @@ function BrokerTui({ initialVaultPath, initialSection, bus, sessionsBackend, fai
   // The OAuth accounts beside the sessions sheet, read passively: the identity
   // kernel's own status when it runs, its saved registry when it does not —
   // opening the sheet never starts a daemon, a browser or a sign-in.
-  const [accounts, setAccounts] = useState(null);
   // Where the identity kernel keeps its registry. The environment always
   // wins: APC_IDENTITY_STATE_ROOT names the root outright and
   // EXP239_STATE_ROOT names the engine state it hangs under, and the
@@ -3970,10 +4002,14 @@ function BrokerTui({ initialVaultPath, initialSection, bus, sessionsBackend, fai
   useEffect(() => {
     // OAUTH16: the Engine section's default-account rows list the same saved accounts.
     const wanted = sheet?.kind === 'sessions' || sheet?.kind === 'sitedefault' || oauthHome || section === 'engine';
-    if (!wanted || !vault?.isOpen) { setAccounts(null); return undefined; }
+    if (!wanted || !vault?.isOpen) { setAccounts(null); setRankAccounts([]); return undefined; }
     let live = true;
-    const list = status => { if (live && vault.isOpen) setAccounts(listBrokerIdentities(vault.list(), status)); };
-    readIdentityKernelStatus(identityStateRoot === null ? {} : { stateRoot: identityStateRoot })
+    const list = status => {
+      if (!live || !vault.isOpen) return;
+      setAccounts(listBrokerIdentities(vault.list(), status));
+      setRankAccounts(accountOrderRegistryRows(status));
+    };
+    readIdentityKernelStatus({ passive: true, ...(identityStateRoot === null ? {} : { stateRoot: identityStateRoot }) })
       .then(list, () => list({ unavailable: true }));
     return () => { live = false; };
   }, [sheet?.kind, oauthHome, section === 'engine', vault, listing, identityStateRoot]);
@@ -4075,7 +4111,6 @@ function BrokerTui({ initialVaultPath, initialSection, bus, sessionsBackend, fai
   // this tab lists, in the person's order, read from the order file; the top is the default. An identity the tab cannot show
   // keeps its place as one masked row. Redrawn from the file after every move, so the screen never shows an order the file
   // does not hold.
-  const [orderTick, setOrderTick] = useState(0);
   const [orderCursor, setOrderCursor] = useState(0);
   const orderDrag = useRef(null);
   const orderShown = oauthHome && oauthView === 'order';
@@ -5165,6 +5200,14 @@ function BrokerTui({ initialVaultPath, initialSection, bus, sessionsBackend, fai
       if (input === 'q') { quit(); return; }
       if (category === 'oauth' && input === 'd') { openSiteDefaults(); return; }
       if (category === 'oauth' && input === 'o') { openSignInOrder(); return; }
+      if (category === 'oauth' && (input === 'K' || input === 'J' || (key.shift && (key.upArrow || key.downArrow)))) {
+        const current = linkedOrder.get(selected?.id);
+        if (!current) { toast('Select a linked account to move it', 'info'); return; }
+        const up = input === 'K' || key.upArrow;
+        const other = current.group.rows.find(row => row.rank === current.rank + (up ? -1 : 1));
+        if (other) void moveOrder(current, up ? { before: other.identityId } : { after: other.identityId });
+        return;
+      }
       if (key.escape) {
         if (searching) { clearSearch(); return; }
         if (layout.mode === 'one') setFocus('tree');
@@ -5772,7 +5815,8 @@ function BrokerTui({ initialVaultPath, initialSection, bus, sessionsBackend, fai
   const showing = SHOWS.find(item => item.id === showId && item.id !== 'all');
   if (showing) listTitle = `${listTitle} · ${showing.short}`;
   const baseCount = searching ? (searchOpts.allFolders ? allEntries.length : scoped.length) : scoped.length;
-  const listRight = searching ? `${items.length} of ${baseCount}` : `${items.length}`;
+  const listRight = searching ? `${items.length} of ${baseCount}`
+    : category === 'oauth' && (widths.list ?? 0) >= 32 && linkedOrder.size > 0 ? `${items.length} · Shift ↑/↓ move` : `${items.length}`;
   const sortLabel = searching && parseQuery(query).terms.length > 0 ? 'best match' : (SORTS.find(s => s.id === sortId)?.short ?? 'A→Z');
   let empty;
   if (showing && listing && allEntries.length === 0) {
@@ -5848,11 +5892,10 @@ function BrokerTui({ initialVaultPath, initialSection, bus, sessionsBackend, fai
       return kept.map(action => h(Chip, { key: action.id, c, k: action.k, label: action.label, tone: action.tone, disabled: action.disabled, run: action.run }));
     };
     const oauthPane = category === 'oauth' && (oauthView !== 'fields' || !selected);
-    // Account · Fields · Site defaults · Order, clickable, on the pane's first line. ACCOUNTORDER: where the four do not fit,
-    // the gaps go first, then the Order tab (still reachable by o, and named in the pane's title when shown).
+    // Normal account details no longer duplicate the list's order controls.
+    // Keep the explicit `o` recovery view for old stored rows a vault cannot show.
     const stripWidth = views => 1 + views.reduce((sum, view) => sum + textWidth(view.label) + 2, 0);
-    const fitted = stripWidth(OAUTH_VIEWS) <= rowW ? OAUTH_VIEWS
-      : OAUTH_VIEWS.filter(view => view.id !== 'order' || oauthView === 'order');
+    const fitted = OAUTH_VIEWS.filter(view => view.id !== 'order' || oauthView === 'order');
     const stripViews = stripWidth(fitted) <= rowW ? fitted : fitted.map(view => (view.id === 'defaults' ? { ...view, label: 'Sites' } : view));
     const stripGaps = stripWidth(stripViews) + stripViews.length - 1 <= rowW;
     const viewStrip = () => lines.push({

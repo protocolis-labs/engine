@@ -45,13 +45,16 @@ export function codeBoxInPage(node, { op, start = 0, at = 0, box = null, caret =
     || (element.maxLength < 0 && (() => { const box = element.getBoundingClientRect(); return box.width > 0 && box.width <= 72; })());
   // A row of one-character boxes: the nearest ancestor whose boxes are all such boxes, 4 to 8 of them on one line, left
   // to right in document order. A box among other kinds of field (a form) is a single box.
+  // A completed row may have been locked by the page. Include locked cells for
+  // display masking only; they remain ineligible for every writing operation.
+  const eligible = op === 'maskRow' ? element => isInput(element) && TEXTUAL.has(typeOf(element)) && shown(element) : editable;
   const rowOf = () => {
-    if (!editable(node) || !narrow(node)) return null;
+    if (!eligible(node) || !narrow(node)) return null;
     for (let up = node.parentElement, depth = 0; up && depth < 6; up = up.parentElement, depth += 1) {
       const fields = [...up.querySelectorAll('input, textarea, select, [contenteditable]:not([contenteditable="false"])')]
         .filter(element => !(isInput(element) && !TEXTUAL.has(typeOf(element))) && shown(element));
       if (fields.length < 2) continue;
-      if (fields.length > 8 || !fields.every(element => editable(element) && narrow(element))) return null;
+      if (fields.length > 8 || !fields.every(element => eligible(element) && narrow(element))) return null;
       if (fields.length < 4) continue;
       const rects = fields.map(element => element.getBoundingClientRect());
       const height = Math.max(...rects.map(rect => rect.height));
@@ -62,6 +65,7 @@ export function codeBoxInPage(node, { op, start = 0, at = 0, box = null, caret =
     return null;
   };
   const row = rowOf();
+  if (op === 'maskRow') return row; // page-local only, not a driver result
   const cells = row ?? [node];
   const activeIn = doc => {
     let active = doc.activeElement;

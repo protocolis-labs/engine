@@ -1,7 +1,10 @@
+import { loadGraphicalSettings, setGraphicalSettings } from './apc-broker-graphical-settings.mjs';
 // The human interfaces' HTTP adapter. All state and actions belong to the TUI's ports.
 import { ENTRY_METADATA_KINDS, planEntryMetadata } from './apc-viewer-entry-metadata.mjs';
+import { MAX_PROFILE_DOCUMENT_BYTES } from './pure/profile-schema.mjs';
 import { attachmentIdentity, MAX_LOGIN_ATTACHMENT_BYTES, validAttachmentName } from './pure/login-attachment.mjs';
 import { createServer } from 'node:http';
+import { DRAFT_BODY_LIMIT, reviewedNavigation, reviewNavigation } from './apc-reviewed-navigation.mjs';
 import { viewerRuntimeStop } from './apc-viewer-runtime-stop.mjs';
 import { acquireVaultWriteLock } from './apc-vault-fence.mjs';
 import { connectCloudKey } from './apc-device-connect.mjs';
@@ -23,8 +26,7 @@ import { fastStatus, fastConfig, fastProbe, DEFAULT_COMPACT_MODEL, OPENROUTER_CH
 import { listHandbackModels, cachedHandbackModels } from './apc-handback-models.mjs';
 import { gearsStatusLine, ENGINE_SETTINGS_TABLE } from './apc-settings-model.mjs';
 import { TYPESAFE_SYSTEM_ONE_URL, APC_CLOUD_URL, OAUTH_DEFAULT_PROVIDERS } from './pure/apc-settings-schema.mjs';
-import { readIdentityKernelStatus } from './apc-identity-kernel.mjs';
-import { identityIdForAccount } from './apc-broker-identities.mjs';
+import { identityKernelRequest, readIdentityKernelStatus } from './apc-identity-kernel.mjs';
 import { IDLE_CHOICES, TRANSFER_MODE_CHOICES, REPLAY_CHOICES, REPLAY_AUTOMATIC_TEXT, SOBRIETY_CHOICES, PERSON_CHOICES, settingsSectionRows, FAST_MODE_CHOICES, ON_OFF_CHOICES, SETTLE_CHOICES, REPLIES_CHOICES, COOKIE_BANNER_CHOICES, WINDOW_GROW_CHOICES, CARD_FILL_CHOICES, cloudKeyBindingRow } from './apc-settings-model.mjs';
 import { boundVaultId, loadBinding, createBoundVault, validateNewVault, NEW_VAULT_LIMIT } from './apc-broker-binding.mjs';
 import { insideVaultKeyStore } from './apc-protected-paths.mjs';
@@ -32,6 +34,7 @@ import { replaceVault } from './apc-viewer-vault-write.mjs';
 import { vaultRecoverySalts } from './apc-viewer-vault-recovery.mjs';
 import { nativeVaultHash, recoverVaultNative } from './apc-viewer-crypto.mjs';
 import { durationWords } from './pure/session-life.mjs';
+import { siteOfAddress } from './pure/task-scope.mjs';
 import { createFailuresPanel } from './apc-failures-panel.mjs';
 import { createRelayPanel } from './apc-relay-panel.mjs';
 import { ApCBrokerVault } from './apc-broker-vault.mjs';
@@ -46,7 +49,7 @@ function loadOwnerLoginSiteLogic() {
 import { brokerProfileSiteLock } from './apc-broker-site-lock-settings.mjs';
 import { changeBrokerPin } from './apc-broker-pin-settings.mjs';
 import { moveAccountOrder, forgetAccountsInOrder } from './apc-settings.mjs';
-import { accountOrderView, orderIdsForEntry, vaultOrderIds } from './apc-account-order.mjs';
+import { accountOrderRegistryRows, accountOrderView, orderIdsForEntry, vaultOrderIds } from './apc-account-order.mjs';
 
 const ENGINE_VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 const APP_ROOT = fileURLToPath(new URL('../apps/protocolis-ui/dist/', import.meta.url));
@@ -152,6 +155,47 @@ export function sessionsView(snapshot) {
   return { ok: true, ...view, version };
 }
 
+// Group for navigation only. Map and replay evidence is attached to exact origins,
+// never inherited by a sibling. This deliberately does not spread any store row.
+export function siteProfilesView({ siteMemory, procedures, memoryReported } = {}, reviewed = null) {
+  const sites = new Map();
+  const count = n => Number.isSafeInteger(n) && n >= 0 ? n : null;
+  const originRow = origin => {
+    const site = siteOfAddress(origin);
+    if (!site || new URL(origin).origin !== origin) return null;
+    if (!sites.has(site)) sites.set(site, new Map());
+    const origins = sites.get(site);
+    if (!origins.has(origin)) origins.set(origin, { origin, reviewedMap: reviewed?.get(origin) ?? null,
+      savedMap: Array.isArray(siteMemory) && memoryReported !== false ? 'absent' : 'unreported',
+      entryHints: null, procedures: Array.isArray(procedures) && memoryReported !== false ? [] : null });
+    return origins.get(origin);
+  };
+  for (const memory of siteMemory ?? []) {
+    const row = originRow(memory.origin);
+    if (!row || memoryReported === false) continue;
+    row.savedMap = memory.hasSavedSiteMap === true ? 'saved' : memory.hasSavedSiteMap === false ? 'absent' : 'unreported';
+    if (row.savedMap === 'saved') row.entryHints = count(memory.savedEntryHints);
+  }
+  for (const procedure of procedures ?? []) {
+    const row = originRow(procedure.site);
+    row?.procedures?.push({ steps: count(procedure.stepsCount), recordedAt: count(procedure.recordedAt),
+      replay: procedure.replayable === false ? 'unavailable' : ['opening', 'partial', 'unavailable'].includes(procedure.replayExtent)
+        ? procedure.replayExtent : procedure.replayable === true && procedure.replayExtent === 'full' ? 'full' : 'unreported' });
+  }
+  if (reviewed) for (const origin of reviewed.keys()) originRow(origin);
+  // Some memory rows refer to an envelope the passive listing could not report.
+  for (const memory of siteMemory ?? []) {
+    const row = originRow(memory.origin);
+    if (memory.procedures > 0 && row?.procedures?.length === 0) row.procedures = null;
+  }
+  return { ok: true, reviewedMapsAvailable: reviewed !== null, memoryReported: memoryReported !== false && Array.isArray(siteMemory) && Array.isArray(procedures),
+    profiles: [...sites].sort(([a], [b]) => a.localeCompare(b)).map(([site, origins]) => ({ site,
+      origins: [...origins.values()].sort((a, b) => a.origin.localeCompare(b.origin)).map(row => ({ ...row,
+        procedures: row.procedures?.sort((a, b) => (b.recordedAt ?? 0) - (a.recordedAt ?? 0)) ?? null,
+      })),
+    })) };
+}
+
 // The Engine tab's pages in the Protocolis UI (owner, 26 Oct 2026: no page of one or two rows). Each lists its
 // groups in order; the TUI keeps one scrolling list of these groups.
 export const ENGINE_PAGES = Object.freeze([
@@ -254,14 +298,14 @@ function fastProbeMessage(answer, config) {
 // OAUTH16: the identity registry's browser accounts (never API clients), read passively: the running kernel's own
 // answer or its saved registry. No vault is opened, no daemon or browser started.
 // ACCOUNTORDER: `withAccountId` adds each account's vault entry id, so the app can find its own account in the order.
-export async function savedOAuthAccounts({ env = process.env, read = readIdentityKernelStatus, withAccountId = false } = {}) {
+function accountKernelOptions(env) {
   const state = env.EXP239_STATE_ROOT ?? loadApcSettings({ env }).engine.stateRoot;
   const root = env.APC_IDENTITY_STATE_ROOT ?? (state ? path.join(state, 'identity-kernel') : null);
-  const status = await read({ passive: true, ...(root ? { stateRoot: root } : {}) });
-  return (Array.isArray(status?.identities) ? status.identities : []).filter(row => {
-    if (!OAUTH_DEFAULT_PROVIDERS.includes(row?.provider) || row.profileKind === 'api') return false;
-    try { return row.id === identityIdForAccount(row.provider, row.accountId); } catch { return false; }
-  }).map(row => ({ identityId: row.id, provider: row.provider, label: row.label || 'Saved account', ...(withAccountId ? { accountId: row.accountId } : {}) }));
+  return root ? { stateRoot: root } : {};
+}
+export async function savedOAuthAccounts({ env = process.env, read = readIdentityKernelStatus, withAccountId = false } = {}) {
+  const status = await read({ passive: true, ...accountKernelOptions(env) });
+  return accountOrderRegistryRows(status).map(({ accountId, ...row }) => withAccountId ? { ...row, accountId } : row);
 }
 export function settingsView(options = {}) {
   const settings = loadApcSettings(options), replay = loadReplaySettings(options);
@@ -378,10 +422,11 @@ function prepareLoginAttachment(input, protect) {
   } finally { bytes?.fill(0); }
 }
 
-async function body(req, clearBuffers = false) {
+async function body(req, clearBuffers = false, limit = BODY_LIMIT) {
+  const tooLarge = () => failure(413, 'body_too_large', limit === BODY_LIMIT ? 'JSON body exceeds 64 KiB.' : 'Document request too large.');
   if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json')
     throw failure(415, 'unsupported_media_type', 'Use content-type: application/json.');
-  if (Number(req.headers['content-length']) > BODY_LIMIT) throw failure(413, 'body_too_large', 'JSON body exceeds 64 KiB.');
+  if (Number(req.headers['content-length']) > limit) throw tooLarge();
   const chunks = []; let size = 0;
   const release = () => {
     if (clearBuffers) for (const chunk of chunks) chunk.fill(0);
@@ -391,14 +436,14 @@ async function body(req, clearBuffers = false) {
   const raw = await new Promise((resolve, reject) => {
     req.on('data', chunk => {
       size += chunk.length;
-      if (size > BODY_LIMIT) {
+      if (size > limit) {
         if (clearBuffers) chunk.fill(0);
         release();
-        reject(failure(413, 'body_too_large', 'JSON body exceeds 64 KiB.'));
+        reject(tooLarge());
       } else chunks.push(chunk);
     });
     req.on('end', () => {
-      if (size > BODY_LIMIT) return;
+      if (size > limit) return;
       const bytes = Buffer.concat(chunks);
       try { resolve(bytes.toString('utf8')); }
       finally { if (clearBuffers) bytes.fill(0); release(); }
@@ -640,14 +685,16 @@ export async function startViewerApi({ env = process.env, backend = createSessio
   };
   const routes = {
     '/v1/health': ['GET'], '/v1/crypto/argon2': ['POST'], '/v1/vault/recover': ['POST'], '/v1/sessions': ['GET'], '/v1/sessions/action': ['POST'], '/v1/sessions/view': ['POST'],
-    '/v1/site-memory/forget': ['POST'], '/v1/procedures/forget': ['POST'], '/v1/accounts/sites': ['GET'],
+    '/v1/site-profiles/draft': ['POST'], '/v1/site-profiles/reviewed-map': ['PUT', 'DELETE'],
+    '/v1/site-profiles': ['GET'], '/v1/site-memory/forget': ['POST'], '/v1/procedures/forget': ['POST'], '/v1/accounts/sites': ['GET'],
     '/v1/accounts/order': ['GET'], '/v1/accounts/order/view': ['POST'], '/v1/accounts/order/move': ['POST'], '/v1/accounts/order/forget': ['POST'],
-    '/v1/settings': ['GET', 'PATCH'], '/v1/settings/pin': ['PUT'], '/v1/settings/fast-key': ['PUT'], '/v1/settings/fast-key-check': ['POST'], '/v1/settings/openrouter-key': ['PUT'], '/v1/settings/openrouter-key-check': ['POST'], '/v1/settings/handback-models': ['GET'], '/v1/settings/proxy-auth': ['PUT'], '/v1/settings/cloud-key': ['PUT'], '/v1/settings/cloud-check': ['POST'], '/v1/relay': ['GET'], '/v1/relay/approve': ['POST'], '/v1/relay/forget-payment': ['POST'],
+    '/v1/settings/graphical': ['GET', 'PATCH'], '/v1/settings': ['GET', 'PATCH'], '/v1/settings/pin': ['PUT'], '/v1/settings/fast-key': ['PUT'], '/v1/settings/fast-key-check': ['POST'], '/v1/settings/openrouter-key': ['PUT'], '/v1/settings/openrouter-key-check': ['POST'], '/v1/settings/handback-models': ['GET'], '/v1/settings/proxy-auth': ['PUT'], '/v1/settings/cloud-key': ['PUT'], '/v1/settings/cloud-check': ['POST'], '/v1/relay': ['GET'], '/v1/relay/approve': ['POST'], '/v1/relay/forget-payment': ['POST'],
     ...(ApCBrokerVault.supportsOwnerLoginSites ? { '/v1/vault/login-sites': ['POST'] } : {}),
+    ...(ApCBrokerVault.supportsDocumentation ? { '/v1/vault/document': ['POST'] } : {}),
     '/v1/vault/edits': ['POST'], '/v1/vault/site-lock': ['POST'], '/v1/vault': ['GET'], '/v1/vault/file': ['GET', 'PUT'], '/v1/vault/key-file': ['GET'], '/v1/vault/recovery-salts': ['GET'], '/v1/failures': ['GET'], '/v1/failures/log': ['POST'],
   };
   const handle = async (req, res, { viaSocket = false } = {}) => {
-    res.setHeader('Cache-Control', ['/v1/failures', '/v1/failures/log', '/v1/relay', '/v1/relay/approve', '/v1/relay/forget-payment', '/v1/settings/pin', '/v1/settings/fast-key', '/v1/settings/fast-key-check', '/v1/settings/openrouter-key', '/v1/settings/openrouter-key-check', '/v1/settings/proxy-auth', '/v1/settings/cloud-key', '/v1/settings/cloud-check'].includes(req.url?.split('?')[0]) ? 'no-store' : 'private, no-cache');
+    res.setHeader('Cache-Control', ['/v1/site-profiles', '/v1/site-profiles/draft', '/v1/site-profiles/reviewed-map', '/v1/failures', '/v1/failures/log', '/v1/relay', '/v1/relay/approve', '/v1/relay/forget-payment', '/v1/settings/pin', '/v1/settings/fast-key', '/v1/settings/fast-key-check', '/v1/settings/openrouter-key', '/v1/settings/openrouter-key-check', '/v1/settings/proxy-auth', '/v1/settings/cloud-key', '/v1/settings/cloud-check'].includes(req.url?.split('?')[0]) ? 'no-store' : 'private, no-cache');
     res.setHeader('Vary', 'Origin');
     try {
       // The Host rule guards the TCP listener against DNS rebinding; a Unix socket has no host to rebind.
@@ -727,6 +774,21 @@ export async function startViewerApi({ env = process.env, backend = createSessio
       if (mutation && route !== '/v1/sessions/action') trackMutation();
       const hasBody = Number(req.headers['content-length']) > 0 || req.headers['transfer-encoding'] !== undefined;
       const vaultUpload = route === '/v1/vault/file' && req.method === 'PUT';
+      // Only this authenticated local route needs space for one base64 image.
+      // Keep the 64 KiB ceiling on all generic edits and settings requests.
+      if (route === '/v1/vault/document' && req.method === 'POST') {
+        res.setHeader('Cache-Control', 'no-store');
+        if (req.url !== route || viaSocket) throw failure(400, 'invalid_request', 'Use the local document editor.');
+        const input = await body(req, true, 4 * Math.ceil(MAX_PROFILE_DOCUMENT_BYTES / 3) + 4096);
+        if (!Object.hasOwn(input, 'document') || Object.keys(input).length !== 3)
+          throw failure(400, 'invalid_request', 'Invalid document request.');
+        return reply(res, 200, await ApCBrokerVault.commitViewerFields({ ...input, edits: [] }, { env, localDocument: true }));
+      }
+      if (mutation && (route === '/v1/site-profiles/draft' || route === '/v1/site-profiles/reviewed-map')) {
+        if (req.url !== route) throw failure(400, 'invalid_request', 'Site profiles take no query parameters.');
+        const request = await body(req, true, route === '/v1/site-profiles/draft' ? DRAFT_BODY_LIMIT : BODY_LIMIT);
+        return reply(res, 200, await reviewNavigation(env, req.method, request));
+      }
       const input = !vaultUpload && (hasBody || ['POST', 'PATCH', 'PUT'].includes(req.method)) ? await body(req, route === '/v1/vault/edits') : null;
       if (req.method === 'OPTIONS') {
         res.setHeader('Allow', [...methods, 'OPTIONS'].join(', '));
@@ -759,7 +821,19 @@ export async function startViewerApi({ env = process.env, backend = createSessio
         }
         if (route === '/v1/vault/edits') {
           if (req.url !== route) throw failure(400, 'invalid_request', 'Vault edits do not accept query parameters.');
-          return reply(res, 200, await ApCBrokerVault.commitViewerFields(input, { env, prepareLoginAttachment, planEntryMetadata: entryMetadataWriter }));
+          const saved = await ApCBrokerVault.commitViewerFields(input, { env, prepareLoginAttachment, planEntryMetadata: entryMetadataWriter });
+          if (input.linkAccount) {
+            // Publish only the durable identity, never a username, password or sign-in command.
+            const { provider, identityId, accountId } = saved;
+            let registered = false;
+            try {
+              const result = await identityKernelRequest({ op: 'register', provider, identityId, accountId, profileKind: 'browser' },
+                { ...accountKernelOptions(env), noRestart: true });
+              registered = result?.ok === true && result.identity?.id === identityId && result.identity.accountId === accountId;
+            } catch { /* The alias is saved even if the registry is unavailable. Don't repeat the write. */ }
+            return reply(res, 200, { ok: true, rev: saved.rev, accountId, registered });
+          }
+          return reply(res, 200, saved);
         }
         if (route === '/v1/vault/site-lock') {
           if (req.url !== route) throw failure(400, 'invalid_request', 'Site lock requests do not accept query parameters.');
@@ -840,6 +914,13 @@ export async function startViewerApi({ env = process.env, backend = createSessio
           throw failure(400, 'invalid_request', 'Send {"mode": "on"} or {"mode": "off"}.');
         return reply(res, 200, await failures.setMode(input.mode));
       }
+      if (route === '/v1/site-profiles') {
+        if (req.url !== route) throw failure(400, 'invalid_request', 'Site profiles take no query parameters.');
+        let view;
+        try { view = siteProfilesView(await backend.siteInventory?.(), reviewedNavigation(env)); }
+        catch { throw failure(503, 'site_profiles_unavailable', 'Local site profiles could not be read.'); }
+        return reply(res, 200, view);
+      }
       if (route === '/v1/sessions') {
         const view = sessionsView(await backend.snapshot()), etag = `"${view.version}"`;
         res.setHeader('ETag', etag);
@@ -907,6 +988,10 @@ export async function startViewerApi({ env = process.env, backend = createSessio
         try { moveAccountOrder({ provider: input.provider, identityId: input.identityId, to: input.to, before: input.before, after: input.after, top: input.top, first: input.first, listed }, settingsOptions); }
         catch (error) { throw refused(error); }
         return reply(res, 200, await orderReply());
+      }
+      if (route === '/v1/settings/graphical') {
+        res.setHeader('Cache-Control', 'no-store');
+        return reply(res, 200, { values: req.method === 'GET' ? loadGraphicalSettings(settingsOptions) : setGraphicalSettings(input, settingsOptions) });
       }
       if (route === '/v1/settings/handback-models') return reply(res, 200, await listHandbackModels({ fetchImpl }));
       if (route === '/v1/settings' && req.method === 'GET') return reply(res, 200, await settingsReply());

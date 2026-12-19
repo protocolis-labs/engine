@@ -22,8 +22,10 @@ import { brokerDisplaySite, brokerLockSite, brokerReservedField } from './apc-br
 import { acquireBindingLock, boundVaultId, brokerStateRoot, loadBinding } from './apc-broker-binding.mjs';
 import { insideVaultKeyStore } from './apc-protected-paths.mjs';
 import { VaultKey } from './apc-vault-key.mjs';
+import { ADDRESS_PLACE_PARTS, planCardBillingAddresses } from './pure/address-suggestions.mjs';
 import { acquireVaultWriteLock, assertVaultFence, vaultFenceTarget } from './apc-vault-fence.mjs';
-import { MAX_PROFILE_DOCUMENT_BYTES, PROFILE_PURGED_FIELD, PROFILE_TYPE, latestProfileEvents, nextProfileEventAt, parseProfileMarker, profileEntryFloor, isProfileType, profileDocument,
+import { DOCUMENTATION, DOCUMENT_KIND_FIELD, documentImageName, documentKind, isDocumentType, PROFILE_FOLDER,
+  MAX_PROFILE_DOCUMENT_BYTES, PROFILE_PURGED_FIELD, PROFILE_TYPE, latestProfileEvents, nextProfileEventAt, parseProfileMarker, profileEntryFloor, isProfileType, profileDocument,
   profileDocumentKey, profileDocumentName, profileDocumentOf, profileMarkerText, profileMimeOf, pruneProfileEvents, removedProfileKeys } from './pure/profile-schema.mjs';
 
 const require = createRequire(import.meta.url);
@@ -571,6 +573,7 @@ export class ApCBrokerVault {
   #siteSaving = null; // the use record's save while it holds the vault's write lock
 
   static get supportsEntryMetadata() { return !isHosted(); }
+  static get supportsDocumentation() { return !isHosted(); }
   static get supportsLoginAttachments() { return !isHosted(); }
 
   static get supportsOwnerLoginSites() { return !isHosted(); }
@@ -859,11 +862,14 @@ export class ApCBrokerVault {
       && Object.keys(obj).length === keys.length && keys.every(k => Object.hasOwn(obj,k));
     const cell = v => v === null || (objectKeys(v, ['value','protected']) && typeof v.protected === 'boolean'
       && typeof v.value === 'string' && v.value.length <= 8192);
-    const extras = ['creates','placements','rekey'].filter(k => input && Object.hasOwn(input,k));
+    const extras = ['creates','placements','rekey','importCardAddresses'].filter(k => input && Object.hasOwn(input,k));
     if (typeof options.prepareLoginAttachment === 'function' && ApCBrokerVault.supportsLoginAttachments
         && input && Object.hasOwn(input, 'attachment')) extras.push('attachment');
     if (typeof options.planEntryMetadata === 'function' && ApCBrokerVault.supportsEntryMetadata
         && input && Object.hasOwn(input, 'metadata')) extras.push('metadata');
+    if (input && Object.hasOwn(input, 'linkAccount')) extras.push('linkAccount');
+    if (options.localDocument === true && ApCBrokerVault.supportsDocumentation && input && Object.hasOwn(input, 'document'))
+      extras.push('document');
     const has = k => extras.includes(k);
     const proofShape = s => typeof s === 'string' && /^[A-Za-z0-9+/]{43}=$/u.test(s);
     const opId = s => typeof s === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u.test(s);
@@ -872,7 +878,8 @@ export class ApCBrokerVault {
         || (!input.edits.length && !extras.length)
         || (has('creates') && (!Array.isArray(input.creates) || !input.creates.length || input.creates.length > 32))
         || (has('placements') && (!Array.isArray(input.placements) || !input.placements.length || input.placements.length > 128))
-        || ((has('attachment') || has('metadata')) && (extras.length !== 1 || input.edits.length))
+        || ((has('document') || has('attachment') || has('metadata') || has('importCardAddresses')) && (extras.length !== 1 || input.edits.length))
+        || (has('importCardAddresses') && input.importCardAddresses !== true)
         || (has('rekey') && (extras.length !== 1 || input.edits.length || !objectKeys(input.rekey,['operation','nextHash'])
           || !opId(input.rekey.operation) || !proofShape(input.rekey.nextHash) || input.rekey.nextHash === input.passwordHash)))
       refuse(400,'invalid_request','Invalid vault edit request.');
@@ -892,6 +899,13 @@ export class ApCBrokerVault {
     const ids = new Set(), operations = new Set();
     const uuid = id => typeof id === 'string' && /^[A-Za-z0-9+/]{22}==$/u.test(id)
       && Buffer.from(id,'base64').toString('base64') === id && id !== 'AAAAAAAAAAAAAAAAAAAAAA==';
+    if (has('linkAccount')) {
+      const link = input.linkAccount;
+      if (extras.length !== 1 || input.edits.length || !objectKeys(link, ['provider','credentialEntryId','rev'])
+          || !['google','microsoft','github'].includes(link.provider) || !uuid(link.credentialEntryId)
+          || typeof link.rev !== 'string' || !/^[a-f0-9]{64}$/u.test(link.rev))
+        refuse(400,'invalid_request','Invalid account link.');
+    }
     for (const c of creates) {
       if (!objectKeys(c,['entry','parent','operation','fields','tags','icon']) || !uuid(c.entry) || !uuid(c.parent)
           || !opId(c.operation)
@@ -961,6 +975,55 @@ export class ApCBrokerVault {
         refuse(403,'vault_unlock_failed','Vault edit refused: this session cannot unlock the current vault. Your edits remain unsaved. Reopen it before saving.');
       }
       vault.#backupStateRoot = brokerStateRoot(options);
+      if (has('linkAccount')) {
+        // Only link the saved login the person saw. No caller-supplied fields, secrets, origins or folders.
+        const { provider, credentialEntryId, rev } = input.linkAccount;
+        if (rev !== vault.#loadedDigest) refuse(409,'vault_changed','The saved login may have changed.');
+        const matches = vault.#allEntries().filter(entry => entry.uuid.id === credentialEntryId);
+        const login = matches.length === 1 ? vault.#descriptor(matches[0]) : null;
+        if (!login || ![null,'login'].includes(login.type) || login.pending || login.siteLocked
+            || login.hiddenFromAgent || vault.#agentOwned(matches[0]) || login.capturedFields.length
+            || vault.fieldIsEmpty(credentialEntryId, 'Password')
+            || login.fields.some(({label}) => ['client id','client secret','refresh token'].includes(label.trim().toLowerCase())))
+          refuse(400,'vault_edit_refused','Choose an active saved login.');
+        const { createBrokerOAuthFlow } = await import('./apc-broker-oauth-flow.mjs');
+        const latest = loadBinding(options);
+        if (boundVaultId(latest) !== input.boundVaultId || !latest.writable)
+          refuse(409,'vault_changed','The writable binding changed.');
+        // saveAccount validates provider/site binding, checks duplicates, and owns the fixed OAuth path.
+        const flow = createBrokerOAuthFlow({ getVault: () => vault, settingsOptions: { env: options.env },
+          accountSaveOptions: { expectedDigest: rev, syncDirectory: true, ...personSaveOptions(pass) } });
+        const { accountId, identityId } = await flow.saveAccount({ provider, credentialEntryId });
+        return { ok:true, rev:vault.#loadedDigest, accountId, identityId, provider };
+      }
+      if (has('document')) {
+        // One create-only operation: no caller-supplied entry, folder, binary
+        // name or profile slot. A stale snapshot (including a replay) cannot
+        // create a second copy. The ordinary viewer writer owns the fence.
+        const doc = input.document;
+        const invalid = () => refuse(400, 'invalid_request', 'Choose a document type, name and supported image.');
+        if (!objectKeys(doc, ['kind', 'title', 'bytes', 'rev', 'hash']) || !documentKind(doc.kind)
+            || typeof doc.title !== 'string' || !doc.title || doc.title !== doc.title.trim() || doc.title.length > 128
+            || /[\p{Cc}\p{Cs}]/u.test(doc.title) || typeof doc.bytes !== 'string'
+            || doc.bytes.length > 4 * Math.ceil(MAX_PROFILE_DOCUMENT_BYTES / 3)) invalid();
+        if (doc.rev !== vault.#loadedDigest) refuse(409, 'vault_changed', 'Refresh the vault before adding a document.');
+        const bytes = Buffer.from(doc.bytes, 'base64');
+        try {
+          const name = documentImageName(bytes);
+          if (!name || bytes.toString('base64') !== doc.bytes || createHash('sha256').update(bytes).digest('hex') !== doc.hash) invalid();
+          const folder = vault.ensureFolder(`${PROFILE_FOLDER}/${DOCUMENTATION.title}`);
+          // Never create inside a recycled group with a colliding name.
+          vault.#folderById(folder.uuid.id);
+          const entry = vault.#db.createEntry(folder);
+          entry.fields.clear();
+          entry.fields.set('APC Type', DOCUMENTATION.type);
+          entry.fields.set('Title', protectedValue(doc.title));
+          entry.fields.set(DOCUMENT_KIND_FIELD, protectedValue(doc.kind));
+          entry.binaries.set(name, await vault.#protectedDocumentBinary(bytes));
+          await vault.save({ expectedDigest: doc.rev, syncDirectory: true, ...personSaveOptions(pass) });
+          return { ok: true, entry: entry.uuid.id, rev: vault.#loadedDigest };
+        } finally { bytes.fill(0); }
+      }
       if (has('metadata')) {
         if (!uuid(input.metadata?.entry)) refuse(400, 'invalid_request', 'Invalid entry metadata.');
         const entry = vault.#allEntries().find(candidate => candidate.uuid.id === input.metadata.entry);
@@ -998,6 +1061,16 @@ export class ApCBrokerVault {
           await vault.save({expectedDigest:vault.#loadedDigest, syncDirectory:true, ...personSaveOptions(pass)});
         }
         return {ok:true, index:0, rev:vault.#loadedDigest};
+      }
+      if (has('importCardAddresses')) {
+        const made = await vault.#saveCardBillingAddresses(() => {
+          const latest = loadBinding(options);
+          if (boundVaultId(latest) !== input.boundVaultId || !latest.writable)
+            refuse(409,'vault_changed','The writable binding changed.');
+        }, personSaveOptions(pass));
+        if (made) return made;
+        await acknowledge();
+        return {ok:true,made:0,rev:vault.#loadedDigest};
       }
       if (next) {
         // Keep the authenticated key-file factor and existing KDF settings. No
@@ -1054,7 +1127,10 @@ export class ApCBrokerVault {
       }
       const touched = new Set();
       for (const [index, e] of input.edits.entries()) {
-        const entry = vault.#entryById(e.entry), current = entry.fields.get(e.field);
+        // The person may rename a document, never change its type or add
+        // login fields. Keep its title protected through generic edits.
+        const rename = e.field === 'Title' && e.after !== null && !e.makePlain;
+        const entry = vault.#entryById(e.entry, { includeDocuments: rename }), current = entry.fields.get(e.field);
         const same = v => withVaultCustodyRead('viewer field comparison', () => sameVaultValue(current,stored(v)));
         const protectedNow = current instanceof kdbxweb.ProtectedValue;
         const before = e.before;
@@ -1079,12 +1155,12 @@ export class ApCBrokerVault {
         const db = vault.#db;
         const bin = vault.#recycleBinGroup();
         const unavailable = () => refuse(409,'vault_changed','Vault changed: the entry or its folder no longer matches. Your edits remain unsaved.');
-        const active = vault.#allEntries().find(e => e.uuid.id === p.entry);
+        const active = vault.#allEntries({ includeDocuments: p.kind === 'trash' }).find(e => e.uuid.id === p.entry);
         if (p.kind === 'trash') {
           if (!vault.hasRecycleBin() || !bin || bin === db.getDefaultGroup() || bin.uuid.id !== p.to) unavailable();
           if (!active && bin.entries.some(e => e.uuid.id === p.entry)) continue;
           if (!active || active.parentGroup?.uuid.id !== p.from) unavailable();
-          vault.removeEntry(p.entry);
+          db.remove(active, true);
         } else {
           // Both the destination and the entry must still be active. Never
           // recreate a deleted group or move an entry back out of the bin.
@@ -1491,6 +1567,56 @@ export class ApCBrokerVault {
   /** Engine-side typed port. Never return this port or its private snapshots
    * to an agent. The caller owns the release evaluation and owner decision.
    * No raw database, credential, generic field name, or raw vault PUT. */
+  async #saveCardBillingAddresses(valid, saveOptions = {}) {
+    // The marker is private KDBX metadata. Publish it with the addresses, so
+    // a retry won't silently restore a derived item the person deleted.
+    const marker = 'apc.card-address-import.v1';
+    const before = this.#db.meta.customData.get(marker)?.value;
+    let handled = [];
+    const invalid = () => fail('broker_card_address_import_state','Invalid card-address import state.');
+    if (before !== undefined) {
+      try { handled = JSON.parse(before); } catch { invalid(); }
+      if (!Array.isArray(handled) || handled.length > 4096 || handled.some(id => typeof id !== 'string' || !/^[A-Za-z0-9+/]{22}==$/u.test(id))) invalid();
+    }
+    const lockDigest = () => this.#digestOf(JSON.stringify(this.#readSiteLockDecisions()));
+    const locks = lockDigest();
+    const recheck = () => {
+      valid();
+      if (lockDigest() !== locks) fail('broker_revision_conflict','The vault site locks changed.');
+    };
+    const cards = [], entries = [];
+    const valueOf = (row, label) => withVaultCustodyRead('vault-owned billing address import', () => {
+      const cell = this.#entryById(row.id).fields.get(label);
+      return cell instanceof kdbxweb.ProtectedValue ? cell.getText() : typeof cell === 'string' ? cell : '';
+    });
+    for (const row of this.list().entries) {
+      if (row.type !== 'card' && row.type !== 'address') continue;
+      // Do not reclassify site-locked or private card values into an unbound address.
+      const fields = personalFieldChoices(row.type, row.fields, row.confirmedFields);
+      const readRefused = row.siteLocked || row.hiddenFromAgent || row.pending;
+      if (row.type === 'card') {
+        const label = fields.get('billing address');
+        // Inbound capture and agent-added origins have their own release
+        // restrictions. Do not launder those values through a new entry.
+        if (!readRefused && !row.agentOrigin && label && !row.capturedFields.includes(label)) {
+          cards.push({ id:row.id, type:'card', billing:valueOf(row,label) });
+        }
+      } else entries.push({ type:'address', readRefused, fields:readRefused ? {} : Object.fromEntries(ADDRESS_PLACE_PARTS
+        .filter(part => fields.has(part)).map(part => [part,valueOf(row,fields.get(part))])) });
+    }
+    const plan = planCardBillingAddresses({cards,entries,handledSourceIds:handled,writable:true});
+    if (!plan.handledSourceIds.length) return null;
+    const next = [...new Set([...handled,...plan.handledSourceIds])];
+    if (next.length > 4096) invalid();
+    const revision = this.#loadedDigest;
+    for (const {title,parts} of plan.creates) this.createEntry({type:'address',title,folder:'Profiles/Addresses',
+      tags:['from-card'],fields:Object.entries(parts).filter(([,value]) => value).map(([label,value]) => ({label,value,secret:true}))});
+    this.#db.meta.customData.set(marker,{value:JSON.stringify(next),lastModified:new Date()});
+    recheck();
+    await this.save({expectedDigest:revision,syncDirectory:true,...saveOptions,[TIDY_PUBLISH]:recheck});
+    return {ok:true,made:plan.creates.length,rev:this.#loadedDigest};
+  }
+
   personTidyStore({env=process.env}={}) {
     const live=this;
     const deny=(code='broker_tidy_ineligible')=>fail(code,'This tidy was not applied.');
@@ -1545,6 +1671,10 @@ export class ApCBrokerVault {
         const refreshed=await v.refresh({requireReadable:true,discardPending:true});if(refreshed.unreadable)deny('broker_locked');valid();
         return await fn(v,id,valid);
       }finally{if(v.#open)v.lock();unlock();}
+    });
+    const importCardAddresses = () => inside(async (v, _binding, valid) => {
+      const result = await v.#saveCardBillingAddresses(valid);
+      return {ok:true,made:result?.made ?? 0};
     });
     const parseRecord=(v,binding,id,foreignOk=false)=>{
       if(!safeId(id))deny();const cell=v.#db.meta.customData.get(receiptKey(id));if(!cell)return null;
@@ -1608,6 +1738,7 @@ export class ApCBrokerVault {
     const stamp=(binding,id,nonce,digest)=>createHmac('sha256',Buffer.from(nonce,'hex')).update(JSON.stringify([binding,id,digest])).digest('hex');
     return Object.freeze({
       prepareLogin,
+      importCardAddresses,
       inspect:(entryId,changes,id)=>inside((v,binding)=>{if(!safeId(id))deny();const prior=parseRecord(v,binding,id,true);
         return {binding,prior:prior?{requestHash:prior.requestHash,undone:prior.undone===true,foreign:prior.foreign===true,changeCount:prior.diff.length}:null,...snapshot(v,entryId,changes)};}),
       commit:(expected,changes,op,revalidate)=>inside(async(v,binding,valid)=>{
@@ -2636,7 +2767,7 @@ export class ApCBrokerVault {
     const bin = this.#recycleBinGroup();
     const out = [];
     const walk = group => {
-      out.push(...group.entries);
+      out.push(...group.entries.filter(entry => !this.#privateDocument(entry)));
       for (const child of group.groups) walk(child);
     };
     if (bin) walk(bin);
@@ -2932,6 +3063,10 @@ export class ApCBrokerVault {
     return entry;
   }
 
+  #protectedDocumentBinary(bytes) {
+    return this.#db.createBinary(kdbxweb.ProtectedValue.fromBinary(bytes));
+  }
+
   async setProfileDocument(entryId, { document, name, mimeType, bytes } = {}) {
     this.#requireOpen();
     const entry = this.#profileEntry(entryId);
@@ -2946,7 +3081,7 @@ export class ApCBrokerVault {
     if (!data || data.byteLength === 0 || data.byteLength > MAX_PROFILE_DOCUMENT_BYTES) {
       fail('broker_document_size', `a document is 1 byte to ${MAX_PROFILE_DOCUMENT_BYTES / 1024 / 1024} MB`);
     }
-    const binary = await this.#db.createBinary(kdbxweb.ProtectedValue.fromBinary(data));
+    const binary = await this.#protectedDocumentBinary(data);
     // A slot holds one file: replacing a JPEG with a PDF must not leave both.
     let replaced = false;
     if (slot) for (const existing of [...entry.binaries.keys()]) if (profileDocumentOf(existing) === slot.id) replaced = this.#purgeProfileDocument(entry, existing) || replaced;
@@ -3007,10 +3142,17 @@ export class ApCBrokerVault {
     });
   }
 
-  #allEntries() {
+  // Exclude these before *any* broker lookup, including exact UUID and
+  // recycle-bin lookups. A missing/edited type alone must not promote an
+  // image to an inline profile attachment or login.
+  #privateDocument(entry) {
+    return entry.fields.has(DOCUMENT_KIND_FIELD) || isDocumentType(this.#plainField(entry, 'APC Type'));
+  }
+
+  #allEntries({ includeDocuments = false } = {}) {
     const out = [];
     const walk = group => {
-      out.push(...group.entries);
+      for (const entry of group.entries) if (includeDocuments || !this.#privateDocument(entry)) out.push(entry);
       for (const child of group.groups) {
         // The recycle bin is not part of the active surface: trashed
         // entries must not resolve refs or appear in listings.
@@ -3041,8 +3183,8 @@ export class ApCBrokerVault {
     return personalEntryType(this.#plainField(entry, 'APC Type')) !== null;
   }
 
-  #entryById(id) {
-    const entry = this.#allEntries().find(candidate => candidate.uuid.id === id);
+  #entryById(id, options) {
+    const entry = this.#allEntries(options).find(candidate => candidate.uuid.id === id);
     if (!entry) fail('broker_entry_absent', 'no entry with that id');
     return entry;
   }
@@ -3159,7 +3301,7 @@ export class ApCBrokerVault {
       for (const child of this.#activeChildren(group)) {
         const childPath = [...segments, child.name];
         folders.push(frozen({ id: child.uuid.id, name: child.name, path: Object.freeze(childPath), parentId: group.uuid.id,
-          entries: child.entries.length, subgroups: this.#activeChildren(child).length }));
+          entries: child.entries.filter(entry => !this.#privateDocument(entry)).length, subgroups: this.#activeChildren(child).length }));
         walk(child, childPath);
       }
     };
