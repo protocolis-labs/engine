@@ -204,7 +204,7 @@ export function createSessionsTabBackend({ env = process.env, now = Date.now, di
       const replayEnabled = resolveReplayMode({ env, warn: () => {} }).mode !== 'off';
       // 1.0.0 (a reviewer's boundary): memory-only sites are not maps, so remembered pages establish no Site mapping row.
       const adapters = siteAdapters({ operations: Array.isArray(operations) ? operations : [], siteMemory: [], procedures, replayEnabled, checklists: adapterChecklists });
-      return { activities, siteMemory, adapters, openLabels: siteMemoryOpenLabels(memoryOptions()), running: running.sort((a, b) => a.label.localeCompare(b.label)), accounts: accountRows, closed, procedures, at: now() };
+      return { activities, siteMemory, adapters, openLabels: siteMemoryOpenLabels(memoryOptions(), { forDisplay: true }), running: running.sort((a, b) => a.label.localeCompare(b.label)), accounts: accountRows, closed, procedures, at: now() };
     },
     async forget(origin, kind, all = false) { return forgetSiteMemory({ ...memoryOptions(), origin, kind, all }); },
     async forgetProcedure(row) { return forgetSiteMemory({ ...memoryOptions(), origin: row.site, kind: 'procedures', procedure: { label: row.sessionLabel, id: row.procedureId } }); },
