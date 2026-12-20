@@ -238,6 +238,7 @@ import { exploreReplyShape, exploreGateEnd } from '../../../src/pure/explore-rep
 // Compile the CHECKED check now, when the owner starts, not in an agent's first finish.
 warmFinishCheck();
 import { createTaskAttemptRecorder, collectTaskReport, projectTaskDoneReport } from '../../../src/task-report.mjs';
+import { createWriteEvidence } from '../../../src/apc-write-evidence.mjs';
 import { createRecipeOwner } from '../../../src/apc-recipe-owner.mjs';
 import { createRecipeStore } from '../../../src/apc-recipe-store.mjs';
 import { createConfirmMemory } from '../../../src/apc-confirm-memory.mjs'; // MEM29
@@ -6888,6 +6889,7 @@ function driveStartReset(command) {
   if (typeof journalTaskBound === 'function' && !journalTaskBound() && typeof createFinishActSummary === 'function'
     && typeof reportOffer !== 'undefined' && typeof reportAccepted !== 'undefined') {
     reportOffer = null; reportAccepted = null; taskJournalActs = createFinishActSummary();
+    if (typeof startAttemptRecord === 'function') startAttemptRecord();
     if (typeof reportEarlier !== 'undefined') reportEarlier = null;
   }
   driveStartOpen = false;
@@ -7239,6 +7241,7 @@ function reportAtActReply(command, payload, presentation) {
   // stood and offers nothing.)
   if (presentation?.command && !reportAdmitted.has(presentation.command)) return payload;
   const actFlags = journalActFlags(op, payload, witness);
+  if (!refused && typeof writeEvidence !== 'undefined') payload = writeEvidence.note(taskJournalActs, command, payload);
   // R-12: ONLY an act positively refused before input (both journal facts) leaves the stationary drag's record standing.
   // Input delivered, or delivery not known (a generic error, a timeout): everything that stood is gone.
   if (actFlags && actFlags.refusedBeforeInput === true && actFlags.inputDelivered === false) {
@@ -7833,7 +7836,16 @@ function resetDriveTaskState(reason = 'task_reset') {
 }
 const EVENT_RECORD_READS = new Set(['extract', 'find', 'read', 'describe', 'verify', 'finish', 'screenshot', 'image', 'scroll',
   'taskReport', 'taskContract', 'status', 'help', 'document', 'journal', 'ariaRegion', 'readData', 'waitFor', 'settle']);
-const taskAttemptRecorder = createTaskAttemptRecorder();
+let taskAttemptRecorder = createTaskAttemptRecorder();
+function startAttemptRecord() { taskAttemptRecorder = createTaskAttemptRecorder(); }
+// A final taskReport can be requested after retirement. Keep that receipt until
+// another task starts, but never import a previous task's sends into a new one.
+taskStateJoin({
+  clear() {}, // only reset at a new registration or binding, not at the final finish
+  snapshot() { return taskAttemptRecorder; },
+  restore(saved) { taskAttemptRecorder = saved; },
+});
+const writeEvidence = createWriteEvidence();
 // Host binding is disjoint from navigate's legacy ledger registration.
 const taskDoneSettings = createTaskDoneSettingsReader();
 const taskDonePorts = createTaskDonePorts({ registry: TASK_PROOF_REGISTRY });
@@ -7847,6 +7859,7 @@ const taskBinding = createTaskBinding({ onGeneration: () => {
   refineProven.clear(); refineSessionRules.clear(); refineSessionPages.clear();
   if (typeof taskStatesClear === 'function') taskStatesClear(); // C22's by-hand state, and every piece joined to it
   else if (typeof byHandReset === 'function') byHandReset();
+  if (typeof startAttemptRecord === 'function' && taskBinding.capture() !== null) startAttemptRecord();
   // The host binding lives in memory. Its first binding after owner recovery
   // may resume a task whose earlier counts died with the prior process.
   if (typeof journalHostRecoveryPending !== 'undefined' && journalHostRecoveryPending && taskBinding.capture() !== null) {
@@ -10023,6 +10036,7 @@ function respond(socket, payload, correlationId = null, presentation = null) {
     const replay = payload.end === 'finish_reported' && reportStands(reportAccepted)
       && reportAccepted.ref === presentation.command.report ? reportAccepted : null;
     const acts = replay?.reply.acts ?? reportActsWords(journalFinish.acts, journalFinish.route);
+    if (typeof writeEvidence !== 'undefined' && reportOfThisTask(presentation)) payload = writeEvidence.finish(taskJournalActs, payload);
     if (replay) replay.reply.acts = acts;
     payload = { ...payload, acts,
       // (The hint names the latest record; where only the stationary drag's stands, that one.)
@@ -10158,7 +10172,9 @@ function respond(socket, payload, correlationId = null, presentation = null) {
       // PROVIDERKEEP1112 D09 (the Benchmark seat's second finding): a finish or verify on an account page is recorded with
       // that page's revision, never the session page's: a session taskReport cannot count it as shown on the session page.
       const opPage = command?.[Symbol.for('apc.taskPage')];
-      taskAttemptRecorder.record(command, payload, { revision: opPage && opPage.lane === 'account' ? opPage.revision() : currentDescribeRevision() });
+      if (typeof reportOfThisTask !== 'function' || reportOfThisTask(presentation)) {
+        taskAttemptRecorder.record(command, payload, { revision: opPage && opPage.lane === 'account' ? opPage.revision() : currentDescribeRevision() });
+      }
     }
     // The context came from the native frame, after ordinary session admission.
     // Reject stale operation settlement; a navigation/reset during the command
@@ -12668,6 +12684,7 @@ async function handle(command, { brokerPermit = null, searchTyping = false } = {
         // TASKSTATEJOINS C (F5): and the per-task state another task (or none) left: a new task begins here.
         if (typeof taskStatesClear === 'function') taskStatesClear();
         taskLedger = registered;
+        if (typeof startAttemptRecord === 'function') startAttemptRecord();
         if (typeof markJournalStartNavigation === 'function') markJournalStartNavigation();
         if (typeof finalFinishObserver !== 'undefined') finalFinishObserver.admitLedger(taskLedger);
         if (typeof finalFinishLedgerCapture !== 'undefined') finalFinishLedgerCapture.remember(compiledTask);
@@ -12815,6 +12832,7 @@ async function handle(command, { brokerPermit = null, searchTyping = false } = {
       if (scopeDecision?.act === 'replace' && compiledTask !== null) {
         if (typeof resetDriveTaskState === 'function') resetDriveTaskState();
         taskLedger = { ...compiledTask, scope: scopeDecision.scope };
+        if (typeof startAttemptRecord === 'function') startAttemptRecord();
         if (typeof markJournalStartNavigation === 'function') markJournalStartNavigation();
         if (typeof finalFinishObserver !== 'undefined') finalFinishObserver.admitLedger(taskLedger);
         if (typeof finalFinishLedgerCapture !== 'undefined') finalFinishLedgerCapture.remember(compiledTask);
@@ -22367,6 +22385,12 @@ const server = createServer(socket => {
             recipeWrites.set(immediate, recipeState());
             back();
           } else if (replayMode !== 'off') recipeOwner.noteForeign(command, recipeState);
+          // Serialized and admitted, before any page input. A read or an
+          // unconfirmed finish is not permission to send a failed commit again.
+          if (typeof writeEvidence !== 'undefined') {
+            const held = writeEvidence.hold(taskJournalActs, command);
+            if (held) return held;
+          }
           // POPUP0104: "popup":"w1" makes the kept pop-up w1 the working page, for this op and those after it, before
           // anything reads or acts; "popup":"main" goes back to the main page. A name that is not kept acts nowhere.
           if (webContinuation) {

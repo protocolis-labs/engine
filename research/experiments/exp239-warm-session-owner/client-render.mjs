@@ -1143,6 +1143,13 @@ export function renderAnswer(op, answer, options = {}) {
     const { scanAfterLook, scanAfterKept, scanAfterId, ...rest } = answer; // (SCANPAIR: and the look's id)
     return renderAnswer(op, rest, options);
   }
+  if (answer?.writeEvidence?.outcome === 'unknown') {
+    const { writeEvidence, ...rest } = answer;
+    const input = writeEvidence.delivery === 'withheld' ? 'input withheld'
+      : writeEvidence.delivery === 'delivered' ? 'input delivered' : 'delivery uncertain';
+    const basis = op === 'finish' ? 'Page words only; write attempt: ' : '';
+    return `${basis}${input}; write not verified. Check the intended account, record and attempt; do not resend.\n${renderAnswer(op, rest, options)}`;
+  }
   // Closed engine metadata is never printed as generic JSON or page prose.
   // Keep the advisory after an existing view and before task guidance.
   if (answer && typeof answer === 'object' && Object.hasOwn(answer, 'freshness')) {

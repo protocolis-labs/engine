@@ -12,13 +12,13 @@
 // passed in (`deps`), so the whole op runs under test without a browser.
 
 import { routeNext } from './pure/route-order.mjs';
-import { assertBrokerEntrySite, brokerSite, sameBrokerSite } from './apc-broker-site.mjs';
+import { assertBrokerEntrySite, brokerSavedOrigin, brokerSite, sameBrokerSite } from './apc-broker-site.mjs';
 import { findBrokerEntries } from './apc-broker-find.mjs';
 import { PERSONAL_ENTRY_TYPES } from './apc-broker-personal.mjs';
 import { chooseSignInFields } from './apc-signin-fields.mjs';
 import { signInPersonNext } from './pure/person-can-solve.mjs';
 import { AGENT_EVAL_BEFORE_FILL, AGENT_EVAL_FILL_CODE } from './apc-broker-blind-fill-guard.mjs';
-import { demoteSignInLink, learnedSignInLinks, recordSignInLink, savedSiteWords, signInCandidates, signInLinkHost } from './apc-signin-links.mjs';
+import { demoteSignInLink, learnedSignInLinks, personSavedSites, recordSignInLink, savedSiteWords, signInCandidates, signInLinkHost } from './apc-signin-links.mjs';
 
 // OWNER DECISION 1 (DESIGN-FINAL.md section 9), the one switch: with Site binding OFF, a login the caller
 // NAMED whose saved site is another site than the form's. 'fill' is what the broker path does today (the
@@ -564,8 +564,8 @@ async function signInAttempt(command, deps, carry) {
     return fieldRefusal(choice, hostOf(surface.pageOrigin) ?? undefined, surface.pageOrigin);
   }
   frame = choice.frame;
-  const pageOrigin = surface.pageOrigin;
-  const formOrigin = frame.main ? pageOrigin : frame.origin;
+  let pageOrigin = surface.pageOrigin;
+  let formOrigin = frame.main ? pageOrigin : frame.origin;
   const site = hostOf(formOrigin) ?? 'this site';
 
   // ---- the login ----
@@ -591,7 +591,7 @@ async function signInAttempt(command, deps, carry) {
     }
     return refuse(resolved.refusal, { login: command.login, site, matches: resolved.matches, total: resolved.total, hints });
   }
-  const entry = resolved.entry;
+  let entry = resolved.entry;
   if (PERSONAL_ENTRY_TYPES.has(entry.type) || entry.type === 'oauth-profile') return refuse('login_not_a_login', { title: entry.title, kind: entry.type });
   const hasField = label => Array.isArray(entry.fields) && entry.fields.some(field => field?.label === label);
   if (!hasField('Password')) return refuse('login_incomplete', { title: entry.title, field: 'Password' });
@@ -655,7 +655,55 @@ async function signInAttempt(command, deps, carry) {
       error: `The broker refused this fill (${code}); ${steps.length ? `done so far: ${steps.join(', ')}` : 'nothing was typed'}. describe the page before calling signIn again.`,
       ...(answer.outcome === 'unknown' ? { retrySafe: false } : {}), secretExposed: false });
   };
-  const sameForm = (a, b) => a.frame.index === b.frame.index && (a.password?.selector ?? null) === (b.password?.selector ?? null)
+  // Only a deliberate Continue can move this attempt to a new destination. A stale
+  // selector retry or a later read of a lookalike form must never retarget a release.
+  const originalSite = savedSiteOf(entry);
+  const framePath = row => row.main ? [] : (row.chain ?? [row]).map(level => level.origin);
+  const samePath = (a, b) => {
+    const left = framePath(a), right = framePath(b);
+    return a.origin === b.origin && left.length === right.length && left.every((origin, i) => origin === right[i]);
+  };
+  const sameDestination = seen => seen.surface.pageOrigin === pageOrigin && samePath(seen.choice.frame, frame);
+  const destinationChanged = () => finish(reply('filled', { ok: false, code: 'signin_destination_changed',
+    error: 'The sign-in destination changed. APC stopped before sending the password.',
+    next: 'Check the current page and sign-in frame with the person before starting a new sign-in.' }));
+  const authorizeContinuation = next => {
+    if (sameDestination(next)) return true;
+    const page = next.surface.pageOrigin;
+    const receiver = next.choice.frame;
+    const form = receiver.main ? page : receiver.origin;
+    const path = [page, ...framePath(receiver)];
+    // A named login, a learned match, or binding being off is not consent to a
+    // redirect. Require the same saved login to cover the new destination. The
+    // broker still independently pins the whole target and checks the live form.
+    if (receiver.origin !== form || path.at(-1) !== form || path.some(origin => !brokerSite(origin)
+      || brokerSavedOrigin(origin) !== origin || deps.providerForOrigin?.(origin))) return false;
+    if (!vault.isOpen || deps.vault() !== vault) return false;
+    const current = vault.list().entries.find(row => row.id === entry.id);
+    if (!loginCapable(current) || savedSiteOf(current) !== originalSite
+      || (current.agentOrigin === true && brokerSavedOrigin(current.origin) !== form)) return false;
+    // A login may have two person-saved websites. Only a top-level handoff
+    // from its primary site to an exact extra URL can use that second site.
+    // Read the extra URLs uncached; proposals and learned links do not count.
+    let liveSettings;
+    try { liveSettings = deps.settings(); } catch { return false; }
+    if (typeof liveSettings?.siteBinding !== 'boolean' || typeof liveSettings.transferMode !== 'string') return false;
+    const extra = settings.siteBinding === false && liveSettings.siteBinding === false && current.agentOrigin !== true
+      && frame.main && receiver.main && sameBrokerSite(originalSite, pageOrigin)
+      && personSavedSites(vault, current, { stamp: null }).slice(1).some(url => brokerSavedOrigin(url) === form);
+    const check = signInSitePolicy({ entry: current, pageOrigin: page, formOrigin: form, siteBinding: !extra,
+      named: typeof command.login === 'string', namedLoginOnOtherSite: deps.namedLoginOnOtherSite });
+    if (!check.allowed || path.slice(1, -1).some(origin => !sameBrokerSite(current.origin, origin))) return false;
+    entry = current;
+    pageOrigin = page;
+    formOrigin = form;
+    login = { id: entry.id, title: entry.title, onSavedSite: check.onSavedSite };
+    // The original host never received the password. Do not teach it this login.
+    carry.learn = null;
+    return true;
+  };
+  const sameForm = (a, b) => a.frame.index === b.frame.index && samePath(a.frame, b.frame)
+    && (a.password?.selector ?? null) === (b.password?.selector ?? null)
     && (a.username?.selector ?? null) === (b.username?.selector ?? null);
   const stillSame = (a, b) => Boolean(a?.frame && b?.frame) && FILLABLE.has(a.kind) && sameForm(a, b);
   // READER REMEDY (17 Nov): what the page asked for, and what it said, at the look before a press, so that a look after
@@ -836,7 +884,7 @@ async function signInAttempt(command, deps, carry) {
     if (retried || !STALE_PIN.test(`${answer?.code ?? ''}`)) return false;
     retried = true;
     const again = await look(stepIndex);
-    if (again.surface === null || !FILLABLE.has(again.choice.kind)) return false;
+    if (again.surface === null || !FILLABLE.has(again.choice.kind) || !sameDestination(again)) return false;
     ({ surface, choice } = again); frame = choice.frame;
     return true;
   };
@@ -888,6 +936,7 @@ async function signInAttempt(command, deps, carry) {
         if (deps.now() >= until) break;
       }
       if (next === null) return finish(reply('unknown'));
+      if (!authorizeContinuation(next)) return destinationChanged();
       ({ surface, choice } = next); frame = choice.frame;
       continue;
     }
@@ -898,7 +947,10 @@ async function signInAttempt(command, deps, carry) {
       // Shown but not open yet (a page that opens it once the username is in): one more look, then say so.
       await deps.sleep(600);
       const again = await look(stepIndex);
-      if (again.surface !== null && FILLABLE.has(again.choice.kind) && (again.choice.password?.writable || again.choice.password?.readOnly === true)) { ({ surface, choice } = again); frame = choice.frame; continue; }
+      if (again.surface !== null && FILLABLE.has(again.choice.kind) && (again.choice.password?.writable || again.choice.password?.readOnly === true)) {
+        if (!sameDestination(again)) return destinationChanged();
+        ({ surface, choice } = again); frame = choice.frame; continue;
+      }
       // EDGEFRAMES F4: nothing typed is never ok.
       return finish(reply(steps.length ? 'filled' : 'unknown', { ...(steps.length ? {} : { ok: false, code: 'password_box_closed' }),
         next: 'The password box is not open for typing; describe the page.' }));

@@ -66,7 +66,8 @@ function utf8Limit(value, maximum = 600) {
 
 /** True only for an authorized, evidence-based retry trigger. */
 export function needsSecondAttempt(report = {}) {
-  if (!report || typeof report !== 'object' || isBlocked(report) || affirmative(report.sent)) return false;
+  if (!report || typeof report !== 'object' || isBlocked(report) || affirmative(report.sent)
+    || report.writeInputs?.delivered > 0 || report.writeInputs?.uncertain > 0) return false;
   if (report.answered !== true || endedByLimit(report.endReason) || report.verifiedOnFinalRevision !== true) return true;
   // An unavailable final read is unknown, not a new retry reason. Only
   // fresh evidence can establish the remaining value/condition triggers.

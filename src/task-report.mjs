@@ -1,4 +1,5 @@
 import { deepFreeze } from './task-binding.mjs';
+import { writeInput } from './apc-write-evidence.mjs';
 import { TASK_DONE_TIERS } from './task-reply-codec.mjs';
 import { taskDoneRecord } from './task-done-records.mjs';
 
@@ -8,12 +9,10 @@ import { taskDoneRecord } from './task-done-records.mjs';
 const unwrap = value => value?.result ?? value ?? {};
 const sameRevision = (a, b) => a != null && a === b;
 const acting = new Set(['navigate', 'back', 'forward', 'clickPhrase', 'press', 'fill', 'check', 'refine', 'submit', 'upload', 'drag', 'search', 'finish', 'scroll', 'hover', 'dismiss', 'dismissConsent', 'advance', 'eval']);
-const sending = new Set(['submit', 'upload', 'brokerFill', 'signIn', 'brokerPersonalFill', 'brokerPrivateFill',
-  'brokerPrivatePaste', 'brokerTransferComplete', 'dispatch', 'runFlow', 'identityLogin', 'identityConnect',
-  'identityRespondChallenge', 'brokerHeadlessLogin']);
 
 export function createTaskAttemptRecorder() {
-  let sent = false, blocked = false, streak = null;
+  const writeInputs = { withheld: 0, delivered: 0, uncertain: 0 };
+  let blocked = false, streak = null;
   const finishes = new Map(), hotspots = new Map();
   return {
     record(command, payload, { revision } = {}) {
@@ -23,18 +22,8 @@ export function createTaskAttemptRecorder() {
       if (typeof op !== 'string') return;
       blocked ||= result.blocked === true || result.walled === true || /^blocked$/iu.test(result.status ?? '')
         || result.view?.blocked === true || result.view?.walled === true;
-      // A failed readback or timeout after a sending operation is not proof
-      // that it sent nothing. Refusals proven before input may be excluded.
-      const beforeInput = result.acted === false
-        || ['invalid_parameters', 'invalid_command', 'session_leased', 'broker_approval_required',
-          'broker_approval_pending', 'broker_relay_required'].includes(result.code);
-      sent ||= result.sent === true || result.attached === true || result.uploaded === true
-        || result.effectDispatched === true || (op.startsWith('broker') && result.writtenFieldCount > 0)
-        || (!beforeInput && sending.has(op))
-        || (!beforeInput && ['clickPhrase', 'press'].includes(op)
-          && /\b(?:submit|send|upload|cart|basket|checkout|book|booking|reserve|purchase|buy|pay|place order)\b/iu.test(`${command.phrase ?? ''} ${command.label ?? ''}`))
-        // Enter can submit a form even when its result does not say sent.
-        || (!beforeInput && op === 'press' && /^(?:enter|return)$/iu.test(command.key ?? ''));
+      const delivery = writeInput(command, payload);
+      if (delivery) writeInputs[delivery]++;
       if (op === 'finish') {
         const text = typeof command.text === 'string' ? command.text.trim().slice(0, 200) : result.words;
         if (typeof text === 'string') finishes.set(text, { revision,
@@ -52,7 +41,9 @@ export function createTaskAttemptRecorder() {
       if (streak.count >= 3) hotspots.set(key, { op, target, count: Math.max(streak.count, hotspots.get(key)?.count ?? 0) });
     },
     snapshot(values = []) {
-      return { sent, blocked, noEffectHotspots: [...hotspots.values()].map(row => ({ ...row })),
+      // Legacy sent is a conservative retry exclusion, not a delivery receipt.
+      const sent = writeInputs.delivered + writeInputs.uncertain > 0;
+      return { sent, ...(sent || writeInputs.withheld ? { writeInputs: { ...writeInputs } } : {}), blocked, noEffectHotspots: [...hotspots.values()].map(row => ({ ...row })),
         finishOutcomes: values.map((text, index) => ({ index, ...(finishes.get(text.trim()) ?? { revision: null, found: false, shown: false }) })) };
     },
   };

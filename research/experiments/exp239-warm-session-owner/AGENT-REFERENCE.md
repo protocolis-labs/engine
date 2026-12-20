@@ -1130,7 +1130,19 @@ proof that it is visible in a screenshot: finish performs the scrolling and visi
 
 ## finish and dismiss
 
-- `finish {refs?, text?, ref?, what?, close?}` → the task's last look, on the page that shows the result: the
+- `finish {refs?, text?, ref?, what?, close?}` → the task's last look. **A write is not verified by showing words.**
+  After a direct `submit` or a named commit control, `writeEvidence.delivery` records input (`withheld`,
+  `delivered` or `uncertain`), not server acceptance. `finish` can return `ok:true, shown:true` even for
+  stale text or a rejection. `taskVerified:false` means this look does not establish the write. Check a fresh
+  authorized record for the intended account, record and attempt. Report the receipt and any duplicate writes,
+  or the rejection and its reason; otherwise say unknown. Do not infer approval or payment from submission.
+  `write_outcome_unknown` holds a repeat of an uncertain direct send in the same task. This is not a durable
+  server guarantee: a browser can repeat a POST after losing the response. Never retry on that basis. Require
+  renewed evidence of non-acceptance or service-guaranteed idempotency for the identical request, and current
+  authorization. A new task, different control or owner restart is not evidence. `taskReport.writeInputs` counts
+  observed inputs by delivery; legacy `sent` also covers uncertainty.
+
+  On the page that shows the result: the
   answer's words (`text`, as the page says them; else the list `what` names, from its first item as
   `extract` shows it, its first three records whole when the view holds them — `from: N` shows it from
   record N instead, so a long list takes one screen per invocation: `apc '{"op":"finish","what":"…"}'
