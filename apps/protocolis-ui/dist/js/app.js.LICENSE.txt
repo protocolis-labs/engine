@@ -134,7 +134,7 @@
 
 /*! @xmldom/xmldom */
 
-/*! Protocolis (KeeWebX fork) v0.2.3, (c) 2026 gynet, opensource.org/licenses/MIT [d458c20 @ 2026-12-19T19:30:14.960Z] */
+/*! Protocolis (KeeWebX fork) v0.2.3, (c) 2026 gynet, opensource.org/licenses/MIT [34a19d9 @ 2026-12-20T01:54:51.880Z] */
 
 /*! crypto */
 

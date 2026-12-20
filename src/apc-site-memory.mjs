@@ -5,7 +5,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { warmSidecars } from './apc-warm-route-store.mjs';
-import { browserProcessAlive } from './apc-browser-session-status.mjs';
+import { browserProcessAlive, isNonLeaderThread } from './apc-browser-session-status.mjs';
 import { canonicalSiteOrigin, loadApcSettings, setEngineSettings } from './apc-settings.mjs';
 import { openKnowledgeDirectory } from './apc-knowledge-root.mjs';
 import { siteMapFileName } from './apc-site-map.mjs';
@@ -95,7 +95,7 @@ export function registerSiteMemoryOwner(stateRoot) {
 }
 // A label keeps its own cached files. A PID alone is not a lifetime identity:
 // after the first minute the lease must agree with that label's live registry.
-export function siteMemoryOpenLabels({ stateRoot, sessionsRoot, now = Date.now() }) {
+export function siteMemoryOpenLabels({ stateRoot, sessionsRoot, now = Date.now() }, { forDisplay = false } = {}) {
   const live = new Set(), registries = new Map();
   for (const entry of entries(sessionsRoot)) {
     if (!entry.isFile() || !entry.name.endsWith('.session.json')) continue;
@@ -109,7 +109,13 @@ export function siteMemoryOpenLabels({ stateRoot, sessionsRoot, now = Date.now()
         // The registry is published after browser startup; a reused PID starts
         // after the old owner's registry time, never before it.
         sameProcess = Number.isFinite(actual) && actual <= began + 1000;
-      } catch { throw Error('Session process identity is unavailable; refresh before forgetting.'); }
+      } catch {
+        // A passive snapshot must not depend on being able to authorize deletion. Forget
+        // still checks under admission and fails closed on an uncertain process identity.
+        if (!forDisplay) throw Error('Session process identity is unavailable; refresh before forgetting.');
+        // A non-leader cannot be the registered owner. Otherwise show it as kept.
+        sameProcess = !isNonLeaderThread(row.pid);
+      }
     } else sameProcess = now - lstatSync(path.join(sessionsRoot, entry.name)).mtimeMs < 60000;
     if (sameProcess) { live.add(label); registries.set(label, row.pid); }
   }

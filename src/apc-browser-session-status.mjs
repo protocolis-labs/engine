@@ -15,6 +15,16 @@ const fail = (code, message) => { throw Object.assign(new Error(message), { code
 export const browserProcessAlive = pid => { try { if (!Number.isSafeInteger(pid) || pid < 1) return false; process.kill(pid, 0); return true; } catch (error) { return error?.code === 'EPERM'; } };
 const alive = browserProcessAlive;
 
+// For passive inventories only: Linux kill(pid, 0) also sees a PID reused as a
+// thread of an unrelated process. Unknown identity is not evidence of reuse.
+export function isNonLeaderThread(pid) {
+  if (process.platform !== 'linux' || !Number.isSafeInteger(pid) || pid < 1) return false;
+  try {
+    const leader = Number(/^Tgid:\s*(\d+)$/m.exec(readFileSync(`/proc/${pid}/status`, 'utf8'))?.[1]);
+    return leader > 0 && leader !== pid;
+  } catch { return false; }
+}
+
 // A live pid's command line and ps elapsed time, read from the OS: nulls where
 // this platform has no reader, or the read did not finish (then the pid alone
 // is trusted, as before); an empty command when ps no longer finds the pid.
@@ -166,7 +176,8 @@ export async function runningBrowserSessions({ env = process.env, includeUnrespo
   await Promise.all(Array.from({ length: Math.min(4, Math.max(1, concurrency), labels.length) }, async () => {
     while (next < labels.length) { const label = labels[next++]; rows.push(await browserSessionStatus(browserCliPaths({ label, env }))); }
   }));
-  return rows.filter(row => row.state === 'ready' || includeUnresponsive && (row.ownerAlive || ['busy', 'restarting'].includes(row.state)))
+  return rows.filter(row => row.state === 'ready' || includeUnresponsive &&
+    (['busy', 'restarting'].includes(row.state) || (row.ownerAlive && !isNonLeaderThread(row.session?.pid))))
     .sort((a, b) => a.label.localeCompare(b.label));
 }
 
