@@ -88,7 +88,12 @@ export function createWriteEvidence() {
       // Presentation can still succeed. Do not give the drive its verified-answer
       // hint for an assertion about the write, or erase a structured continuation.
       const result = { ...reply, writeEvidence: last, taskVerified: false };
-      if (result.next === OWNER_COMPLETE_HINT) delete result.next;
+      if (result.next === OWNER_COMPLETE_HINT) {
+        // Preserve why the hint was removed. Rephrasing these already matched
+        // words cannot verify a write. Never mark partial or continued looks.
+        result.writeEvidence = { ...last, pageComplete: true };
+        delete result.next;
+      }
       return result;
     },
   };

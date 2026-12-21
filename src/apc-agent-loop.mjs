@@ -113,6 +113,14 @@ function finishVerified(command, reply, answer) {
   if (derivedClaims.has(command)) answer = finishValues(command, reply); // AGENTANSWER0104
   return ownerFinishVerified(reply, answer);
 }
+// The owner suppressed its complete-page hint only because a write is
+// unverified. A wording correction cannot supply independent evidence.
+// Do not spend the task's turn-back or treat the write as successful.
+function pageOnlyWrite(reply, values) {
+  return reply?.taskVerified === false && reply.writeEvidence?.pageComplete === true
+    && reply.writeEvidence.outcome === 'unknown' && Array.isArray(values)
+    && values.every(value => ownerNormal(value).length <= OWNER_TEXT_READ_CHARS);
+}
 // FINISHPROSE36: the correction says why when the unverified answer carries markdown marks or is a sentence.
 // Closed shape test on the model's own answer; finish and its evidence check are unchanged. A sentence is more than
 // SENTENCE_WORDS words ending in '.': the bare values seen (RFC Editor, A Light in the Attic) are 2 and 5 words, the
@@ -1813,6 +1821,7 @@ export async function runAgentLoop({ task, primer, chat, run, clock = Date.now,
         if (check.accepted) receipt.finishes.passed++;
         // A check of the final screen cannot supply proof for an earlier screen.
         if (check.accepted && chainEnds.has(command)) return finish('final_unverified', { answer: check.answer });
+        if (check.exact && pageOnlyWrite(reply, check.accepted)) return finalCandidate();
         // ONETURNBACK: the engine turned this answer back (the task's one push): the agent reads the engine's own reply, as an
         // outside agent reads it, and the loop adds no prompt of its own (the push is the task's one correction).
         if (reply?.ok === false && object(reply.finishPush) && correction.prompts === 0 && elapsed() < wall
@@ -2273,6 +2282,7 @@ export async function runAgentLoop({ task, primer, chat, run, clock = Date.now,
         if (correction && !verified) {
           if (chainEnds.has(command)) return finish('final_unverified', { answer });
           candidateAnswer = answer;
+          if (pageOnlyWrite(reply, answer)) return finalCandidate();
           if (correctionRoom() && (typeof onTurnBack !== 'function' || await askDoor('loop-correction')) && requestCorrection(answer, undefined, true)) break; // Step 2: the door decides
           return finalCandidate();
         }

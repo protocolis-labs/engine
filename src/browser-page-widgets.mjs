@@ -952,6 +952,19 @@ export const MAY_HOLD_STATE_XPATH = `self::*[${[
 
 // Unknown (no answer in time, or no answer) is a maybe: the widget is read.
 export async function mayHoldState(target, ms) {
+  // Isolated element handles have evaluate, not Playwright's $. Use the same
+  // markup predicate on the retained node. Only a definite miss on a plain
+  // light-DOM submit button can skip the second scroll and widget read.
+  if (target?.world && typeof target.$ !== 'function' && typeof target.count !== 'function') {
+    const check = Promise.resolve().then(() => target.evaluate((node, xpath) => {
+      const doc = node.ownerDocument;
+      if (!node.isConnected || node.localName !== 'button' || node.type !== 'submit' || !node.form
+        || node.childElementCount !== 0 || node.hasAttribute('role') || node.hasAttribute('aria-expanded')
+        || doc.contentType !== 'text/html' || node.getRootNode() !== doc) return true;
+      return doc.evaluate(xpath, node, null, doc.defaultView.XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue !== null;
+    }, MAY_HOLD_STATE_XPATH));
+    return (await within(check, Math.max(1, ms), true).catch(() => true)) !== false;
+  }
   const query = typeof target?.count === 'function'
     ? Promise.resolve().then(() => target.locator(`xpath=${MAY_HOLD_STATE_XPATH}`).count()).then(count => count > 0)
     : Promise.resolve().then(() => target.$(`xpath=${MAY_HOLD_STATE_XPATH}`)).then(async handle => {
