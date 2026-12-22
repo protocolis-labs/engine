@@ -19,6 +19,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { Agent as HttpAgent, request as httpRequest } from 'node:http';
 import { readProxySettings } from './apc-settings.mjs';
 import { loadProxyConfiguration, connectProxySocket, proxyBypasses, createProxyConnection } from './apc-proxy.mjs';
+import { isPublicAddress } from './pure/public-address.mjs';
 import { readFile } from 'node:fs/promises';
 import { Transform, pipeline } from 'node:stream';
 
@@ -144,6 +145,26 @@ function createHostLookup({ ttlMs = 60_000, failureTtlMs = 5_000, timeoutMs = 8_
   };
 }
 
+// APC_DESTINATIONS_PUBLIC_ONLY=1 (a host that drives the browser for a model and must keep it off the private network):
+// every connection the browser asks for is made only to public internet addresses, whatever caused it: a navigate, a
+// redirect, a page's own script, a frame, a subresource, a WebSocket. A name with any private answer is refused, and the
+// address that was checked is the one connected to, so a name cannot change its answer in between. Unset: nothing changes.
+const notPublic = () => Object.assign(new Error('the address is not on the public internet'), { code: 'ADDRESS_NOT_PUBLIC' });
+export function publicOnlyLookup(lookup) {
+  return (hostname, options, callback) => {
+    const done = typeof options === 'function' ? options : callback;
+    const wanted = typeof options === 'object' && options !== null ? options : {};
+    lookup(hostname, { all: true }, (error, addresses) => {
+      if (error) { done(error); return; }
+      if (addresses.length === 0 || !addresses.every(entry => isPublicAddress(entry.address))) { done(notPublic()); return; }
+      const usable = wanted.family === 4 || wanted.family === 6 ? addresses.filter(entry => entry.family === wanted.family) : addresses;
+      if (usable.length === 0) { done(Object.assign(new Error(`no address for ${hostname}`), { code: 'ENOTFOUND' })); return; }
+      if (wanted.all === true) done(null, usable);
+      else done(null, usable[0].address, usable[0].family);
+    });
+  };
+}
+
 // TLSCHAIN20: one rolling budget for an owner session, including both kernels.
 // Standalone tunnels get their own session. Only metadata leaves this object.
 export function createTunnelCertificateFetchSession({ journal = () => {}, now = Date.now } = {}) {
@@ -177,7 +198,8 @@ function certificateFetchKind(request, target) {
 
 export async function startTunnelProxy({ hosts = createHostPolicy(), hostLog = process.env.APC_TUNNEL_HOST_LOG ?? null,
   connectTimeoutMs = 15_000, certificateFetchSession = createTunnelCertificateFetchSession(),
-  egressProxy = undefined, settingsOptions = {} } = {}) {
+  egressProxy = undefined, settingsOptions = {},
+  publicOnly = process.env.APC_DESTINATIONS_PUBLIC_ONLY === '1', hostLookup = createHostLookup() } = {}) {
   // One private configuration snapshot for this tunnel; edits apply on its next start.
   const outboundProxy = egressProxy === undefined
     ? await loadProxyConfiguration(readProxySettings(settingsOptions)) : egressProxy;
@@ -188,7 +210,11 @@ export async function startTunnelProxy({ hosts = createHostPolicy(), hostLog = p
   });
   const { createServer } = require('node:http');
   const { connect: netConnect } = require('node:net');
-  const lookup = createHostLookup();
+  const lookup = publicOnly ? publicOnlyLookup(hostLookup) : hostLookup;
+  // The one checked address of a destination (a literal is its own answer: net.connect never looks one up).
+  const publicAddressOf = host => new Promise((resolve, reject) => {
+    lookup(host, {}, (error, address) => { if (error) reject(error); else resolve(address); });
+  });
   // TIGHTEN20 D: each host's latest connect outcome, kept for the owner's reach sentence, which reads it and // reach record
   // never connects on its own. Bounded (64 host:port keys), no bytes; no connection behaves differently. // reach record
   const connectOutcomes = new Map(); // reach record
@@ -268,8 +294,10 @@ export async function startTunnelProxy({ hosts = createHostPolicy(), hostLog = p
     clientSocket.on('error', () => abort.abort());
     clientSocket.once('close', () => abort.abort());
     try {
+      // Public only: the proxy is asked for the checked address, never for a name it would look up itself.
+      const host = publicOnly ? await publicAddressOf(target.host) : target.host;
       const upstream = track(await connectProxySocket(outboundProxy, {
-        host: target.host, port: target.port, timeoutMs: connectTimeoutMs, signal: abort.signal,
+        host, hostname: target.host, port: target.port, timeoutMs: connectTimeoutMs, signal: abort.signal,
       }));
       if (clientSocket.destroyed) { upstream.destroy(); return; }
       upstream.setNoDelay(true);
@@ -316,6 +344,12 @@ export async function startTunnelProxy({ hosts = createHostPolicy(), hostLog = p
     const refused = hosts?.blocked?.(target.host) === true;
     logHost?.(target.host, refused);
     if (refused) {
+      clientSocket.on('error', () => {});
+      clientSocket.end('HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n');
+      return;
+    }
+    if (publicOnly && require('node:net').isIP(target.host) && !isPublicAddress(target.host)) {
+      noteConnect(target, { kind: 'error', code: notPublic().code, ms: 0, address: null });
       clientSocket.on('error', () => {});
       clientSocket.end('HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n');
       return;
@@ -380,6 +414,17 @@ export async function startTunnelProxy({ hosts = createHostPolicy(), hostLog = p
     }
   });
   proxy.on('request', (request, response) => {
+    if (!publicOnly) { serveCleartext(request, response); return; }
+    // Public only: a cleartext request is judged before it is carried, forwarded to loopback or upgraded.
+    let host = null;
+    try { host = new URL(request.url).hostname.replace(/^\[|\]$/gu, ''); } catch { /* refused below */ }
+    if (!host) { response.destroy(); return; }
+    publicAddressOf(host).then(() => serveCleartext(request, response), error => {
+      noteConnect({ host, port: Number(new URL(request.url).port || 80) }, { kind: 'error', code: `${error?.code ?? ''}`.slice(0, 40) || null, ms: 0, address: null });
+      response.destroy();
+    });
+  });
+  function serveCleartext(request, response) {
     // TLS remains entirely Chrome's. Its certificate fetcher only accepts
     // HTTP, including redirects: upgrading a missing issuer prevents Chrome
     // from verifying the chain. Carry just these unauthenticated PKI shapes.
@@ -497,7 +542,7 @@ export async function startTunnelProxy({ hosts = createHostPolicy(), hostLog = p
     } catch {
       response.destroy();
     }
-  });
+  }
   return new Promise((resolve, reject) => {
     proxy.once('error', reject);
     proxy.listen(0, '127.0.0.1', () => {

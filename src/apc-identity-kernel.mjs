@@ -4171,6 +4171,11 @@ async function ensureIdentityKernel(options = {}) {
  */
 export async function identityKernelRequest(command, options = {}) {
   if (!isPlainObject(command)) fail('identity_command_invalid', 'command is required');
+  // The account browsers are one shared process with a tunnel of its own, started by whoever asked first: a session held
+  // to public addresses (APC_DESTINATIONS_PUBLIC_ONLY=1, public-stealth-interaction.mjs) never sends its work there.
+  if (process.env.APC_DESTINATIONS_PUBLIC_ONLY === '1') {
+    fail('identity_public_only', 'account browsers are not available in a session limited to public addresses');
+  }
   const ensured = await ensureIdentityKernel(options);
   if (ensured?.restartRequired) fail('identity_kernel_unavailable', 'Registration needs the current kernel.');
   const reply = await socketRequest(pathsFor(options).socketPath, command, timeoutFor(options.timeoutMs));
