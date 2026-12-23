@@ -26,19 +26,27 @@ export const ENTRY_HINTS_DEFAULTS = Object.freeze({
   shared: 'receive',
 });
 
+// A host can disable every lookup that leaves the visited site: outside index
+// providers and the probe's guessed-subdomain DNS. This is deliberately an
+// environment-only host policy. Settings remain live for ordinary users, but
+// a model changing engine.entryHints cannot turn this host policy back on.
+export const ENTRY_HINTS_OUTSIDE_LOOKUPS_ENV = 'APC_ENTRY_HINTS_OUTSIDE_LOOKUPS';
+const hostOutsideLookupsOff = () => process.env[ENTRY_HINTS_OUTSIDE_LOOKUPS_ENV] === 'off';
+
 /** Normalize live settings from either full settings (`{ engine: { entryHints } }`) or bare `{ enabled, outside, landing, probe, shared }`. */
-export function resolveEntryHintsSettings(input = null) {
+export function resolveEntryHintsSettings(input = null, { outsideLookupsOff = hostOutsideLookupsOff() } = {}) {
   const raw = input?.engine?.entryHints ?? input ?? {};
   const enabled = raw.enabled === 'off' ? 'off' : 'on';
   if (enabled === 'off') {
     return Object.freeze({ enabled: 'off', outside: 'off', landing: 'off', probe: 'off', shared: 'off', signInRebuild: 'off' });
   }
+  const outsideOff = outsideLookupsOff === true;
   const landingRaw = raw.landing;
   return Object.freeze({
     enabled: 'on',
-    outside: ['public', 'all', 'off'].includes(raw.outside) ? raw.outside : ENTRY_HINTS_DEFAULTS.outside,
+    outside: outsideOff ? 'off' : (['public', 'all', 'off'].includes(raw.outside) ? raw.outside : ENTRY_HINTS_DEFAULTS.outside),
     landing: ['auto', 'offer', 'off'].includes(landingRaw) ? landingRaw : ENTRY_HINTS_DEFAULTS.landing,
-    probe: ['on', 'off'].includes(raw.probe) ? raw.probe : ENTRY_HINTS_DEFAULTS.probe,
+    probe: outsideOff ? 'off' : (['on', 'off'].includes(raw.probe) ? raw.probe : ENTRY_HINTS_DEFAULTS.probe),
     shared: ['receive', 'sync', 'off'].includes(raw.shared) ? raw.shared : ENTRY_HINTS_DEFAULTS.shared,
     signInRebuild: ['off', 'on'].includes(raw.signInRebuild) ? raw.signInRebuild : 'off',
   });
@@ -58,8 +66,12 @@ export function registerGlmSiteMapSources({
   sharedOptions = {},
   appOptions = {},
   journal = null,   // ROW36C: the owner's journal (entry.landing.left: a count and a site, never an address)
+  // Host policy is sampled at engine start, not on every settings read. The model can change entryHints settings,
+  // but cannot re-enable outside services or guessed-subdomain DNS during this run.
+  outsideLookupsDisabled = hostOutsideLookupsOff(),
 } = {}) {
-  const live = () => resolveEntryHintsSettings(typeof readSettings === 'function' ? readSettings() : settings);
+  const live = () => resolveEntryHintsSettings(typeof readSettings === 'function' ? readSettings() : settings,
+    { outsideLookupsOff: outsideLookupsDisabled });
   const featureOn = () => live().enabled === 'on';
 
   const appRoutes = createSiteAppRoutesSource({

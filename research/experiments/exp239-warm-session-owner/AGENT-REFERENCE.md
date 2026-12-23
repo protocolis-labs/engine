@@ -1132,10 +1132,13 @@ proof that it is visible in a screenshot: finish performs the scrolling and visi
 
 - `finish {refs?, text?, ref?, what?, close?}` → the task's last look. **A write is not verified by showing words.**
   After a direct `submit` or a named commit control, `writeEvidence.delivery` records input (`withheld`,
-  `delivered` or `uncertain`), not server acceptance. `finish` can return `ok:true, shown:true` even for
-  stale text or a rejection. `taskVerified:false` means this look does not establish the write. Check a fresh
-  authorized record for the intended account, record and attempt. Report the receipt and any duplicate writes,
-  or the rejection and its reason; otherwise say unknown. Do not infer approval or payment from submission.
+  `delivered` or `uncertain`), not server acceptance. A held repeat says plainly that nothing was pressed this time;
+  do not call it an attempt with an unclear result. After delivered input, a success banner, loading text or `activated:true`
+  is not proof: reopen the intended account, balance, order or receipt and report what it shows. If the page says its
+  purchase request is still pending, wait and read that record after it settles. `finish` can return `ok:true, shown:true`
+  even for stale text or a rejection. `taskVerified:false` means this look does not establish the write. Check a fresh
+  authorized record for the intended account, record and attempt. Report the receipt and any duplicate writes, or the
+  rejection and its reason; otherwise say unknown. Do not infer approval or payment from submission.
   `write_outcome_unknown` holds a repeat of an uncertain direct send in the same task. This is not a durable
   server guarantee: a browser can repeat a POST after losing the response. Never retry on that basis. Require
   renewed evidence of non-acceptance or service-guaranteed idempotency for the identical request, and current

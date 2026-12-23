@@ -4,7 +4,7 @@ import { siteLockDecision, siteLockPageDestination } from './apc-broker-site-loc
 // Private payload custody for the warm owner. Tokens identify RAM-only sessions,
 // slots and transactions; receipts never contain captured or resolved values.
 // This is an API boundary, not isolation from hostile code running as this OS user.
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { isHosted } from './apc-hosted.mjs';
 import { SENSITIVE_KINDS } from './apc-sensitive-kinds.mjs';
 import { brokerDenialDetails, withBrokerDenial, brokerSafeError } from './apc-broker-copy-stage-denial.mjs';
@@ -38,6 +38,34 @@ export function sameBrokerStoreSite(savedUrl, sourceUrl) {
 }
 
 const fail = code => { throw Object.assign(new Error(code), { code, ...brokerDenialDetails(code) }); };
+// CARDPOPUP1017: a program
+// that runs the engine for a model (a host) can put its own question to its person before a saved card is used. It starts
+// the session with APC_CARD_APPROVAL=host and a secret of its own in APC_CARD_APPROVAL_TOKEN (64 lowercase hex characters).
+// In such a session every saved-card fill waits at this gate whatever the person's payment setting says (their PIN
+// settings stay as they are), nothing is announced for Relay, and the wait ends only when the host vouches for that ONE
+// transfer with a proof made from its secret (brokerTransferComplete's relayApproved). The model never holds the secret,
+// so no operation or argument of its own approves. Unset, nothing here changes anything.
+// (As everywhere in this file, an API boundary: a model that can run programs as this OS user, a terminal beside the host,
+// can start the engine without the switch or read what the host keeps. The host's own controls stand there, not this.)
+const hostCardMac = (key, purpose, text = '') => createHmac('sha256', key).update(`apc-card-approval/${purpose}/v1\n${text}`).digest('hex');
+export function hostCardApprovalFrom(env = process.env) {
+  if (env?.APC_CARD_APPROVAL !== 'host') return null;
+  const token = env.APC_CARD_APPROVAL_TOKEN;
+  // A missing or malformed secret still holds every card (nothing can vouch): it never falls back to "no host".
+  return Object.freeze({ key: typeof token === 'string' && /^[a-f0-9]{64}$/u.test(token) ? Buffer.from(token, 'utf8') : null });
+}
+// What a host sends for one transfer once its person has said yes, and what it compares a session's `key` with.
+export const hostCardApprovalProof = (token, transferId) => hostCardMac(Buffer.from(String(token), 'utf8'), 'yes', String(transferId));
+export const hostCardApprovalKeyName = token => hostCardMac(Buffer.from(String(token), 'utf8'), 'session');
+const HOST_CARD_HOLD_MS = 360_000; // longer than a chat's own approval wait (Hermes: 300 s), so a late yes still finds its transfer
+const HOST_CARD_PURCHASE_MS = 300_000; // one yes is one purchase: the card's other boxes on that site, for five minutes
+// (The command line prints a refusal's message and next, not its action: the message alone has to say the whole step.)
+const HOST_CARD_MESSAGE = 'Nothing was filled. A saved card is used here only after your user says yes. Call brokerTransferComplete with this transferSession and transferId: your user is asked in the chat then (not in Relay). Never approve it yourself; if they say no, stop.';
+const HOST_CARD_ACTION = 'Call brokerTransferComplete with this transferSession and transferId; your user is asked in the chat.';
+// A card held for a host's own question is not answered in Relay: its reply keeps this next step where the fixed guidance
+// for the code would send the person to Relay (applied wherever a reply is given that guidance: here and in the owner).
+export const hostCardWords = reply => (reply?.ok === false && reply.approvalBy === 'host' && reply.code === 'broker_relay_required'
+  ? { ...reply, action: HOST_CARD_ACTION } : reply);
 const MAX_BYTES = 65_536;
 const SESSION_MS = 30 * 60_000;
 const SLOT_MS = 300_000;
@@ -170,7 +198,8 @@ export function createPrivateBrokerTransfers({ pinTarget, pinSource = pinTarget,
   relayWaitMs = 180_000, parkApprovals = false, resume = work => work(), clock = Date.now,
   beforeWrite = () => {}, notePasted = () => {}, notifyRelay = () => {}, purchaseGrantMs = 30 * 60_000,
   noteDelivered = () => {}, // URLSEARCH1112: told of a delivered fill, after its outcome is fixed (see deliver)
-  paymentSiteCheck = () => 'on' } = {}) {
+  paymentSiteCheck = () => 'on',
+  hostCardApproval = null } = {}) { // CARDPOPUP1017: null, or hostCardApprovalFrom's answer for a session a host started
   // Distinguish an unknown saved part from a mismatched box. Name only the field, never the value.
   const cardRefusalWords = (reason, sources) => {
     if (!['saved_field_unconfirmed', 'non_credential_field'].includes(reason)) return {};
@@ -225,6 +254,8 @@ export function createPrivateBrokerTransfers({ pinTarget, pinSource = pinTarget,
     }
     checkSiteLocks(destination, evidence);
   };
+  const hostHolds = hostCardApproval !== null && typeof hostCardApproval === 'object';
+  const hostKey = hostHolds && Buffer.isBuffer(hostCardApproval.key) ? hostCardApproval.key : null;
   const paymentModeFor = destination => {
     const sources = destination.sources ?? [destination.source];
     if (destination.action !== 'fill' || !sources.some(isWalletSource)) return null;
@@ -232,7 +263,9 @@ export function createPrivateBrokerTransfers({ pinTarget, pinSource = pinTarget,
     // person's own machine an unset setting is 'off', the agent pays. The hosted service keeps its own rule (legacy).
     const mode = paymentMode() ?? (isHosted() ? 'legacy' : 'off');
     if (!['legacy', 'off', 'ask', 'remember', 'pin'].includes(mode)) fail('broker_settings_unavailable');
-    return mode;
+    // CARDPOPUP1017: a host that asks its own person makes every card fill wait for one yes ('ask'). A PIN the person
+    // chose for payments (pin, remember) is theirs and stays: the host's yes never replaces it.
+    return hostHolds && !['pin', 'remember'].includes(mode) ? 'ask' : mode;
   };
   const paymentRemembered = row => {
     const grants = paymentApprovals();
@@ -245,7 +278,8 @@ export function createPrivateBrokerTransfers({ pinTarget, pinSource = pinTarget,
   const purchaseKey = (id, origin) => `${id}\n${origin}`;
   const purchaseGranted = row => Array.isArray(row.paymentIds) && row.paymentIds.length > 0
     && row.paymentIds.every(id => (purchaseGrants.get(purchaseKey(id, row.destination.origin)) ?? 0) > clock());
-  const grantPurchase = row => { for (const id of row.paymentIds ?? []) purchaseGrants.set(purchaseKey(id, row.destination.origin), clock() + purchaseGrantMs); };
+  const grantPurchase = row => { for (const id of row.paymentIds ?? []) purchaseGrants.set(purchaseKey(id, row.destination.origin),
+    clock() + (hostHolds ? Math.min(purchaseGrantMs, HOST_CARD_PURCHASE_MS) : purchaseGrantMs)); };
   // One purchase, one request: while an 'ask' approval for an item on a site is waiting, every other fill of that item
   // there waits on the SAME request (no second Relay row, no second notification) and goes through once it is approved.
   const purchaseWaits = new Map();
@@ -274,6 +308,16 @@ export function createPrivateBrokerTransfers({ pinTarget, pinSource = pinTarget,
   });
   const confirmationOnlyPayment = row => row.paymentWait && ['off', 'ask'].includes(row.paymentMode);
   const waitingForPrivateDecision = row => row.paymentWait ?? (row.mode === 'pin');
+  // CARDPOPUP1017: a card wait that a yes alone ends, in a session whose host asks its own person.
+  const hostAsks = row => hostHolds && confirmationOnlyPayment(row) === true;
+  // What the host may show its person: the saved title of each card, never a digit of any kind (a title may hold the
+  // number's last four, an expiry or a code) and never a character that could reorder or hide text where it is shown.
+  const hostCardNames = row => {
+    let entries = [];
+    try { entries = getVault?.()?.list?.().entries ?? []; } catch { entries = []; }
+    return (row.paymentIds ?? []).slice(0, 4).map(id => String(entries.find(entry => entry?.id === id)?.title ?? '')
+      .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ').replace(/\p{Nd}/gu, '\u2022').replace(/\s+/gu, ' ').trim().slice(0, 64) || 'untitled card');
+  };
   const reviewRedactionsFor = (destination, evidence, lockedOnly = false) => {
     const sources = destination.sources ?? (destination.source ? [destination.source] : []);
     const vault = sources.some(source => source.kind === 'vault') ? getVault?.() : null;
@@ -818,7 +862,9 @@ export function createPrivateBrokerTransfers({ pinTarget, pinSource = pinTarget,
           // this one's. The one route is to repeat this fill once the person has approved.
           return { ok: false, code: 'broker_payment_approval_pending', waitsOn: waiting, samePurchase: true, secretExposed: false,
             outcome: 'not_sent', retrySafe: true, expiresAt: new Date(pending.expiresAt).toISOString(),
-            message: 'Nothing was filled. This field waits on the one approval already asked for this payment item on this site. Once your user approves it in Relay, repeat this same fill; it then goes through without asking again.',
+            message: hostHolds
+              ? 'Nothing was filled. This field waits on the one yes already asked for this card on this site. Complete that transfer first (brokerTransferComplete with its transferSession and the transferId in waitsOn): your user is asked in the chat. Then repeat this same fill; it goes through without asking again.'
+              : 'Nothing was filled. This field waits on the one approval already asked for this payment item on this site. Once your user approves it in Relay, repeat this same fill; it then goes through without asking again.',
             next: 'repeat this fill after the approval' };
         }
       }
@@ -833,7 +879,7 @@ export function createPrivateBrokerTransfers({ pinTarget, pinSource = pinTarget,
     }
     if (session.pending.size >= 16) { dispose(row); fail('broker_transfer_capacity'); }
     const transferId = randomUUID();
-    row.expiresAt = Math.min(row.expiresAt ?? Infinity, clock() + (row.paymentWait || ['approval', 'pin'].includes(mode) || sobriety.sobrietyPolicy === 'human'
+    row.expiresAt = Math.min(row.expiresAt ?? Infinity, clock() + (hostAsks(row) ? HOST_CARD_HOLD_MS : row.paymentWait || ['approval', 'pin'].includes(mode) || sobriety.sobrietyPolicy === 'human'
       || (sobriety.sobrietyPolicy === 'tiered' && ['human', 'model-or-human'].includes(sobriety.sobrietyEscalation)) ? 180_000 : CHECK_MS));
     if (waitingForPrivateDecision(row)) {
       const confirmationOnly = confirmationOnlyPayment(row);
@@ -877,6 +923,11 @@ export function createPrivateBrokerTransfers({ pinTarget, pinSource = pinTarget,
       next: 'brokerTransferComplete', secretExposed: false };
   }
   function relayRequired(transferId, row) {
+    // CARDPOPUP1017: the host puts the question to its person itself. No Relay notice is raised, and the words name the
+    // one step that brings the question up (hostCardWords, for a reply marked approvalBy).
+    if (hostAsks(row)) return { ok: false, code: 'broker_relay_required', transferId, destination: row.destination,
+      expiresAt: new Date(row.expiresAt).toISOString(), secretExposed: false, next: 'brokerTransferComplete',
+      approvalBy: 'host', message: HOST_CARD_MESSAGE };
     tellPerson(transferId, row);
     return { ok: false, code: 'broker_relay_required', transferId, destination: row.destination,
       expiresAt: new Date(row.expiresAt).toISOString(), secretExposed: false,
@@ -973,6 +1024,22 @@ export function createPrivateBrokerTransfers({ pinTarget, pinSource = pinTarget,
         return { ok: true, approved: true, transferId: command.transferId };
       } catch { return { ok: false, code: 'broker_pin_unavailable' }; }
       finally { row.verifying = false; }
+    },
+    // CARDPOPUP1017: for the owner's ping. Null in a session no host started. Otherwise: that a host answers for cards
+    // here, the name of its secret (so the host can tell its own session from another's; absent when the secret was
+    // unusable) and what waits for its person now: the page's site, the frames that would receive card boxes, each
+    // card's title without digits. Never a value, a field name or an entry id.
+    hostCardApproval() {
+      if (!hostHolds) return null;
+      sweep();
+      const waiting = [];
+      for (const session of sessions.values()) for (const [transferId, row] of session.pending) {
+        if (!hostAsks(row) || row.relayApproved || row.completed || row.delivered === true || row.revoked || row.disposed) continue;
+        waiting.push({ transferId, site: row.destination.origin,
+          ...(row.approvalDestination?.frameOrigins?.length ? { frames: row.approvalDestination.frameOrigins.slice(0, 8) } : {}),
+          cards: hostCardNames(row), expiresAt: new Date(row.expiresAt).toISOString() });
+      }
+      return { by: 'host', ...(hostKey === null ? {} : { key: hostCardMac(hostKey, 'session') }), waiting: waiting.slice(0, 16) };
     },
     release(command) {
       const session = sessionFor(command.transferSession);
@@ -1408,6 +1475,12 @@ export function createPrivateBrokerTransfers({ pinTarget, pinSource = pinTarget,
       if (!policyMatches(row)) {
         session.pending.delete(command.transferId); dispose(row); fail('broker_transfer_policy_changed');
       }
+      // CARDPOPUP1017: the host's proof for THIS transfer is its person's yes, taken as the Relay's confirmation is.
+      // Anything else in relayApproved approves nothing, as before; the transfer stays held.
+      if (hostAsks(row) && !row.relayApproved && hostKey !== null && typeof command.relayApproved === 'string') {
+        const given = Buffer.from(command.relayApproved, 'utf8'), wanted = Buffer.from(hostCardMac(hostKey, 'yes', command.transferId), 'utf8');
+        if (given.length === wanted.length && timingSafeEqual(given, wanted)) await api.relayApprove({ transferId: command.transferId, confirmationVerified: true });
+      }
       if (waitingForPrivateDecision(row) && !row.relayApproved) return relayRequired(command.transferId, row);
       // Consume before verification, human interaction, or dispatch. A forged
       // approved flag is ignored; only the private terminal relay can approve.
@@ -1442,10 +1515,11 @@ export function createPrivateBrokerTransfers({ pinTarget, pinSource = pinTarget,
     const refused = error => {
       throw brokerSafeError(error);
     };
+    const said = reply => hostCardWords(withBrokerDenial(reply)); // CARDPOPUP1017
     api[name] = (...args) => {
       try {
         const result = method(...args);
-        return result?.then ? result.then(withBrokerDenial, refused) : withBrokerDenial(result);
+        return result?.then ? result.then(said, refused) : said(result);
       } catch (error) { return refused(error); }
     };
   }

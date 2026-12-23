@@ -90,6 +90,9 @@ const HONOURED_BY_DRIVE = Object.freeze([
 const IGNORED_HOSTED = Object.freeze([
   // AGENTPAYS01431: the person's desktop notification switch; the notifier sends nothing hosted whatever it says.
   'APC_PERSON_NOTIFY',
+  // (CARDPOPUP1017, two more than the count above: a host on a person's machine asks its own person before a saved card is
+  // used, and vouches with its secret. No hosted starter sets them: hosted has no vault object and no card to hold.)
+  'APC_CARD_APPROVAL', 'APC_CARD_APPROVAL_TOKEN',
   'APC_ACCOUNT_LANE', 'APC_ACTIVATION_VERBS_FILE', 'APC_AGENT_FINISH_CONDITIONS', 'APC_BOT_WALL_ARGS',
   'APC_BROKER_BROWSER_PORT_MAX_CAPTURE_CHARS', 'APC_BROKER_BROWSER_PORT_MAX_REVIEW_CHARS',
   'APC_BROKER_CONFIRM_SCHEMA', 'APC_BROKER_KEYFILE', 'APC_BROKER_PASSPHRASE', 'APC_BROKER_RELAY_PIN_SCHEMA',
@@ -98,6 +101,9 @@ const IGNORED_HOSTED = Object.freeze([
   'APC_BROKER_SESSIONS_SCHEMA', 'APC_BROKER_VAULT', 'APC_BROKER_VAULT_SCHEMA', 'APC_CLOUD_CORPUS', 'APC_CLOUD_URL',
   // (DESTPUBLIC2212, one more than the count above: limits a session's connections to public addresses; no hosted starter sets it.)
   'APC_DESTINATIONS_PUBLIC_ONLY',
+  // 1.0.17 B: a host-start policy, not a model setting; it is read by the entry-hints owner and is not
+  // part of the hosted start record contract.
+  'APC_ENTRY_HINTS_OUTSIDE_LOOKUPS',
   'APC_DESTINATION_PIN_FAMILY_MISMATCH', 'APC_DESTINATION_PIN_MISMATCH', 'APC_DISABLE_FEATURES',
   'APC_DISPLAY_PROFILE', 'APC_DOCUMENT_PARSER_PROCESS', 'APC_DOCUMENT_SCAN_PROCESS', 'APC_DOWNLOAD_SUPERSEDED_MS',
   'APC_DRIVE_CONFIGURED_MODE', 'APC_DRIVE_MODE_RESOLVED', 'APC_ENGINE_COMMIT', 'APC_FAILURE_LOG',

@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
-import { createHash } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { APC_REPLAY_MODES, resolveReplayMode } from './apc-settings.mjs';
 import { ownerLiveness } from './pure/owner-liveness.mjs';
 
@@ -158,6 +158,8 @@ export async function browserSessionStatus(paths, { onVerified } = {}, closeWait
     ...(reply.page ? { page: reply.page } : {}), ...(reply.idle ? { idle: reply.idle } : {}),
     ...(reply.lane ? { lane: reply.lane } : {}),
     browser: reply.chrome ?? null, relay: relayStatus(record),
+    // CARDPOPUP1017: that a host started this session to ask its own person about saved cards, and its secret's name.
+    ...(reply.cardApproval?.by === 'host' ? { cardApproval: { by: 'host', ...(typeof reply.cardApproval.key === 'string' && /^[a-f0-9]{64}$/u.test(reply.cardApproval.key) ? { key: reply.cardApproval.key } : {}) } } : {}),
     ...(validReplayStatus(reply.replay) ? { replay: { mode: reply.replay.mode, source: reply.replay.source } } : {}) };
 }
 
@@ -192,7 +194,25 @@ export function relayStatus(record) {
 }
 
 
+// CARDPOPUP1017: a host that asks its own person before a saved card is used (APC_CARD_APPROVAL=host, with its secret)
+// never has a command run in a session that would not hold a card for it: one started without the switch (there the
+// person's own payment setting decides, and unset means the agent pays), or by another secret (there its yes could
+// never be given). Nothing is sent; the host closes that session and runs the command again, which starts its own.
+// The name is the one the session program gives its secret (hostCardApprovalKeyName in src/apc-broker-private-transfer.mjs;
+// this module imports no capability layer, so the one line is said here too and a row holds the two equal).
+export const hostCardSessionKeyName = token => createHmac('sha256', Buffer.from(String(token), 'utf8')).update('apc-card-approval/session/v1\n').digest('hex');
+export function requireHostCardSession(current, paths, env) {
+  if (env?.APC_CARD_APPROVAL !== 'host') return current;
+  const token = env.APC_CARD_APPROVAL_TOKEN;
+  const wanted = typeof token === 'string' && /^[a-f0-9]{64}$/u.test(token) ? hostCardSessionKeyName(token) : null;
+  if (wanted === null || current?.cardApproval?.by !== 'host' || current.cardApproval.key !== wanted) {
+    fail('card_approval_mismatch', `Session ${paths.label} was not started by this host to ask before a saved card is used. Nothing was sent. Close that session, then run the command again.`);
+  }
+  return current;
+}
+
 export async function requireRequestedReplayMode(current, paths, env) {
+  requireHostCardSession(current, paths, env); // every place a launcher takes a ready session passes here
   if (!Object.hasOwn(env, 'APC_REPLAY')) return current;
   // browserSessionStatus already verified the ping's complete owner identity.
   const replay = current.replay;

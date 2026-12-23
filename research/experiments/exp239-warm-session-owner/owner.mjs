@@ -430,7 +430,7 @@ import { BrokerReferenceError, assertBrokerSite, brokerReferenceEntry, brokerVau
 import { keptKindOf } from '../../../src/pure/kept-value.mjs';
 // AGENTPAYS01431: a transfer that waits for the person tells the person.
 import { notifyPerson } from '../../../src/apc-person-notify.mjs';
-import { createPrivateBrokerTransfers } from '../../../src/apc-broker-private-transfer.mjs';
+import { createPrivateBrokerTransfers, hostCardApprovalFrom, hostCardWords } from '../../../src/apc-broker-private-transfer.mjs';
 import { createPersonEntryTidy, tidyRelayHandlers, tidyErrorReply } from '../../../src/apc-person-entry-tidy.mjs'; // PET0912
 import { privateAccountSource } from '../../../src/apc-broker-sealed-capture.mjs';
 import { brokerPolicyRevision, privateAccountTarget, discoverAccountSources } from '../../../src/apc-broker-account-port.mjs';
@@ -2193,7 +2193,12 @@ try { brokerHealthSettings = loadApcSettings().broker; } catch { /* reported by 
 const brokerReviewHealth = startBrokerReviewHealth({ settings: brokerHealthSettings,
   reviewer: brokerReviewer,
   warn: line => process.stderr.write(`${line}\n`) });
+// CARDPOPUP1017: whether a host started this session to ask its own person before a saved card is used, read once. Its
+// secret then leaves this process's environment, so the browser and the account daemon started later never inherit it.
+const hostCardApproval = hostCardApprovalFrom(process.env);
+delete process.env.APC_CARD_APPROVAL_TOKEN;
 const privateBroker = createPrivateBrokerTransfers({
+  hostCardApproval,
   discoverSources: source => source.identityId !== undefined
     ? discoverAccountSources(source, command => identityKernelRequest(command, { stateRoot: identityStateRoot }))
     : runtime.discoverPrivateBrokerSources(source),
@@ -9113,7 +9118,7 @@ async function supervised(command) {
     if (navigation && kernel.navigationTarget === command.url) kernel.navigationTarget = null;
   }
   return command.op?.startsWith('broker') || result?.code?.startsWith('broker_')
-    ? withBrokerDenial(result) : result;
+    ? (typeof hostCardWords === 'function' ? hostCardWords : said => said)(withBrokerDenial(result)) : result; // CARDPOPUP1017: a card held for a host's own question keeps its own next step, never the Relay's (typeof: seam rows evaluate this function alone)
 }
 async function supervisedOp(command) {
   // UNLOCKONDEMAND: a vault command opens a locked vault first (guarded for the harnesses that slice this function).
@@ -10053,6 +10058,9 @@ function respond(socket, payload, correlationId = null, presentation = null) {
       if (bound || payload.bounded !== true) { reportOffer = null; reportEarlier = null; }
       if (!bound && payload.bounded !== true) reportAccepted = null;
     }
+  }
+  if (typeof writeEvidence !== 'undefined' && presentation?.command) {
+    payload = writeEvidence.observe(taskJournalActs, presentation.command, payload);
   }
   let endedTaskScope = null;
   let finalFinishTicket = null;
@@ -11315,6 +11323,8 @@ async function handle(command, { brokerPermit = null, searchTyping = false } = {
         holder: leaseView(), queueDepth, idle: idleMonitor?.status() ?? null,
         busyMs: busySince === null ? 0 : Date.now() - busySince,
         kernel: kernelView(), lane: laneHealth(), profile: chromeProfile(),
+        // CARDPOPUP1017: said only in a session a host started to ask its own person about saved cards.
+        ...(typeof hostCardApproval === 'object' && hostCardApproval !== null ? { cardApproval: privateBroker.hostCardApproval() } : {}),
         host: { ...hostProfile, preferences: hostPreferences },
         chrome: { version: resolvedChrome.version, source: resolvedChrome.source,
           majorsBehindHost: chromeMajorsBehind } };

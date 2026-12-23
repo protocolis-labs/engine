@@ -1145,10 +1145,22 @@ export function renderAnswer(op, answer, options = {}) {
   }
   if (answer?.writeEvidence?.outcome === 'unknown') {
     const { writeEvidence, ...rest } = answer;
-    const input = writeEvidence.delivery === 'withheld' ? 'input withheld'
-      : writeEvidence.delivery === 'delivered' ? 'input delivered' : 'delivery uncertain';
+    const input = writeEvidence.delivery === 'withheld'
+      ? (writeEvidence.observation === 'held'
+        ? 'nothing was pressed this time; the earlier write is unresolved'
+        : 'nothing was pressed')
+      : writeEvidence.delivery === 'delivered' ? 'input was delivered; a success message is not proof'
+        : 'delivery is uncertain; a success message is not proof';
+    const pending = typeof writeEvidence.pending === 'string'
+      ? writeEvidence.pendingRelation === 'possible_unrelated'
+        ? ` The page has a request in flight (${writeEvidence.pending}), but it may be unrelated to the write. Re-open the intended account, balance, order or receipt and report what it shows.`
+        : ` The page says a request is still in flight (${writeEvidence.pending}); wait, then read the balance, order or receipt.`
+      : writeEvidence.observation === 'held'
+        ? ' Check the intended account, record and attempt; do not resend.'
+        : writeEvidence.delivery === 'withheld' ? ''
+          : ' Re-open the intended account, balance, order or receipt and report what it shows; do not resend.';
     const basis = op === 'finish' ? 'Page words only; write attempt: ' : '';
-    return `${basis}${input}; write not verified. Check the intended account, record and attempt; do not resend.\n${renderAnswer(op, rest, options)}`;
+    return `${basis}${input}.${pending}\n${renderAnswer(op, rest, options)}`;
   }
   // Closed engine metadata is never printed as generic JSON or page prose.
   // Keep the advisory after an existing view and before task guidance.

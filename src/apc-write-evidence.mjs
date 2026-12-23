@@ -5,6 +5,7 @@ import { commitPhraseRule } from './pure/commit-phrase.mjs';
 import { controlName } from './pure/control-name.mjs';
 import { sha256Hex } from './pure/sha256.mjs';
 import { OWNER_COMPLETE_HINT } from './pure/finish-push.mjs';
+import { getDomain } from 'tldts';
 
 const input = Symbol.for('apc.inputDelivered');
 const sending = new Set(['submit', 'upload', 'brokerFill', 'signIn', 'brokerPersonalFill', 'brokerPrivateFill',
@@ -50,6 +51,51 @@ function commitKey(command) {
   return sha256Hex((name.match(/[\p{L}\p{N}]+/gu) ?? []).join(' '));
 }
 
+const safeRequestUrl = value => {
+  if (typeof value !== 'string' || value.trim() === '') return '';
+  try {
+    const url = new URL(value);
+    return `${url.origin}${url.pathname}`;
+  } catch { return value.trim().split(/[?#]/u, 1)[0]; }
+};
+const pageUrl = reply => reply?.page?.url ?? reply?.url ?? reply?.model?.url ?? '';
+const requestOrigin = value => {
+  try { return new URL(value).origin; } catch { return ''; }
+};
+// A page and the call that sends its write seldom share a path, and may use sister hosts of one site.
+const sameRequestSite = (left, right) => {
+  const [a, b] = [left, right].map(value => {
+    const origin = requestOrigin(value);
+    if (!/^https?:/u.test(origin)) return '';
+    return getDomain(origin, { allowPrivateDomains: true }) ?? origin;
+  });
+  return a !== '' && a === b;
+};
+const pendingRequest = (reply, state = null) => {
+  const pending = reply?.pending;
+  if (typeof pending === 'string') return reply?.unsettled === true && pending.trim() !== ''
+    ? { value: pending.trim(), relation: 'related' } : null;
+  const rows = Array.isArray(pending) ? pending : pending && typeof pending === 'object' ? [pending] : [];
+  if (rows.length === 0) return pending === true ? { value: 'one request', relation: 'possible_unrelated' } : null;
+  const elapsed = state?.writeAt ? Math.max(0, Date.now() - state.writeAt) : null;
+  const writeUrl = state?.writeUrl ?? '';
+  const writeOrigin = state?.writeOrigin ?? '';
+  const relatedToWrite = (url, age) => typeof url === 'string'
+    && sameRequestSite(url, writeUrl || writeOrigin)
+    && (elapsed === null || !Number.isFinite(age) || age <= elapsed + 2_000);
+  const row = rows.find(item => {
+    const url = item && typeof item === 'object' ? item.url : item;
+    const age = item && typeof item === 'object' ? item.ageMs : null;
+    return relatedToWrite(url, age);
+  }) ?? rows[0];
+  const rawUrl = typeof row === 'string' ? row : row && typeof row.url === 'string' ? row.url : '';
+  const url = safeRequestUrl(rawUrl);
+  const age = row && typeof row === 'object' && Number.isFinite(row.ageMs)
+    ? ` (age ${Math.max(0, Math.round(row.ageMs))}ms)` : '';
+  const related = relatedToWrite(rawUrl, row?.ageMs);
+  return { value: url ? `${url}${age}` : 'one request', relation: related ? 'related' : 'possible_unrelated' };
+};
+
 export function createWriteEvidence() {
   // Use the same lifetime as the owner's checked acts, including continuation,
   // replacement and late replies. A subsequent look cannot clear a lost send.
@@ -59,20 +105,46 @@ export function createWriteEvidence() {
       const state = tasks.get(task);
       if (!state?.held.size || !state.held.has(commitKey(command))) return null;
       return { ok: false, acted: false, sentAgain: false, code: 'write_outcome_unknown',
-        error: 'Not sent again: the earlier write may have taken effect.',
-        next: 'Check the intended account, record and attempt by an authorized read. Do not repeat an unresolved write.' };
+        error: 'Nothing was pressed this time: an earlier write may have taken effect.',
+        next: 'Check the intended account, record and attempt by an authorized read. Do not repeat an unresolved write.',
+        writeEvidence: { delivery: 'withheld', observation: 'held', outcome: 'unknown', retry: 'withhold' } };
+    },
+    observe(task, command, reply) {
+      const state = tasks.get(task);
+      if (!state?.last || state.last.delivery === 'withheld' || state.last.observation === 'predicate_met'
+        || !['read', 'describe', 'finish'].includes(command?.op)) return reply;
+      if (!state.writeUrl) state.writeUrl = pageUrl(reply);
+      if (!state.writeOrigin) state.writeOrigin = reply?.page?.origin ?? requestOrigin(pageUrl(reply));
+      const pending = pendingRequest(reply, state);
+      if (!pending) {
+        if (!Object.hasOwn(state.last, 'pending')) return reply;
+        const { pending: _pending, pendingRelation: _relation, ...withoutPending } = state.last;
+        state.last = withoutPending;
+        tasks.set(task, state);
+        return { ...reply, writeEvidence: { ...state.last }, taskVerified: false };
+      }
+      state.last = { ...state.last, pending: pending.value, ...(pending.relation === 'related' ? {} : { pendingRelation: pending.relation }) };
+      tasks.set(task, state);
+      return { ...reply, writeEvidence: { ...state.last }, taskVerified: false };
     },
     note(task, command, reply) {
       const key = commitKey(command);
       if (key === null) return reply;
       const delivery = writeInput(command, reply);
       const state = tasks.get(task) ?? { held: new Set() };
+      if (delivery !== 'withheld') {
+        state.writeAt = Date.now();
+        state.writeUrl = pageUrl(reply);
+        state.writeOrigin = requestOrigin(state.writeUrl) || reply?.page?.origin || '';
+      }
       const observation = delivery === 'withheld' ? 'no_input'
         : reply.confirm?.heldBefore === true ? 'already_held'
         : reply.confirm?.met === false ? 'predicate_missed'
         : reply.confirm?.met === true && reply.confirmed === true ? 'predicate_met'
         : reply.effect?.reading === 'unreadable' ? 'unreadable' : 'no_confirmation';
-      const evidence = { delivery, observation, outcome: 'unknown', retry: 'withhold' };
+      const pending = pendingRequest(reply, state);
+      const evidence = { delivery, observation, outcome: 'unknown', retry: 'withhold',
+        ...(pending ? { pending: pending.value, ...(pending.relation === 'related' ? {} : { pendingRelation: pending.relation }) } : {}) };
       if (delivery !== 'withheld' || !state.last) state.last = evidence;
       // Even a visibly changed control can have lost its response. Only a
       // fresh predicate distinguishes it from an unconfirmed activation;
@@ -87,7 +159,17 @@ export function createWriteEvidence() {
       if (!last || reply.ok !== true || !reply.shown || reply.end === 'finish_reported' || reply.taskDone) return reply;
       // Presentation can still succeed. Do not give the drive its verified-answer
       // hint for an assertion about the write, or erase a structured continuation.
-      const result = { ...reply, writeEvidence: last, taskVerified: false };
+      const pending = pendingRequest(reply, tasks.get(task));
+      const prior = pending ? last : (() => {
+        const { pending: _pending, pendingRelation: _relation, ...withoutPending } = last;
+        return withoutPending;
+      })();
+      const state = tasks.get(task);
+      if (state) state.last = pending
+        ? { ...last, pending: pending.value, ...(pending.relation === 'related' ? {} : { pendingRelation: pending.relation }) }
+        : prior;
+      const result = { ...reply, writeEvidence: { ...prior,
+        ...(pending ? { pending: pending.value, ...(pending.relation === 'related' ? {} : { pendingRelation: pending.relation }) } : {}) }, taskVerified: false };
       if (result.next === OWNER_COMPLETE_HINT) {
         // Preserve why the hint was removed. Rephrasing these already matched
         // words cannot verify a write. Never mark partial or continued looks.
