@@ -10,6 +10,7 @@ import { personalIn } from './browser-page-facet-address.mjs';
 import { sameTaskFinishRevision } from './task-page-revision.mjs';
 import { projectWitness, checkStep, isReadOnlyCommand, recipeUrlShape, validRecipePathShape, literalPathSegment, actedAnywhere } from './apc-recipe-replay.mjs';
 import { recipeCaseFold } from './apc-recipe-casefold.mjs';
+import { WRITE_WORDS } from './apc-act-write.mjs';
 
 import { recipePageBlocked } from './apc-recipe-page-state.mjs';
 import { sendContinuation, SHAPE_VERSIONS, SEND_BARRIERS } from './pure/send-continuation.mjs';
@@ -50,7 +51,7 @@ function numericOption(op, key, value) {
 }
 export const IGNORED = new Set(['hello', 'help', 'ping', 'verify', 'taskReport', 'settle']);
 const FORBIDDEN = /^(?:broker|identity|challenge)|^(?:upload|download|runFlow|dispatch|clearCookies|holdChallenge)$/u;
-const SENDING = /\b(?:submit|send|upload|cart|basket|checkout|book|booking|reserve|purchase|buy|pay|place order|register|sign up)\b/iu;
+const SENDING = WRITE_WORDS; // the one list every place that falls back to words shares (src/apc-act-write.mjs)
 const SLOT_KINDS = new Set(['value', 'refine', 'query', 'path', 'identity', 'dialog', 'text', 'credential']);
 const EFFECTS = ['target_state', 'region_state', 'new_node', 'nothing', 'unreadable'];
 // Closed vocabulary from vendor/playwright-aria/upstream/injected/roleUtils.ts.

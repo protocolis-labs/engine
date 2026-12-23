@@ -22446,6 +22446,14 @@ const server = createServer(socket => {
             || thenOf(command)?.invalid === true || typeof runtime?.pendingSignals !== 'function' ? null
             : command.op === 'navigate' ? { lines: [], bars: 0, busy: 0 }
               : opSpare(1_000) === null ? null : await runtime.pendingSignals({ deadlineAtMs: opSpare(1_000) }).catch(() => null);
+          // What the act will be seen to do (src/apc-act-write.mjs): the write observer's counters and the page's document
+          // number now, and again at the reply. Two reads of numbers already kept; no look at the page. Null where
+          // nothing listens. (typeof: rows that evaluate this handler on its own stand without the write evidence.)
+          const actWriteBefore = pageOp && typeof writeEvidence !== 'undefined' && typeof writeEvidence.mark === 'function' && recipeActNeedsWriteWitness(command)
+            ? writeEvidence.mark(runtime?.recipeWriteSnapshot?.(), runtime?.pageRevision?.(), () => {
+              const page = runtime?.pageRevision?.();
+              return page ? { ...page, acts: runtime?.recipeWriteSnapshot?.()?.actWrites } : null;
+            }, taskJournalActs) : null;
           let response;
           let pendingActAt = null;
           try {
@@ -22489,6 +22497,20 @@ const server = createServer(socket => {
             // TOOLASK: the caller's op itself (never an op the engine runs inside one): its statement held and anything left
             // out named, or, while nothing is stated, its one ask (src/caller-stated.mjs).
             if (typeof callerStatedReply === 'function') try { response = callerStatedReply(effectiveCommand, response); } catch { /* unknown is silent */ }
+            // What the act did rides beside its answer under a symbol (kept by spreads, never serialized).
+            if (typeof actWriteBefore !== 'undefined' && actWriteBefore !== null && response && typeof response === 'object' && !Object.isFrozen(response)) {
+              let actFacts = writeEvidence.facts(actWriteBefore, runtime?.recipeWriteSnapshot?.(), runtime?.pageRevision?.());
+              // "Nothing else was sent" is only said where the workers' requests are seen too. A driver that does not
+              // report them is asked with one bounded look at the page, and only for an act that would count as a
+              // write and was seen to send nothing that writes. (The act has run: a look that fails changes nothing.)
+              if (writeEvidence.wantsLook(command, actFacts) && runtime?.refreshRecipeWriteCoverage) {
+                try {
+                  await runtime.refreshRecipeWriteCoverage({ deadlineAtMs: opUntil(1_000) });
+                  actFacts = writeEvidence.facts(actWriteBefore, runtime?.recipeWriteSnapshot?.(), runtime?.pageRevision?.(), true);
+                } catch { /* judged without the look */ }
+              }
+              if (actFacts !== null) response[Symbol.for('apc.actWrite')] = actFacts;
+            }
             // C22: a run of an offered route's call, and whether its own reply held (guarded; the op is whole by here)
             if (typeof byHandAfter === 'function') byHandAfter(effectiveCommand, response);
             if (command.op === 'refine' && response?.byHand && typeof byHandReply === 'function') response = byHandReply(response); // C22: after the effect is known, once per criterion and page

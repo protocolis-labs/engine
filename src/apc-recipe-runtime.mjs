@@ -117,6 +117,8 @@ function requestCategory(request, method, page) {
   return category;
 }
 
+// Every page an observer is bound to gets a number of its own, across observers (snapshot().actWrites.binding).
+let actBindings = 0;
 // Additive observation retains counters only: context requests include workers,
 // while page WebSockets expose outgoing frames. Unsupported worker coverage is
 // explicit so a driver cannot silently certify an incomplete write witness.
@@ -126,6 +128,23 @@ export function createRecipeWriteObserver({ mode = 'on-request', captureDir = pr
   if (mode === 'off') return { bind() {}, markInput() {}, async refresh() {}, snapshot: () => ({ observable: false }) };
   let page = null, current = () => false, observable = false, sequence = 0, generation = 0;
   let anySiteWrites = 0;
+  // What an act did, for the one rule every place that judges an act shares (src/apc-act-write.mjs). Four counters
+  // only, in every mode that listens, to any site: a document asked for with another verb than GET or HEAD (a form that
+  // posts, a navigation by POST); any other such request and every socket frame sent (a script's own, a beacon); a
+  // main-frame document asked for with GET; and each time the main frame set out for a document (a redirect's next hop
+  // is the same setting out), with the document generation at that moment for the last eight. And two for a script's
+  // own request by fetch or XMLHttpRequest to the page's own site (not a beacon, not a socket): how many were sent
+  // with a verb that writes, and how many of those the service refused (a status from 400 to 499). No address, payload or name is kept. Read
+  // explicitly (snapshot().actWrites).
+  let actDocumentWrites = 0, actOtherWrites = 0, actGetNavigations = 0, actNavigationStarts = 0, actBinding = 0;
+  let actScriptWrites = 0, actScriptRefused = 0;
+  const actScriptRequests = new WeakSet(), actScriptAnswers = new WeakSet();
+  const actStarts = [];
+  const actSetOut = () => {
+    actNavigationStarts += 1;
+    actStarts.push(Object.freeze([actNavigationStarts, currentGeneration()]));
+    if (actStarts.length > 8) actStarts.shift();
+  };
   // R4 (B2): the warm route's replay counter, Automatic only: `any` counts every write to any site except preflights
   // (OPTIONS) and `foreignDocument` the document (form or navigation) requests to another site that `sequence` also
   // counts. `sequence` and `anySiteWrites` keep their meaning.
@@ -225,6 +244,7 @@ export function createRecipeWriteObserver({ mode = 'on-request', captureDir = pr
   return {
     bind(nextPage, isCurrent, { serviceWorkerRequestsObservable = true, documentGeneration = null } = {}) {
       const boundGeneration = ++generation;
+      actBinding = ++actBindings;
       releaseBinding();
       generationOf = typeof documentGeneration === 'function' ? documentGeneration : null;
       inputGeneration = -1; replacedGeneration = null; navGeneration = generationOf === null ? null : currentGeneration();
@@ -268,11 +288,22 @@ export function createRecipeWriteObserver({ mode = 'on-request', captureDir = pr
             // synthetic POST, so the builder's check is defence in depth only.
             const verb = method.toUpperCase();
             if (mode === 'always') routeNav(request, nextPage);
-            if (verb === 'GET' || verb === 'HEAD') return;
+            // (A write whose answer is still on its way is watched only until the page sets out anew. Unreadable
+            // counts as setting out.)
+            try { if (request.isNavigationRequest?.() === true && request.frame?.() === nextPage.mainFrame?.() && request.redirectedFrom?.() == null) actSetOut(); }
+            catch { actSetOut(); }
+            if (verb === 'GET' || verb === 'HEAD') {
+              // (A main-frame document asked for with GET: the act went to another page and sent nothing by it.)
+              try { if (verb === 'GET' && request.isNavigationRequest?.() === true && request.frame?.() === nextPage.mainFrame?.()) actGetNavigations += 1; }
+              catch { /* an unreadable frame is no GET navigation: the rule then has no clean evidence */ }
+              return;
+            }
             if (mode === 'always') anySiteWrites += 1;
             // Document POSTs include cross-site form submissions. Conservatively
             // count a document request even when its frame has already detached.
             const document = request.resourceType?.() === 'document' || request.isNavigationRequest?.() === true;
+            // (A preflight is the browser's own question, never the act's write.)
+            if (document) actDocumentWrites += 1; else if (verb !== 'OPTIONS') actOtherWrites += 1;
             if (mode === 'always') {
               if (verb !== 'OPTIONS') { routeAny += 1; routeNote(document, request); }
               // Exactly the cross-site part of what `sequence` counts below.
@@ -280,6 +311,9 @@ export function createRecipeWriteObserver({ mode = 'on-request', captureDir = pr
             }
             if (verb === 'OPTIONS' && siteOf(request.url()) === siteOf(nextPage.url())) return;
             if (document || siteOf(request.url()) === siteOf(nextPage.url())) {
+              // (A script's own write to the page's site, as the witness below counts it; another site's is not told
+              // from a counter of visits.)
+              if (!document && ['fetch', 'xhr'].includes(request.resourceType?.())) { actScriptWrites += 1; actScriptRequests.add(request); }
               sequence += 1;
               if (actWrite(document, request)) actSequence += 1; else noteOwn();
             }
@@ -299,6 +333,20 @@ export function createRecipeWriteObserver({ mode = 'on-request', captureDir = pr
         // Some drivers emit the page request first. The WeakSet avoids duplicate
         // counts without retaining a URL, payload, body, or request strongly.
         listen(nextPage, 'request', requestStarted);
+        // (The answer to a script's own write: only whether the service refused it. An answer that cannot be read is
+        // no refusal, and never the observer's failure.)
+        const scriptAnswered = response => {
+          try {
+            if (!active()) return;
+            const request = response.request?.();
+            if (!request || !actScriptRequests.has(request) || actScriptAnswers.has(request)) return;
+            actScriptAnswers.add(request);
+            const status = response.status?.();
+            if (status >= 400 && status < 500) actScriptRefused += 1;
+          } catch { /* unreadable: no refusal */ }
+        };
+        listen(context, 'response', scriptAnswered);
+        listen(nextPage, 'response', scriptAnswered);
         listen(nextPage, 'websocket', socket => {
           try {
             if (!active()) return;
@@ -307,6 +355,7 @@ export function createRecipeWriteObserver({ mode = 'on-request', captureDir = pr
             const releaseFrames = listen(socket, 'framesent', () => {
               try {
                 if (!active()) return;
+                actOtherWrites += 1;
                 if (mode === 'always') { anySiteWrites += 1; routeAny += 1; routeNote(false); }
                 if (sameSite) { sequence += 1; if (actWrite(false)) actSequence += 1; else noteOwn(); }
               }
@@ -356,6 +405,15 @@ export function createRecipeWriteObserver({ mode = 'on-request', captureDir = pr
       let covered = false;
       try { covered = observable && workerCovered && current() && page?.isClosed?.() !== true; } catch { /* coverage lost */ }
       const result = { observable: covered, sequence, ...attributed, ...diagnostic };
+      // Non-enumerable: nothing that spreads or serializes the snapshot changes. `listening` is the observer alone;
+      // `observable` above also needs the workers' requests covered; `workers` says whether the driver reports them
+      // by itself (then `observable` is always current) or it stands only as of the last look (refresh). `binding`
+      // numbers the page it listens to (no two alike in one process): the page's own numbers (its documents) mean
+      // nothing across a change of page.
+      let listening = false;
+      try { listening = observable && current() && page?.isClosed?.() !== true; } catch { /* lost */ }
+      Object.defineProperty(result, 'actWrites', { value: Object.freeze({ listening, workers: workerEvents, binding: actBinding, documentWrites: actDocumentWrites, otherWrites: actOtherWrites, getNavigations: actGetNavigations, navigationStarts: actNavigationStarts, starts: Object.freeze([...actStarts]),
+        scriptWrites: actScriptWrites, scriptRefused: actScriptRefused }) });
       // The private witness is read explicitly by the automatic recorder. A
       // public spread or JSON serialization retains the explicit replay ABI.
       if (mode === 'always') {
