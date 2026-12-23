@@ -27,8 +27,10 @@ import { stealthMode, browserFeaturesWithStealth, presentationSwitchWithStealth 
 import { chmodSync, closeSync, constants, existsSync, fsyncSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmdirSync, statSync, unlinkSync, writeSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { engineHome } from './engine-home.mjs';
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { writeStateAtomic } from './browser-kernel-state-store.mjs';
+import { checkLogsPatch, setLogsSettings } from './apc-logs-settings.mjs';
 import { siteMemoryOpenLabels } from './apc-site-memory.mjs';
 import { browserCliPaths } from './apc-browser-session-status.mjs';
 import { TYPESAFE_SYSTEM_ONE_URL, OPENROUTER_SYSTEM_ONE_URL, OPENROUTER_KEY_PREFIX, APC_CLOUD_URL, modelIdOf, OAUTH_DEFAULT_PROVIDERS, oauthPreference, oauthIdentityIdValid } from './pure/apc-settings-schema.mjs';
@@ -343,7 +345,7 @@ function refuseKnowledgeRootChange(current, next, options) {
   if (!changed) return;
   // The lease's own liveness test (pid and start time, through the session registry), never pid alone.
   const env = options.env ?? process.env;
-  const stateRoot = env.EXP239_STATE_ROOT ?? current.engine?.stateRoot ?? path.resolve(import.meta.dirname, '..', 'work');
+  const stateRoot = env.EXP239_STATE_ROOT ?? current.engine?.stateRoot ?? engineHome({ env });
   let live;
   try { live = siteMemoryOpenLabels({ stateRoot, sessionsRoot: browserCliPaths({ env }).sessionsRoot }).length > 0; } catch { live = true; } // the registry where the front door keeps it; an uncertain identity is live
   if (live) throw busy('a session is live; close every session, then change where the engine keeps its state or what it learns');
@@ -631,6 +633,16 @@ const MERGED_GROUPS = Object.freeze(['fast', 'agentMode', 'apcCloud', 'presentat
 export function setEngineSettings(patch, options = {}) {
   if (patch === null || typeof patch !== 'object' || Array.isArray(patch)) {
     throw invalid('engine patch must be an object');
+  }
+  // The logs settings are kept in a file of their own (src/apc-logs-settings.mjs): an engine from before them refuses
+  // a settings file that names them. A change to them goes there, and the rest of the patch goes on as before.
+  // Checked first and written last: if the rest of the patch is refused, nothing of it has been written.
+  if (Object.hasOwn(patch, 'logs')) {
+    const { logs, ...rest } = patch;
+    checkLogsPatch(logs);
+    const settings = Object.keys(rest).length === 0 ? null : setEngineSettings(rest, options);
+    setLogsSettings(logs, options);
+    return settings ?? loadApcSettings(options);
   }
   for (const key of Object.keys(patch)) {
     if (key === 'siteKnowledge') continue; // TUICONTEXT21: strict booleans, defaults omitted.

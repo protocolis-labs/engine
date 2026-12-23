@@ -1146,8 +1146,10 @@ proof that it is visible in a screenshot: finish performs the scrolling and visi
   observed inputs by delivery; legacy `sent` also covers uncertainty.
   The same mark and hold follow a control of any name that was seen to post a form the page then showed nothing for,
   and a control named for a purchase (Complete purchase, Donate, Subscribe, Order now) whose page was seen to send a
-  request of its own that the service did not refuse, with nothing shown by the control. A request sent only after
-  the click's reply is not seen. This needs the session's request counters: they run with replay at its default
+  request of its own that the service did not refuse, with nothing shown by the control. A request the page sends
+  only after the click's reply counts too, until your next act of your own; a repeat of the click sent before then
+  waits up to six seconds for it. That part is left out on a page that sends such requests by itself at other times.
+  This needs the session's request counters: they run with replay at its default
   (`on-request`) or `always`; with replay `off` only `submit` and the commit names are held, as before.
 
   On the page that shows the result: the

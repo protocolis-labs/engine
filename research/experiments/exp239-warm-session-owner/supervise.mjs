@@ -25,6 +25,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { createConnection } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { engineHome } from '../../../src/engine-home.mjs';
 
 import { ownerLiveness } from '../../../src/pure/owner-liveness.mjs';
 import { createOwnerStartLedger, startErrorLineOf, startRefusalOf } from '../../../src/pure/owner-start.mjs';
@@ -196,7 +197,7 @@ let stopping = false;
 // in a row, a refusal the owner said itself, or too many restarts in a row without a good start) stops here, and its
 // reason is left beside the session for every op that follows (src/owner-start-record.mjs).
 const startLedger = createOwnerStartLedger({ readyTimeoutMs: READY_TIMEOUT_MS });
-const startRecord = { sessionsRoot: process.env.EXP239_SESSIONS_ROOT ?? path.resolve(import.meta.dirname, '../../../work/warm-sessions'),
+const startRecord = { sessionsRoot: process.env.EXP239_SESSIONS_ROOT ?? path.join(engineHome(), 'warm-sessions'),
   label: process.env.APC_SESSION_LABEL ?? 'default' };
 // When each restart was called for, inside the crash-loop window.
 const failures = [];

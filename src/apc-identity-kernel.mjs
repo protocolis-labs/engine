@@ -57,6 +57,7 @@ import { connect as connectSocket, createServer } from 'node:net';
 import { open as openFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { engineHome } from './engine-home.mjs';
 import { resolveLegacyApcPaths } from './apc-paths.mjs';
 import { createAccountViews } from './apc-account-view.mjs'; // LIVEVIEW1112 fix 4
 import { startViewEndpoint, viewSocketPathOf } from './apc-view-endpoint.mjs'; // LIVEVIEW1112 fix 4
@@ -1432,7 +1433,7 @@ export function createIdentityKernel(options = {}) {
   let viewDoor = null;
   const accountViews = createAccountViews({ stateDirectory: viewsDirectory,
     viewerExecutable: typeof options.viewerExecutable === 'function' ? options.viewerExecutable
-      : () => options.viewerExecutable ?? resolveEngineChromeExecutable({ root: path.join(PACKAGE_ROOT, 'work', 'browser-kernel-b0') }).executablePath,
+      : () => options.viewerExecutable ?? resolveEngineChromeExecutable({ root: path.join(engineHome(), 'browser-kernel-b0') }).executablePath,
     resolveDisplay: options.resolveDisplay ?? resolveUserDisplay,
     consentSetting: typeof options.windowConsent === 'function' ? options.windowConsent
       : () => { try { return readWindowConsentSettings(options.engineSettingsOptions?.filePath ? { filePath: options.engineSettingsOptions.filePath } : {}).setting === 'auto' ? 'auto' : 'ask'; } catch { return 'ask'; } },

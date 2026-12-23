@@ -9,6 +9,7 @@ import { decodeTaskReply } from '../../../src/task-reply-codec.mjs';
 import { createConnection } from 'node:net';
 import { platform, userInfo } from 'node:os';
 import path from 'node:path';
+import { engineHome } from '../../../src/engine-home.mjs';
 import { randomUUID } from 'node:crypto';
 import { expandThen, renderAnswer, renderReplayStep, thenChained, REPLAY_GAP_CONTINUATION } from './client-render.mjs';
 import { clientTimeoutMs, opLimitMs, defaultOpLimitMs, CLIENT_MARGIN_MS } from '../../../src/apc-op-bounds.mjs';
@@ -140,7 +141,7 @@ export async function runClientBatch({ target, flags = {}, texts, env, io }) {
       ? await import('../../../src/apc-recipe-replay.mjs') : {};
 
     const sessionsRoot = env.EXP239_SESSIONS_ROOT
-      ?? path.join(import.meta.dirname, '..', '..', '..', 'work', 'warm-sessions');
+      ?? path.join(engineHome({ env }), 'warm-sessions');
     // The label's record, when a label was given (else found by its socket below).
     let labelRecordPath = null;
     const socketPath = (() => {

@@ -4,6 +4,7 @@ import { brokerStateRoot, loadBinding, saveBinding, createBoundVault } from './a
 import { copyToClipboard } from './apc-broker-clipboard.mjs';
 export { loadBinding, saveBinding } from './apc-broker-binding.mjs';
 import { IDLE_CHOICES, TRANSFER_MODE_CHOICES, REPLAY_CHOICES, SOBRIETY_CHOICES, PERSON_CHOICES, idleLimitLabel, settingsSectionRows, verificationSummary } from './apc-settings-model.mjs';
+import { loadLogsSettings } from './apc-logs-settings.mjs';
 export { idleLimitLabel } from './apc-settings-model.mjs';
 import { createSessionsTabBackend, sessionDetails, sessionWords, sessionClock, sessionHost, sessionStatus, sessionIdle, sessionCloses, sessionSummary, siteContextLines, sessionDate, OLDER_OWNER_TIMERS } from './apc-sessions-tab.mjs';
 import { readAgentChanges } from './apc-agent-settings.mjs';
@@ -4250,7 +4251,7 @@ function BrokerTui({ initialVaultPath, initialSection, bus, sessionsBackend, fai
     void moveOrder({ ...from, group: target.group, index: fromIndex }, fromIndex > target.index ? { before: target.identityId }
       : { after: target.identityId });
   }, [moveOrder, toast]);
-  const sectionRows = useMemo(() => settingsSectionRows(settings, { keySlots, facts: null, proxyAuthSet, cloud: readCloudSettings(), oauthAccounts }), [settings, keySlots, proxyAuthSet, oauthAccounts]);
+  const sectionRows = useMemo(() => settingsSectionRows(settings, { keySlots, facts: null, proxyAuthSet, cloud: readCloudSettings(), oauthAccounts, logs: loadLogsSettings() }), [settings, keySlots, proxyAuthSet, oauthAccounts]);
   // The cursor walks the settings rows, then the failure-log switch, then the failure classes; ⏎ on the switch
   // turns the log on or off (off asks first and says what it does), ⏎ on a class shows or hides its detail.
   // The pane lists a bounded few; the CLI (apc failures top) lists the rest.

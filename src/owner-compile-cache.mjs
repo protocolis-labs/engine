@@ -5,14 +5,15 @@
 // file's path and checked against its content before use, so a changed file is compiled again; measured on the
 // same graph, 0.57-0.61 s -> 0.41-0.45 s from the second start on.
 //
-// The cache is the engine's own (beside its code, in work/node-compile-cache) and private: created 0700, and not
+// The cache is the engine's own (in its state folder, src/engine-home.mjs) and private: created 0700, and not
 // used at all when that directory is not this user's or is open to anyone else, so nothing another account wrote
 // is ever loaded as code. Any failure leaves the owner compiling as before.
 import module from 'node:module';
 import { lstatSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
+import { engineHome } from './engine-home.mjs';
 
-export const OWNER_COMPILE_CACHE_DIRECTORY = path.resolve(import.meta.dirname, '../work/node-compile-cache');
+export const OWNER_COMPILE_CACHE_DIRECTORY = path.join(engineHome(), 'node-compile-cache');
 
 /** 'enabled' | 'refused' (the directory is not private to this user) | 'failed' | 'unavailable' (no such Node API). */
 export function enableOwnerCompileCache(directory = OWNER_COMPILE_CACHE_DIRECTORY) {

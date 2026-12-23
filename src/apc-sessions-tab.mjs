@@ -4,6 +4,7 @@ import { knowledgeDesignatedRoot, knowledgeMemoryRoot } from './apc-knowledge.mj
 // Sessions tab ports: passive snapshots and explicit person actions. No launcher.
 import { readFileSync, readdirSync, lstatSync, statSync, openSync, readSync, closeSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { engineHome } from './engine-home.mjs';
 import { browserCliPaths, browserProcessAlive, runningBrowserSessions, probe } from './apc-browser-session-status.mjs';
 import { viewRequest, viewSocketPathOf } from './apc-view-endpoint.mjs'; // LIVEVIEW1112
 import { readIdentityKernelStatus, closeIdentityPage, shutdownExistingIdentityKernel, identityKernelPaths } from './apc-identity-kernel.mjs';
@@ -124,7 +125,7 @@ export function createSessionsTabBackend({ env = process.env, now = Date.now, di
   const paths = label => browserCliPaths({ env, label });
   const settingsOptions = { env };
   const memoryOptions = () => {
-    const stateRoot = env.EXP239_STATE_ROOT ?? loadApcSettings(settingsOptions).engine.stateRoot ?? path.join(root, 'work');
+    const stateRoot = env.EXP239_STATE_ROOT ?? loadApcSettings(settingsOptions).engine.stateRoot ?? engineHome({ env });
     const settings = () => loadApcSettings(settingsOptions);
     return { stateRoot, memoryRoot: knowledgeMemoryRoot({ stateRoot, env, settings }), designatedRoot: knowledgeDesignatedRoot({ env, settings }), sessionsRoot: paths('default').sessionsRoot, settingsOptions };
   };

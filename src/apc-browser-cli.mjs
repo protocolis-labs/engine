@@ -14,6 +14,7 @@ import { spawn } from 'node:child_process';
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { engineHome } from './engine-home.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { ownerCannotStartMessage, socketPathRefusal } from './pure/owner-start.mjs';
 import { standingOwnerStartFailure } from './owner-start-record.mjs';
@@ -202,13 +203,13 @@ export async function ensureBrowserSession(paths, { env = process.env, timeoutMs
     if (current.state === 'ready') return requireRequestedReplayMode(current, paths, env);
     if (current.state !== 'stopped') fail('browser_session_unavailable', `Session ${paths.label} is ${current.state}; it was not replaced.`);
     const stateRoot = path.resolve(env.EXP239_STATE_ROOT
-      ?? loadEngineSettings({ env }).engine.stateRoot ?? path.join(repositoryRoot, 'work'));
+      ?? loadEngineSettings({ env }).engine.stateRoot ?? engineHome());
     prepareBrowserProfileLock(path.join(stateRoot, ...(paths.label === 'default' ? [] : ['labels', paths.label]), 'chrome-profile'),
       { label: paths.label, log: row => appendFileSync(paths.log, `${JSON.stringify(row)}\n`, { mode: 0o600 }) });
     // A missing executable must not create a diagnostic log.
     let probeLogFd, browser;
     try {
-      browser = resolveEngineChromeExecutable({ root: path.join(repositoryRoot, 'work/browser-kernel-b0'), env,
+      browser = resolveEngineChromeExecutable({ root: path.join(engineHome(), 'browser-kernel-b0'), env,
         stderr: executablePath => existsSync(executablePath)
           ? (probeLogFd ??= openSync(paths.log, 'a', 0o600)) : 'pipe' });
     } finally { if (probeLogFd !== undefined) closeSync(probeLogFd); }
@@ -321,7 +322,7 @@ export async function currentApcStatus({ label, env = process.env, capability = 
   }));
   let browser;
   try {
-    const resolved = resolveEngineChromeExecutable({ root: path.join(repositoryRoot, 'work/browser-kernel-b0'), env });
+    const resolved = resolveEngineChromeExecutable({ root: path.join(engineHome(), 'browser-kernel-b0'), env });
     browser = { available: !!resolved.executablePath && existsSync(resolved.executablePath),
       source: resolved.source, version: resolved.version };
   } catch { browser = { available: false }; }
@@ -334,7 +335,7 @@ export async function currentApcStatus({ label, env = process.env, capability = 
     ...(sessions[0].replay ? { replay: sessions[0].replay } : {}),
     ...(capability ? { capability: sessions[0].capability ?? [] } : {}),
     launch: { lock: launchLockStatus(paths.lock), recoveryGuard: launchLockStatus(`${paths.lock}.reclaim`) },
-    stateRoot: env.EXP239_STATE_ROOT ?? engineSettings.engine.stateRoot ?? path.join(repositoryRoot, 'work'),
+    stateRoot: env.EXP239_STATE_ROOT ?? engineSettings.engine.stateRoot ?? engineHome(),
     broker: { vaultBound: !!binding.vaultPath, vaultExists: !!binding.vaultPath && existsSync(binding.vaultPath),
       writable: binding.writable, ...(brokerSettingsUnreadable === null ? { transferMode, sobrietyPolicy, sobrietyEscalation } : {}),
       reviewScope: allReviews ? 'all_transfers' : riskyReviews ? 'risky_transfers' : 'none',
@@ -467,7 +468,7 @@ export async function runBrowserCli(argv) {
   if (args[0] === 'clear-profile-lock') {
     if (index < 0 || args.length !== 1) fail('usage_error', 'Use apc clear-profile-lock --session LABEL.');
     const stateRoot = path.resolve(process.env.EXP239_STATE_ROOT
-      ?? loadEngineSettings().engine.stateRoot ?? path.join(repositoryRoot, 'work'));
+      ?? loadEngineSettings().engine.stateRoot ?? engineHome());
     const profile = path.join(stateRoot, ...(label === 'default' ? [] : ['labels', label]), 'chrome-profile');
     mkdirSync(paths.sessionsRoot, { recursive: true, mode: 0o700 });
     let guard;

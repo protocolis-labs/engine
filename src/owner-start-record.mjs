@@ -5,6 +5,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { engineHome } from './engine-home.mjs';
 
 import { ownerStartFailureRecord, ownerStartGate, validOwnerStartFailure } from './pure/owner-start.mjs';
 
@@ -20,7 +21,7 @@ export async function ownerStartInputs(env) {
   const tried = read => { try { return read(); } catch { return null; } };
   return {
     socketPath: tried(() => browserCliPaths({ env, label: env.APC_SESSION_LABEL ?? 'default' }).socketPath),
-    browserExecutable: tried(() => resolveEngineChromeExecutable({ root: path.join(engineRoot, 'work/browser-kernel-b0'), env }).executablePath),
+    browserExecutable: tried(() => resolveEngineChromeExecutable({ root: path.join(engineHome({ env }), 'browser-kernel-b0'), env }).executablePath),
     engineVersion: tried(() => JSON.parse(readFileSync(path.join(engineRoot, 'package.json'), 'utf8')).version),
     settingsSha256: tried(() => createHash('sha256').update(readFileSync(apcSettingsPath({ env }))).digest('hex')),
   };

@@ -242,6 +242,11 @@ import { createWriteEvidence } from '../../../src/apc-write-evidence.mjs';
 import { createRecipeOwner } from '../../../src/apc-recipe-owner.mjs';
 import { createRecipeStore } from '../../../src/apc-recipe-store.mjs';
 import { createConfirmMemory } from '../../../src/apc-confirm-memory.mjs'; // MEM29
+import { createJournalKeep } from '../../../src/apc-journal-keep.mjs';
+import { loadLogsSettings, logsDiagnosticsOn } from '../../../src/apc-logs-settings.mjs';
+import { scheduleLogCleaning } from '../../../src/apc-logs-clean.mjs';
+// What the journal keeps while a person has detailed rows off (the default): see src/apc-journal-keep.mjs.
+const journalKeep = createJournalKeep({ diagnostics: () => logsDiagnosticsOn() });
 import { openOwnerKnowledge } from '../../../src/apc-knowledge.mjs'; // KNOWLEDGE32
 import { confirmSpecEchoesValue, confirmSpecRememberable, confirmSpecWords } from '../../../src/pure/confirm-memory.mjs'; // MEM29
 import { actShapeKey, actShapeBefore, actTargetWords, actFormClass } from '../../../src/pure/act-record.mjs'; // SHAPE29
@@ -320,6 +325,7 @@ import { socketPathRefusal } from '../../../src/pure/owner-start.mjs'; // OWNERS
 import { readFile } from 'node:fs/promises';
 import { createConnection, createServer } from 'node:net';
 import path from 'node:path';
+import { engineHome } from '../../../src/engine-home.mjs';
 // Host-rule absolute-path test under its own name: several op blocks shadow
 // `path` with a local of the same name.
 import { isAbsolute as isAbsolutePath } from 'node:path';
@@ -731,7 +737,7 @@ if (typeof installOwnerSettingsReader === 'function') installOwnerSettingsReader
 // an isolated owner (a test, a second session) never reads or merges into
 // the resident owner's earned state.
 const stateRoot = path.resolve(process.env.EXP239_STATE_ROOT
-  ?? loadEngineSettings().engine.stateRoot ?? path.join(repositoryRoot, 'work'));
+  ?? loadEngineSettings().engine.stateRoot ?? engineHome());
 // CAPTCHAKIND1112 K1.28: warm bundled CLIP in background at engine start so the first typed check meets K1.29.
 if (typeof warmBundledClip === 'function') warmBundledClip(stateRoot);
 // 1.0.5: the default models (solver and scan set) come with the engine; a start that finds one missing installs it in the background.
@@ -747,7 +753,7 @@ const sessionLabel = `${process.env.APC_SESSION_LABEL ?? 'default'}`
 const sessionScopeRoot = sessionLabel === 'default'
   ? stateRoot : path.join(stateRoot, 'labels', sessionLabel);
 const sessionsRoot = process.env.EXP239_SESSIONS_ROOT
-  ?? path.join(repositoryRoot, 'work/warm-sessions');
+  ?? path.join(engineHome(), 'warm-sessions');
 // Local IPC endpoint, host-appropriate: a named pipe on Windows (Node's
 // only local-socket form there); a Unix socket in the session directory
 // elsewhere. POSIX socket paths are capped (104 bytes on macOS, 108 on
@@ -961,7 +967,7 @@ let startPublication = null;
 // binary's own metadata, so the identity the runtime presents is built from
 // the build actually launched.
 const resolvedChrome = resolveEngineChromeExecutable({
-  root: path.join(repositoryRoot, 'work', 'browser-kernel-b0'),
+  root: path.join(engineHome(), 'browser-kernel-b0'),
 });
 const executablePath = resolvedChrome.executablePath;
 if (!executablePath) {
@@ -974,7 +980,7 @@ if (!executablePath) {
 const hostStableChrome = resolvedChrome.source === 'host_stable' ? resolvedChrome : (() => {
   try {
     const candidate = resolveEngineChromeExecutable({
-      root: path.join(repositoryRoot, 'work', 'browser-kernel-b0'),
+      root: path.join(engineHome(), 'browser-kernel-b0'),
       env: { ...process.env, EXP239_EXECUTABLE: '' },
     });
     return candidate.source === 'host_stable' ? candidate : null;
@@ -18788,6 +18794,12 @@ function appendJournalEntry(op, response, timing, admission = null) {
     if (warmDecision) response = { ok: true };
     else op = 'unknown';
   }
+  // With detailed rows off, a reply's detailed record is not written: one small row for a caller when its status changes.
+  if (response?.capability && typeof journalKeep === 'object' && journalKeep && ['capability', 'capability-collision', 'capability-option'].includes(op)) {
+    const kept = journalKeep.capability(response.capability);
+    if (kept === null) return;
+    if (kept !== response.capability) response = { capability: kept };
+  }
   // Task scope records contain only bounded sites and closed vocabulary.
   const scopeSite = op === 'task.scope' ? value => {
     if (typeof value !== 'string' || value.length > 253) return null;
@@ -19045,8 +19057,13 @@ function appendJournalEntry(op, response, timing, admission = null) {
     // every recovery, so a journal read across a crash says which side it is on.
     kernelEpoch: kernelEpochNow(),
   };
+  // With detailed rows off, the row of a call that only asks about the session is made (the failure tap below reads
+  // it) and not written, and does not take a number.
+  const journalRowKept = !!entry.capability || typeof journalKeep !== 'object' || !journalKeep
+    || journalKeep.row(op, timing?.actCommand ?? admission?.command ?? null, entry.page?.origin);
+  if (!journalRowKept && typeof entry.sequence === 'number') journalSequence = entry.sequence;
   try {
-    appendFileSync(journalPath, `${JSON.stringify(entry)}\n`, { mode: 0o600 });
+    if (journalRowKept) appendFileSync(journalPath, `${JSON.stringify(entry)}\n`, { mode: 0o600 });
   } catch { /* a journal write failure never fails the op */ }
   // WINDOWGROW B6: after an op's line, the elastic window's record when it changed (never while it was off).
   if (op !== 'window.grow' && typeof windowGrowJournal === 'function') { try { windowGrowJournal(); } catch {} }
@@ -22387,6 +22404,14 @@ const server = createServer(socket => {
           if (pageOp && replayMode !== 'off' && (recipeRecording || command.replay)
             && (recipeActNeedsWriteWitness(command) || (command.op === 'extract' && Number(command.pages) > 1)
               || (command.then?.op === 'extract' && Number(command.then.pages) > 1) || (command.then === 'extract' && Number(command.pages) > 1))) runtime?.recipeWriteInput?.();
+          // A press named for a purchase, repeated within moments of one the page has shown and sent nothing for, waits
+          // that moment out: a request the page sends late is then seen before the repeat is judged below.
+          if (typeof writeEvidence !== 'undefined' && typeof writeEvidence.pause === 'function') {
+            for (let wait = writeEvidence.pause(taskJournalActs, command); wait > 0; wait = writeEvidence.pause(taskJournalActs, command)) {
+              await new Promise(resolve => setTimeout(resolve, Math.min(wait, 100)));
+              opCheck();
+            }
+          }
           if (command.replay) {
             const back = opContext.enter('gesture');
             // Keep the pre-input phase if a deadline interrupts these probes.
@@ -23603,6 +23628,8 @@ await new Promise((resolve, reject) => {
     resolve();
   });
 });
+// The logs of sessions that have ended delete themselves, a little after this one starts and off every command's path.
+scheduleLogCleaning({ sessionsRoot, self: path.basename(sessionDirectory), settings: () => loadLogsSettings() });
 if (process.platform !== 'win32') {
   // The front door of a validated session is not public: the comments have
   // called this a mode-600 socket for a while; now it is one.

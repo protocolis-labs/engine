@@ -2,6 +2,7 @@
 // download guard (src/apc-download-write.mjs) can name it without pulling the solver adapter into every import closure
 // (the warm compiler follows literal imports only).
 import path from 'node:path';
+import { engineHome } from './engine-home.mjs';
 import { fileURLToPath } from 'node:url';
 import { loadEngineSettings } from './apc-settings.mjs';
 
@@ -17,5 +18,5 @@ export function solverStateRoot({ env = process.env, settingsFile, packageRoot =
   if (env.EXP239_STATE_ROOT === undefined) {
     configured = loadEngineSettings(settingsFile ? { filePath: settingsFile } : {}).engine.stateRoot ?? null;
   }
-  return path.resolve(env.EXP239_STATE_ROOT ?? configured ?? path.join(packageRoot, 'work'));
+  return path.resolve(env.EXP239_STATE_ROOT ?? configured ?? engineHome({ packageRoot: path.resolve(packageRoot), env }));
 }

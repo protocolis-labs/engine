@@ -4,6 +4,7 @@ import { createConnection } from 'node:net';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
+import { engineHome } from './engine-home.mjs';
 import { tmpdir } from 'node:os';
 import { createHash, createHmac } from 'node:crypto';
 import { APC_REPLAY_MODES, resolveReplayMode } from './apc-settings.mjs';
@@ -57,7 +58,7 @@ export function browserCliPaths({ env = process.env, root = repositoryRoot, labe
   if (typeof label !== 'string' || !/^[A-Za-z0-9._-]{1,48}$/u.test(label) || ['.', '..'].includes(label)) {
     fail('usage_error', 'Session labels use 1–48 letters, digits, dots, underscores or hyphens; dot paths are not labels.');
   }
-  const sessionsRoot = path.resolve(env.EXP239_SESSIONS_ROOT ?? path.join(root, 'work/warm-sessions'));
+  const sessionsRoot = path.resolve(env.EXP239_SESSIONS_ROOT ?? path.join(engineHome({ packageRoot: root, env }), 'warm-sessions'));
   const preferred = path.join(sessionsRoot, `${label}.sock`);
   const socketPath = process.platform === 'win32' ? `\\\\.\\pipe\\apc-${label}`
     : Buffer.byteLength(preferred) < 100 ? preferred

@@ -6,6 +6,7 @@
 import { promises as fs, lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
+import { engineHome } from './engine-home.mjs';
 import { knowledgeMemoryRoot, knowledgeRootProblem } from './apc-knowledge.mjs';
 import { confirmEntryDigest } from './apc-confirm-memory.mjs';
 import { KNOWLEDGE_STORES, knowledgeChainProblemAt, knowledgeRootFenced, physicalPath } from './apc-knowledge-root.mjs';
@@ -116,7 +117,7 @@ const usage = message => Object.assign(new Error(message), { exitCode: 2 });
 export async function knowledgeStatus({ env = process.env } = {}) {
   const { knowledgeLogStatus } = await import('./apc-failures-cli.mjs');
   const settings = loadEngineSettings({ env });
-  const stateRoot = env.EXP239_STATE_ROOT ?? settings.engine.stateRoot ?? path.join(repositoryRoot, 'work');
+  const stateRoot = env.EXP239_STATE_ROOT ?? settings.engine.stateRoot ?? engineHome({ env });
   const memoryRoot = knowledgeMemoryRoot({ stateRoot, env, settings, nodeTest: Boolean(env.NODE_TEST_CONTEXT) });
   const { knowledge, path: logPath, mode, reason, sources, corpus, ...log } = await knowledgeLogStatus({ env });
   const { rules, capability, procedures, ...memory } = knowledgeMemoryCounts(memoryRoot);

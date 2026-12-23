@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { isIP } from 'node:net';
 import path from 'node:path';
+import { engineHome } from './engine-home.mjs';
 import { readProxySettings } from './apc-settings.mjs';
 import { connectProxySocket, loadProxyConfiguration, normalizeProxyConfiguration, proxyBypasses, proxySummary } from './apc-proxy.mjs';
 
@@ -45,7 +46,7 @@ export async function checkProxyPage(url, config, {
   const { createBrowserKernelGuestContainmentObserver } = await import('./browser-kernel-guest-containment.mjs');
   const { surfaceHardwareFor, detectHostProfile } = await import('./browser-kernel-host-profile.mjs');
   const { resolveEngineChromeExecutable } = await import('./browser-kernel-pinned-browser.mjs');
-  const browser = (resolveBrowser ?? resolveEngineChromeExecutable)({ root: path.resolve(import.meta.dirname, '../work/browser-kernel-b0') });
+  const browser = (resolveBrowser ?? resolveEngineChromeExecutable)({ root: path.join(engineHome(), 'browser-kernel-b0') });
   if (!browser.executablePath) throw Object.assign(new Error('A browser executable is required for the URL check.'), { code: 'proxy_browser_unavailable' });
   const browserBinarySha256 = sha256(await readExecutable(browser.executablePath));
   const environment = { profileSha256: sha256('apc-proxy-check'), locale: 'en-US',

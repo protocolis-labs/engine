@@ -24,6 +24,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { renameSync } from 'node:fs';
 import path from 'node:path';
+import { engineHome } from './engine-home.mjs';
 
 import { visibleTextInPage } from './browser-page-surface-actions.mjs';
 import { detectHostProfile } from './browser-kernel-host-profile.mjs';
@@ -162,7 +163,7 @@ function validateAcquireInput(input) {
 // devices.
 const ENGINE_ROOT = path.resolve(import.meta.dirname, '..');
 export function resolveWarmSessionStatePaths({ env = process.env } = {}) {
-  const stateRoot = env.EXP239_STATE_ROOT ? path.resolve(env.EXP239_STATE_ROOT) : path.join(ENGINE_ROOT, 'work');
+  const stateRoot = env.EXP239_STATE_ROOT ? path.resolve(env.EXP239_STATE_ROOT) : engineHome({ packageRoot: ENGINE_ROOT, env });
   const label = `${env.APC_SESSION_LABEL ?? 'default'}`
     .normalize('NFKC').replace(/[^A-Za-z0-9._-]+/gu, '-').slice(0, 48) || 'default';
   const scopeRoot = label === 'default' ? stateRoot : path.join(stateRoot, 'labels', label);

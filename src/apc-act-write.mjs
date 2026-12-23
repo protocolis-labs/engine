@@ -12,6 +12,8 @@
 //   4. a click or key whose name says a purchase is being made (moneyActName), seen to send a script's own request
 //      that the service did not refuse: a write, held while the page has shown nothing for it;
 //   5. otherwise the operation's kind and one list of words decide, as they did.
+// A press of rule 4's kind that was seen to send nothing is also marked `late`: the page may send its request after
+// the reply. Whoever keeps the task's writes watches for that until the agent next acts (actLateSeen).
 // A script's own request cannot be told from a read or a counter by looking at it, so it never makes an act a write by
 // itself: rule 4 needs the name too. An act seen to send nothing is still what its name says (its request may come
 // after the reply). A write known only by rule 5 is counted but never held (it never was).
@@ -83,8 +85,16 @@ export function moneyActName(name) {
 }
 
 const count = value => (Number.isSafeInteger(value) && value >= 0 ? value : null);
-/** `facts`: { covered, documentWrites, otherWrites, getNavigations, committed, scriptWrites, scriptRefused } for the act's own window, or null. */
+/** `facts`: { covered, documentWrites, otherWrites, getNavigations, committed, scriptWrites, scriptRefused, quiet } for the act's own window, or null. */
 export function actWriteVerdict(command, facts = null) {
+  const verdict = verdictOf(command, facts);
+  // A press named for a purchase that was seen to send nothing by its reply, on a page that had not been heard to
+  // send a script's request by itself: the request may still come.
+  const late = facts && typeof facts === 'object' && facts.quiet === true && count(facts.scriptWrites) === 0 && count(facts.documentWrites) === 0
+    && ['clickPhrase', 'press'].includes(command?.op) && !strictCommitName(command) && moneyActName(nameOf(command));
+  return late ? { ...verdict, late: true } : verdict;
+}
+function verdictOf(command, facts) {
   const op = opOf(command);
   if (typeof op !== 'string') return NOT_A_WRITE;
   const seen = facts && typeof facts === 'object' ? facts : null;
@@ -162,6 +172,16 @@ export function actWriteMark(snapshot, revision) {
     ? { binding: acts.binding, generation: whole(revision.documentGeneration), commit: whole(revision.committedDocumentId) } : null;
   return { acts, covered: snapshot.observable === true, site: siteOf(revision?.url), base };
 }
+// Whether the page has been heard to send a script's request by itself. `at` is when its latest one was sent and
+// `acted` the agent's own acts before the one now beginning, oldest first, each { from, to } by the same clock (`to`
+// null while it runs). A request sent while an act ran, or within `grace` of its end, may be that act's; one sent
+// later than that is the page's own. One older than every act remembered says nothing.
+export function actSpokeByItself(at, acted, grace = 2_000) {
+  if (!Number.isFinite(at) || at <= 0 || !Array.isArray(acted)) return false;
+  let before = null;
+  for (const act of acted) if (Number.isFinite(act?.from) && act.from <= at) before = act;
+  return before !== null && Number.isFinite(before.to) && at > before.to + grace;
+}
 export function actWriteFacts(mark, snapshot, revision, looked = false) {
   const acts = snapshot?.actWrites;
   if (!mark || !acts || acts.listening !== true) return null;
@@ -172,8 +192,11 @@ export function actWriteFacts(mark, snapshot, revision, looked = false) {
     getNavigations: acts.getNavigations - mark.acts.getNavigations,
     scriptWrites: acts.scriptWrites - mark.acts.scriptWrites, scriptRefused: acts.scriptRefused - mark.acts.scriptRefused,
     committed: base !== null && arrivedSince(base, revision),
+    // (`quiet`: where the page stood is a place to count from, and whoever took the mark had not heard the page send
+    // a script's request by itself.)
+    quiet: base !== null && mark.quiet === true,
     from: base && { ...base, starts: whole(acts.navigationStarts), documentWrites: whole(acts.documentWrites),
-      scriptRefused: whole(acts.scriptRefused), url: typeof revision?.url === 'string' ? revision.url : null } };
+      scriptWrites: whole(acts.scriptWrites), scriptRefused: whole(acts.scriptRefused), url: typeof revision?.url === 'string' ? revision.url : null } };
 }
 const sameWatch = (from, acts) => Boolean(from) && acts?.listening === true && acts.binding === from.binding;
 // A posted form can be answered after the act's reply (a slow one). Looked at later, from where the page stood:
@@ -202,6 +225,14 @@ export function actScriptAnswered(from, now) {
   if (now.navigationPending === true || arrivedSince(from, now)) return 'answered';
   if (typeof from.url === 'string' && typeof now.url === 'string' && now.url !== from.url) return 'answered';
   return Number.isSafeInteger(from.scriptRefused) && Number.isSafeInteger(acts.scriptRefused) && acts.scriptRefused > from.scriptRefused ? 'answered' : 'unanswered';
+}
+// After a press named for a purchase that was seen to send nothing: whether a script's request to the page's own site
+// has been sent since its reply. 'sent', 'none', or 'over' where that cannot be told any more (another page, an
+// observer that no longer listens, counts that cannot be read).
+export function actLateSeen(from, now) {
+  const acts = now?.acts;
+  if (!sameWatch(from, acts) || !Number.isSafeInteger(from.scriptWrites) || !Number.isSafeInteger(acts.scriptWrites)) return 'over';
+  return acts.scriptWrites > from.scriptWrites ? 'sent' : 'none';
 }
 // Whether one look at the page is worth taking for an act (actWriteFacts `looked`): only where the workers' cover
 // alone stands between the act and rule 2.

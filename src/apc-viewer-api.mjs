@@ -25,6 +25,7 @@ import { apcSettingsPath, loadApcSettings, loadReplaySettings, setEngineSettings
 import { fastStatus, fastConfig, fastProbe, DEFAULT_COMPACT_MODEL, OPENROUTER_CHAT_URL, OPENROUTER_SYSTEM_ONE_URL, OPENROUTER_KEY_PREFIX } from './apc-fast-provider.mjs';
 import { listHandbackModels, cachedHandbackModels } from './apc-handback-models.mjs';
 import { gearsStatusLine, ENGINE_SETTINGS_TABLE } from './apc-settings-model.mjs';
+import { loadLogsSettings } from './apc-logs-settings.mjs';
 import { TYPESAFE_SYSTEM_ONE_URL, APC_CLOUD_URL, OAUTH_DEFAULT_PROVIDERS } from './pure/apc-settings-schema.mjs';
 import { identityKernelRequest, readIdentityKernelStatus } from './apc-identity-kernel.mjs';
 import { IDLE_CHOICES, TRANSFER_MODE_CHOICES, REPLAY_CHOICES, REPLAY_AUTOMATIC_TEXT, SOBRIETY_CHOICES, PERSON_CHOICES, settingsSectionRows, FAST_MODE_CHOICES, ON_OFF_CHOICES, SETTLE_CHOICES, REPLIES_CHOICES, COOKIE_BANNER_CHOICES, WINDOW_GROW_CHOICES, CARD_FILL_CHOICES, cloudKeyBindingRow } from './apc-settings-model.mjs';
@@ -330,7 +331,7 @@ export function settingsView(options = {}) {
   };
   const keys = { transfer: 'broker.transferMode', 'site-binding': 'broker.siteBinding', pin: 'broker.pinSet',
     sobrietyPolicy: 'broker.sobrietyPolicy', sobrietyEscalation: 'broker.sobrietyEscalation' };
-  const rows = settingsSectionRows(settings, { ...options, fastKeySet, keySlots, facts, handbackModels: cachedHandbackModels(), proxyAuthSet }).map(row => {
+  const rows = settingsSectionRows(settings, { ...options, fastKeySet, keySlots, facts, handbackModels: cachedHandbackModels(), proxyAuthSet, logs: loadLogsSettings(options) }).map(row => {
     const key = row.key ?? keys[row.id];
     let current = key?.split('.').reduce((value, field) => value?.[field], settings);
     if (row.kind === 'readonly') return { ...row, key, choices: null };
@@ -339,7 +340,7 @@ export function settingsView(options = {}) {
     if (row.id === 'fast-mode' && current === 'ultrafast') current = 'fast';
     if (row.kind === 'secret-key') return { ...row, choices: null };
     if (row.id === 'proxy-enabled' || (row.id === 'replies' && row.enabled === false)) current = row.current;
-    if (row.kind === 'payment-gate') current = row.current;
+    if (row.kind === 'payment-gate' || row.logs === true) current = row.current;
     if (row.kind === 'pin') current = pinSet;
     else if (row.kind === 'fast-key') current = row.current;
     if (row.kind === 'fast-key') return { ...row, key, current,

@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import { keepsWorkInside } from './engine-home.mjs';
 
 const repositoryRoot = path.resolve(import.meta.dirname, '..');
 const pathTools = platform => platform === 'win32' ? path.win32 : path.posix;
@@ -70,13 +71,13 @@ export function knowledgeScopeRoot({ knowledgeHome, stateRoot, sessionScopeRoot,
   return tools.join(knowledgeHome, tools.relative(stateRoot, sessionScopeRoot));
 }
 
-function pathsFor({ env, platform, home, packageRoot, settings, label, knowledgeHome = null }, legacy, aliases) {
+function pathsFor({ env, platform, home, packageRoot, settings, label, knowledgeHome = null, inside = () => true }, legacy, aliases) {
   const tools = pathTools(platform);
   const workRoot = () => tools.join(packageRoot, 'work');
   const userRoot = () => platform === 'darwin' ? tools.join(valueOf(home), 'Library', 'Application Support', 'apc')
     : platform === 'win32' ? tools.join(env.LOCALAPPDATA || tools.join(valueOf(home), 'AppData', 'Local'), 'apc')
       : tools.join(env.XDG_STATE_HOME || tools.join(valueOf(home), '.local', 'state'), 'apc');
-  const defaultRoot = () => legacy ? workRoot() : userRoot();
+  const defaultRoot = () => legacy && inside() ? workRoot() : userRoot();
   const explicitRoot = () => aliases ? env.EXP239_STATE_ROOT ?? env.APC_STATE_ROOT : env.EXP239_STATE_ROOT;
   // Each getter evaluates only its own historical dependencies. In particular,
   // raw broker/relay paths must not resolve an unrelated engine root (or cwd).
@@ -129,8 +130,9 @@ function pathsFor({ env, platform, home, packageRoot, settings, label, knowledge
 }
 
 export function resolveLegacyApcPaths({ env = process.env, platform = process.platform, home = homedir,
-  packageRoot = repositoryRoot, settings = {}, label } = {}) {
-  return pathsFor({ env, platform, home, packageRoot, settings, label }, true, false);
+  packageRoot = repositoryRoot, settings = {}, label,
+  inside = () => keepsWorkInside({ packageRoot, platform }) } = {}) {
+  return pathsFor({ env, platform, home, packageRoot, settings, label, inside }, true, false);
 }
 
 // The activation entry point snapshots configuration without evaluating unrelated
@@ -224,7 +226,7 @@ export function resolveApcPaths({ env = process.env, platform = process.platform
   } catch { /* An unavailable working directory must not create a shared relative key. */ }
   const layoutKey = absoluteRoot === undefined ? undefined
     : `${platform}:${platform === 'win32' || platform === 'darwin' ? absoluteRoot.toLowerCase() : absoluteRoot}`;
-  const probeLayout = () => workExists(tools.join(packageRoot, 'work'));
+  const probeLayout = () => keepsWorkInside({ packageRoot, platform, exists: workExists });
   if (layoutKey !== undefined && !layoutDecisions.has(layoutKey)) layoutDecisions.set(layoutKey, probeLayout());
   const legacy = layoutKey === undefined ? probeLayout() : layoutDecisions.get(layoutKey);
   // C1: the new alias has no legacy empty/relative-root behavior to retain.

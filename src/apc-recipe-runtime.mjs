@@ -122,7 +122,7 @@ let actBindings = 0;
 // Additive observation retains counters only: context requests include workers,
 // while page WebSockets expose outgoing frames. Unsupported worker coverage is
 // explicit so a driver cannot silently certify an incomplete write witness.
-export function createRecipeWriteObserver({ mode = 'on-request', captureDir = process.env.APC_RECIPE_CAPTURE_DIR } = {}) {
+export function createRecipeWriteObserver({ mode = 'on-request', captureDir = process.env.APC_RECIPE_CAPTURE_DIR, clock = Date.now } = {}) {
   // Off is a construction-time decision. It allocates no diagnostic state and
   // never attaches listeners or invokes a coverage probe, even if miscalled.
   if (mode === 'off') return { bind() {}, markInput() {}, async refresh() {}, snapshot: () => ({ observable: false }) };
@@ -137,7 +137,9 @@ export function createRecipeWriteObserver({ mode = 'on-request', captureDir = pr
   // with a verb that writes, and how many of those the service refused (a status from 400 to 499). No address, payload or name is kept. Read
   // explicitly (snapshot().actWrites).
   let actDocumentWrites = 0, actOtherWrites = 0, actGetNavigations = 0, actNavigationStarts = 0, actBinding = 0;
-  let actScriptWrites = 0, actScriptRefused = 0;
+  // (And when the latest of them was sent, by the clock, in the document that is still the page's: a page that sends
+  // such a request with no act of the agent behind it is one whose later requests cannot be laid at a click's door.)
+  let actScriptWrites = 0, actScriptRefused = 0, actScriptWriteAt = 0, actScriptWriteIn = null;
   const actScriptRequests = new WeakSet(), actScriptAnswers = new WeakSet();
   const actStarts = [];
   const actSetOut = () => {
@@ -245,6 +247,7 @@ export function createRecipeWriteObserver({ mode = 'on-request', captureDir = pr
     bind(nextPage, isCurrent, { serviceWorkerRequestsObservable = true, documentGeneration = null } = {}) {
       const boundGeneration = ++generation;
       actBinding = ++actBindings;
+      actScriptWriteAt = 0;
       releaseBinding();
       generationOf = typeof documentGeneration === 'function' ? documentGeneration : null;
       inputGeneration = -1; replacedGeneration = null; navGeneration = generationOf === null ? null : currentGeneration();
@@ -313,7 +316,7 @@ export function createRecipeWriteObserver({ mode = 'on-request', captureDir = pr
             if (document || siteOf(request.url()) === siteOf(nextPage.url())) {
               // (A script's own write to the page's site, as the witness below counts it; another site's is not told
               // from a counter of visits.)
-              if (!document && ['fetch', 'xhr'].includes(request.resourceType?.())) { actScriptWrites += 1; actScriptRequests.add(request); }
+              if (!document && ['fetch', 'xhr'].includes(request.resourceType?.())) { actScriptWrites += 1; actScriptWriteAt = clock(); actScriptWriteIn = currentGeneration(); actScriptRequests.add(request); }
               sequence += 1;
               if (actWrite(document, request)) actSequence += 1; else noteOwn();
             }
@@ -413,7 +416,7 @@ export function createRecipeWriteObserver({ mode = 'on-request', captureDir = pr
       let listening = false;
       try { listening = observable && current() && page?.isClosed?.() !== true; } catch { /* lost */ }
       Object.defineProperty(result, 'actWrites', { value: Object.freeze({ listening, workers: workerEvents, binding: actBinding, documentWrites: actDocumentWrites, otherWrites: actOtherWrites, getNavigations: actGetNavigations, navigationStarts: actNavigationStarts, starts: Object.freeze([...actStarts]),
-        scriptWrites: actScriptWrites, scriptRefused: actScriptRefused }) });
+        scriptWrites: actScriptWrites, scriptRefused: actScriptRefused, scriptWriteAt: actScriptWriteIn === currentGeneration() ? actScriptWriteAt : 0 }) });
       // The private witness is read explicitly by the automatic recorder. A
       // public spread or JSON serialization retains the explicit replay ABI.
       if (mode === 'always') {

@@ -1,6 +1,7 @@
 // Synchronous, best-effort diagnostics used only while the client is exiting.
 import { constants, lstatSync, openSync, fstatSync, readFileSync, opendirSync, closeSync, mkdirSync, writeSync, ftruncateSync, existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
+import { engineHome } from './engine-home.mjs';
 // HOSTEDSWITCH 10.17.6 / F2 (a reviewer 1 Dec): hosted, this client parses no settings file and reads none of the ON/OFF
 // switches or the policy in the home folder: whether and where it logs comes from the start's environment, the record and
 // the hosted table only. On a person's own machine nothing here changes.
@@ -100,7 +101,7 @@ export function appendClientFailure({ op, detail, ms, env = process.env, executi
     const atCwd = file => execution?.cwd === undefined ? file : path.resolve(execution.cwd, file);
     // The per-OS place, always: a knowledge root moves the log, never the settings folder this finds.
     const userRoot = path.dirname(canonicalFailureRoot({ env, platform, home }));
-    const legacy = existsSync(path.join(packageRoot, 'work'));
+    const engineRoot = engineHome({ packageRoot, env, platform, home });
     const configRoot = env.APC_SETTINGS_ROOT ?? (platform === 'darwin' ? userRoot : platform === 'win32'
       ? path.join(env.APPDATA || path.join(home, 'AppData', 'Roaming'), 'apc')
       : path.join(env.XDG_CONFIG_HOME && path.isAbsolute(env.XDG_CONFIG_HOME) ? env.XDG_CONFIG_HOME : path.join(home, '.config'), 'apc'));
@@ -111,8 +112,8 @@ export function appendClientFailure({ op, detail, ms, env = process.env, executi
       if (typeof settings?.engine?.stateRoot === 'string' && path.isAbsolute(settings.engine.stateRoot)) configured = settings.engine.stateRoot;
       if (typeof settings?.engine?.knowledgeRoot === 'string') knowledgeRoot = settings.engine.knowledgeRoot;
     } catch {}
-    const defaultStateRoot = configured ?? (legacy ? path.join(packageRoot, 'work') : userRoot);
-    const defaultSessionsRoot = path.join(legacy ? path.join(packageRoot, 'work') : defaultStateRoot, 'warm-sessions');
+    const defaultStateRoot = configured ?? engineRoot;
+    const defaultSessionsRoot = path.join(engineRoot, 'warm-sessions');
     const placed = { env, platform, home, defaultStateRoot, defaultSessionsRoot, nodeTest: testRunnerProcess(env, execution), knowledgeRoot,
       knowledgeFacts: knowledgeFacts({ env, home, cwd: execution?.cwd, knowledgeRoot, dir: env.APC_FAILURE_LOG_DIR }) };
     const knowledge = knowledgeRootDecision(placed);

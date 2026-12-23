@@ -2,7 +2,7 @@
 // Keep this decision independent of the words on the result page.
 import { actRefusedBeforeInput } from './pure/act-record.mjs';
 import { OWNER_COMPLETE_HINT } from './pure/finish-push.mjs';
-import { ACT_WRITE_FACTS, actAnswerable, actOutcomeSeen, actPostedSince, actScriptAnswered, actShownByControl, actWantsLook, actWriteAnswered, actWriteFacts, actWriteKey, actWriteMark, actWriteVerdict } from './apc-act-write.mjs';
+import { ACT_WRITE_FACTS, actAnswerable, actLateSeen, actOutcomeSeen, actPostedSince, actScriptAnswered, actShownByControl, actSpokeByItself, actWantsLook, actWriteAnswered, actWriteFacts, actWriteKey, actWriteMark, actWriteVerdict } from './apc-act-write.mjs';
 import { getDomain } from 'tldts';
 
 const input = Symbol.for('apc.inputDelivered');
@@ -11,6 +11,9 @@ const preflight = new Set(['invalid_parameters', 'invalid_command', 'session_lea
 // What the session program saw the act do rides on its reply (src/apc-act-write.mjs); a reply without it is judged by
 // the operation and the words alone, as every reply was before.
 const factsOf = payload => payload?.[ACT_WRITE_FACTS] ?? payload?.result?.[ACT_WRITE_FACTS] ?? null;
+// A reply may also carry word of an earlier press whose write was only seen after its own reply (a page that sends
+// its purchase late): it is counted once, with the reply that brings the word.
+const LATE_WRITE = Symbol.for('apc.lateWrite');
 
 const inputOf = (command, payload, verdict) => {
   const op = command.op === 'identityPage' ? command.action : command.op;
@@ -32,6 +35,7 @@ const inputOf = (command, payload, verdict) => {
   return 'uncertain';
 };
 export function writeInput(command, payload) {
+  if (payload?.[LATE_WRITE] === true || payload?.result?.[LATE_WRITE] === true) return 'delivered';
   return inputOf(command, payload, actWriteVerdict(command, factsOf(payload)));
 }
 
@@ -86,7 +90,15 @@ const pendingRequest = (reply, state = null) => {
   return { value: url ? `${url}${age}` : 'one request', relation: related ? 'related' : 'possible_unrelated' };
 };
 
-export function createWriteEvidence() {
+// The operations that only look. Every other one is an act of the agent's own: a script's request sent while it runs,
+// or just after, may be its doing. (Kept in step with the agent's read-only operations by a row.)
+export const WRITE_EVIDENCE_LOOKS = Object.freeze(['hello', 'ping', 'sessions', 'status', 'profile', 'challengeTools', 'read', 'describe', 'find', 'scan',
+  'extract', 'network', 'responses', 'document', 'localStorage', 'frameworkState', 'embeddedState', 'journal', 'capability', 'artifacts', 'help',
+  'verify', 'waitFor', 'settle', 'readDocument', 'finish', 'taskReport']);
+// How long a repeat of a purchase-named press waits for the page to send what the first press may have asked for.
+export const LATE_WRITE_WAIT_MS = 6_000;
+
+export function createWriteEvidence({ clock = Date.now } = {}) {
   // Use the same lifetime as the owner's checked acts, including continuation,
   // replacement and late replies. A subsequent look cannot clear a lost send.
   const tasks = new WeakMap();
@@ -104,12 +116,54 @@ export function createWriteEvidence() {
   // - An act that was fenced before and was seen only to go to another page by GET is not a write. If that page posts
   //   a document by itself before the agent's next act of that kind begins (`cleared`, ended at that act's mark), the
   //   act is what it was without this rule.
+  // - A press named for a purchase that was seen to send nothing and show nothing may be answered by a request the
+  //   page sends late (`late`). If one is seen before the agent's next act of its own, the press is a script's
+  //   purchase from then on, watched as above. Only on a page that had not been heard to send such a request by
+  //   itself: on one that talks, a later request cannot be laid at the press's door.
   let pageNow = null;
-  const LEAVES = new Set(['navigate', 'back', 'forward']);
-  const settle = (state, acting = false) => {
-    if (!state?.open && !state?.cleared) return;
+  const LEAVES = new Set(['navigate', 'back', 'forward']), LOOKS = new Set(WRITE_EVIDENCE_LOOKS);
+  // The agent's own acts by when each began and ended (the last four), and the page last heard to speak by itself.
+  const acted = [];
+  let spoke = null;
+  const began = command => {
+    if (typeof command?.op !== 'string' || LOOKS.has(command.op)) return;
+    const at = clock(), last = acted.at(-1);
+    if (last && last.to === null) last.to = at;
+    acted.push({ from: at, to: null });
+    if (acted.length > 4) acted.shift();
+  };
+  const ended = command => {
+    const last = acted.at(-1);
+    if (typeof command?.op === 'string' && !LOOKS.has(command.op) && last && last.to === null) last.to = clock();
+  };
+  // Word of a late write goes with the first reply the task report's recorder reads. A report asked for before that
+  // is given the count itself (its recorder has not heard yet), and the word stays for the recorder.
+  const told = (state, reply, command) => {
+    if (!state?.tell || !reply || typeof reply !== 'object' || command?.op === 'hello') return reply;
+    if (command?.op === 'taskReport') {
+      if (typeof reply.sent !== 'boolean') return reply;
+      const counted = reply.writeInputs ?? {};
+      return { ...reply, sent: true, writeInputs: { withheld: counted.withheld ?? 0, delivered: (counted.delivered ?? 0) + 1, uncertain: counted.uncertain ?? 0 } };
+    }
+    delete state.tell;
+    return { ...reply, [LATE_WRITE]: true };
+  };
+  const settle = (state, acting = false, ends = false) => {
+    if (!state?.open && !state?.cleared && !state?.late) return;
     let now = null;
     try { now = typeof pageNow === 'function' ? pageNow() : null; } catch { now = null; }
+    if (state.late) {
+      const late = state.late, seen = actLateSeen(late.from, now);
+      if (seen !== 'none' || ends) delete state.late;
+      if (seen === 'sent') {
+        // (One watch at a time: an earlier one is decided here and now.)
+        decide(state, now, true);
+        state.open = { key: late.key, from: late.from, prior: state.last, last: true, script: true };
+        Object.assign(state, late.write);
+        state.last = late.evidence;
+        state.tell = true;
+      }
+    }
     if (state.cleared && actPostedSince(state.cleared.from, now)) {
       const { key, evidence, uncertain, write } = state.cleared;
       delete state.cleared;
@@ -118,6 +172,9 @@ export function createWriteEvidence() {
       if (state.open) state.open.last = false;
       if (uncertain) state.held.add(key);
     }
+    decide(state, now, acting);
+  };
+  function decide(state, now, acting) {
     const open = state.open;
     if (!open) return;
     const answer = open.script ? actScriptAnswered(open.from, now) : actWriteAnswered(open.from, now);
@@ -125,7 +182,7 @@ export function createWriteEvidence() {
     delete state.open;
     if (answer !== 'answered') { if (open.key !== null) state.held.add(open.key); }
     else if (open.last) { if (open.prior) state.last = open.prior; else delete state.last; }
-  };
+  }
   // What a reply says of a write, as before: the input's delivery, the observation, and whether a repeat is held.
   const judged = (state, reply, delivery) => {
     const observation = delivery === 'withheld' ? 'no_input'
@@ -143,7 +200,7 @@ export function createWriteEvidence() {
     return { evidence, uncertain: delivery !== 'withheld' && Boolean(uncertain) };
   };
   const written = reply => { const writeUrl = pageUrl(reply); return { writeAt: Date.now(), writeUrl, writeOrigin: requestOrigin(writeUrl) || reply?.page?.origin || '' }; };
-  return {
+  const evidence = {
     // What an act is seen to do, taken by the session program around it and carried on the act's reply. Never throws.
     // (The agent's own act starts counting here: a document posted from now on is this act's, not the doing of the
     // page an earlier, cleared act went to.)
@@ -151,24 +208,48 @@ export function createWriteEvidence() {
       if (typeof now === 'function') pageNow = now;
       const state = task ? tasks.get(task) : null;
       if (state?.cleared) { settle(state); delete state.cleared; }
-      try { return actWriteMark(snapshot, revision); } catch { return null; }
+      try {
+        const mark = actWriteMark(snapshot, revision);
+        if (mark === null) return null;
+        // (The page's latest request of a script, against the acts before this one: sent with none of them behind it,
+        // this page talks by itself.)
+        const page = `${mark.acts.binding}:${revision?.documentGeneration}`;
+        if (actSpokeByItself(mark.acts.scriptWriteAt, acted.slice(0, -1))) spoke = page;
+        mark.quiet = spoke !== page;
+        return mark;
+      } catch { return null; }
+    },
+    // How long a repeat of a purchase-named press should still wait, in ms: the first press was seen to send nothing,
+    // the page has sent nothing since, and the moment in which it might is not over. 0 where nothing is waited for.
+    pause(task, command) {
+      try {
+        const late = tasks.get(task)?.late;
+        if (!late || !fenced.has(command?.op) || actWriteKey(command) !== late.key) return 0;
+        if (actLateSeen(late.from, typeof pageNow === 'function' ? pageNow() : null) !== 'none') return 0;
+        return Math.max(0, late.at + LATE_WRITE_WAIT_MS - clock());
+      } catch { return 0; }
     },
     facts(mark, snapshot, revision, looked = false) { try { return actWriteFacts(mark, snapshot, revision, looked); } catch { return null; } },
     wantsLook(command, facts) { try { return actWantsLook(command, facts); } catch { return false; } },
     hold(task, command) {
+      began(command);
       const state = tasks.get(task);
-      settle(state, fenced.has(command?.op) || LEAVES.has(command?.op));
+      settle(state, fenced.has(command?.op) || LEAVES.has(command?.op), !LOOKS.has(command?.op));
       if (!state || !fenced.has(command?.op)) return null;
       const key = actWriteKey(command);
       if (!state.held.has(key) && state.open?.key !== key) return null;
-      return { ok: false, acted: false, sentAgain: false, code: 'write_outcome_unknown',
+      return told(state, { ok: false, acted: false, sentAgain: false, code: 'write_outcome_unknown',
         error: 'Nothing was pressed this time: an earlier write may have taken effect.',
         next: 'Check the intended account, record and attempt by an authorized read. Do not repeat an unresolved write.',
-        writeEvidence: { delivery: 'withheld', observation: 'held', outcome: 'unknown', retry: 'withhold' } };
+        writeEvidence: { delivery: 'withheld', observation: 'held', outcome: 'unknown', retry: 'withhold' } }, command);
     },
     observe(task, command, reply) {
+      ended(command);
+      settle(tasks.get(task));
+      return told(tasks.get(task), evidence.observed(task, command, reply), command);
+    },
+    observed(task, command, reply) {
       const state = tasks.get(task);
-      settle(state);
       if (!state?.last || state.last.delivery === 'withheld' || state.last.observation === 'predicate_met'
         || !['read', 'describe', 'finish'].includes(command?.op)) return reply;
       if (!state.writeUrl) state.writeUrl = pageUrl(reply);
@@ -186,8 +267,19 @@ export function createWriteEvidence() {
       return { ...reply, writeEvidence: { ...state.last }, taskVerified: false };
     },
     note(task, command, reply) {
-      if (!fenced.has(command?.op)) return reply;
+      // (A reply that only brings word of an earlier press is no act of its own.)
+      if (!fenced.has(command?.op) || reply?.[LATE_WRITE] === true) return reply;
       const facts = factsOf(reply), verdict = actWriteVerdict(command, facts), key = verdict.key;
+      if (verdict.late === true && facts?.from && actAnswerable(reply) && !actOutcomeSeen(reply, facts) && !actShownByControl(reply)) {
+        // Named for a purchase, seen to send nothing and show nothing, on a page that keeps quiet by itself: kept
+        // until the agent's next act, with what it would be if the page sends its request late.
+        const state = tasks.get(task) ?? { held: new Set() };
+        const lateKey = actWriteKey(command), delivery = inputOf(command, reply, { write: true });
+        if (lateKey !== null && !state.held.has(lateKey) && delivery !== null && delivery !== 'withheld') {
+          const write = written(reply), { evidence, uncertain } = judged({ ...state, ...write }, reply, delivery);
+          if (uncertain) { state.late = { key: lateKey, from: facts.from, at: clock(), write, evidence }; tasks.set(task, state); }
+        }
+      }
       if (verdict.by === 'get_navigation') {
         // Fenced before, and seen only to go to another page by GET: no write. What it would be with nothing seen
         // is kept until the agent's next act, in case that page posts a document by itself.
@@ -231,7 +323,10 @@ export function createWriteEvidence() {
       return { ...reply, writeEvidence: evidence };
     },
     finish(task, reply) {
-      settle(tasks.get(task), true);
+      settle(tasks.get(task), true, true);
+      return told(tasks.get(task), evidence.finished(task, reply), { op: 'finish' });
+    },
+    finished(task, reply) {
       const last = tasks.get(task)?.last;
       if (!last || reply.ok !== true || !reply.shown || reply.end === 'finish_reported' || reply.taskDone) return reply;
       // Presentation can still succeed. Do not give the drive its verified-answer
@@ -256,4 +351,5 @@ export function createWriteEvidence() {
       return result;
     },
   };
+  return evidence;
 }

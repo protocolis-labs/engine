@@ -41,6 +41,14 @@ const value = name => {
 };
 const say = line => { if (!flag('--json')) console.log(line); };
 
+// An update from 1.0.18 or older: bring the saved sign-ins over before npm deletes the old package (src/engine-home-rescue.mjs).
+if (flag('--postinstall')) {
+  const { rescueSavedData } = await import('../src/engine-home-rescue.mjs');
+  const saved = rescueSavedData();
+  if (saved.copied.length) say('Your saved sign-ins from the older version were kept.');
+  if (saved.failed.length) console.error('Some saved sign-ins from the older version could not be copied. You may need to sign in to websites again.');
+}
+
 // 1.0.4: an install that comes with the engine's own install never fails it. In a source checkout (a clone running npm ci)
 // nothing is fetched: only an installed package is under node_modules.
 const packaged = /[\\/]node_modules[\\/]/u.test(fileURLToPath(new URL('..', import.meta.url)));

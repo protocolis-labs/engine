@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { engineHome } from './engine-home.mjs';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import AdmZip from 'adm-zip'; // Director: declare direct dependency 0.6.1 after L1.
@@ -21,7 +22,7 @@ export const settingsFile = options => apcSettingsPath(options);
 // Until P1 changes both consumers, this is exactly owner.mjs's Chrome root.
 export function browserCacheDir({ repositoryRoot, platform = process.platform }) {
   if (!repositoryRoot) throw Error('repositoryRoot is required');
-  return pathTools(platform).join(repositoryRoot, 'work', 'browser-kernel-b0');
+  return pathTools(platform).join(engineHome({ packageRoot: repositoryRoot, platform }), 'browser-kernel-b0');
 }
 export function setupDependencies(options = {}) {
   const deps = { platform: process.platform, arch: process.arch, env: process.env,

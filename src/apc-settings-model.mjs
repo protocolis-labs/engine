@@ -346,6 +346,26 @@ const entryHintsRow = ({ field, label, choices, explanation }) => settings => {
     defaultChoice: ENTRY_HINTS_DEFAULTS[field], choices, value: `${shown}${chosen === null ? ' (default)' : ''}`, explanation };
 };
 // ONE order for both interfaces. Future pacing/reply rows insert here; the renderer only walks rows.
+// What the engine keeps of its own logs. These three are kept in a file of their own (src/apc-logs-settings.mjs); the
+// caller hands their values in as `options.logs`, and a change goes through the same setter as every other row here.
+export const LOGS_KEEP_CHOICES = Object.freeze([[1, '1 day'], [7, '7 days'], [14, '14 days'], [30, '30 days'], [90, '90 days'], [365, '1 year'], ['never', 'Never delete']]);
+export const LOGS_SIZE_CHOICES = Object.freeze([[50, '50 MiB'], [200, '200 MiB'], [1000, '1,000 MiB'], [5000, '5,000 MiB'], [20000, '20,000 MiB']]);
+const LOGS_ROWS = Object.freeze([
+  { id: 'logs-diagnostics', field: 'diagnostics', label: 'Detailed log rows', defaultChoice: 'off', choices: Object.freeze([['off', 'Off'], ['on', 'On']]), word: value => `${value}`,
+    explanation: 'Write detailed rows to each session’s journal, for finding a fault. Off keeps what these screens and status need. Takes hold within seconds.' },
+  { id: 'logs-keep-days', field: 'keepDays', label: 'Keep logs for', defaultChoice: 14, choices: LOGS_KEEP_CHOICES, word: value => `${value} days`,
+    explanation: 'Logs of ended sessions older than this are deleted. Never delete keeps every log, whatever the size limit says.' },
+  { id: 'logs-max-mib', field: 'maxMiB', label: 'Logs size limit', defaultChoice: 200, choices: LOGS_SIZE_CHOICES, word: value => `${value} MiB`,
+    explanation: 'All sessions’ logs together. Over the limit, the logs of ended sessions are deleted, the oldest first.' },
+]);
+const logsRow = ({ field, label, defaultChoice, choices: listed, word, explanation }) => (settings, options) => {
+  const saved = options?.logs?.[field], current = saved === undefined ? defaultChoice : saved;
+  // A value a person wrote into the file by hand is shown as it is.
+  const choices = listed.some(([id]) => id === current) ? listed : [...listed, [current, word(current)]];
+  return { kind: 'choice', logs: true, setting: 'logs', field, key: `engine.logs.${field}`, label, current, effective: current,
+    chosen: current === defaultChoice ? null : current, defaultChoice, choices,
+    value: `${choices.find(([id]) => id === current)[1]}${current === defaultChoice ? ' (default)' : ''}`, explanation };
+};
 // The Driver position is reserved above Drive. No last-session declaration is exposed by the landed viewer,
 // so this round must not infer a driver from a saved model preference (DESIGN §8, item 7f skipped).
 export const ENGINE_SETTINGS_TABLE = Object.freeze([
@@ -394,6 +414,7 @@ export const ENGINE_SETTINGS_TABLE = Object.freeze([
   Object.freeze({ group: 'Pace and replies', id: 'window-grow', row: fastRow('window-grow') }),
   Object.freeze({ group: 'Pace and replies', id: 'task-links', row: fastRow('task-links') }),
   ...ENTRY_HINTS_ROWS.map(row => Object.freeze({ group: 'Entry hints', id: row.id, row: entryHintsRow(row) })),
+  ...LOGS_ROWS.map(row => Object.freeze({ group: 'Logs', id: row.id, row: logsRow(row) })),
 ]);
 export function engineSettingsRows(settings, options = {}, table = ENGINE_SETTINGS_TABLE) {
   const fastRows = fastRowsById(settings, options);
@@ -454,7 +475,7 @@ export function settingsSectionRows(settings, options = {}) {
     // The rows stay in the engine table, where both interfaces walk them (engineSettingsRows); on the page they are drawn
     // last of the groups that are always there, after Proxy. So the first screen at 30 rows is the seal's again, and the
     // first screen at 60 rows still reaches "Proxy server", as it did at the seal. Nothing is hidden and nothing is cut.
-    ...engineSettingsRows(settings, options).filter(row => row.group !== 'Entry hints'),
+    ...engineSettingsRows(settings, options).filter(row => row.group !== 'Entry hints' && row.group !== 'Logs'),
     { id: 'challenge-person', group: 'Person and consent', kind: 'verification', setting: 'challenge', key: 'engine.challenge', label: 'Verification consent',
       value: challengePolicy(settings?.engine?.challenge),
       explanation: 'Help with remaining website puzzles in new sessions. Simple checkbox, hold and wait checks stay automatic.' },
@@ -489,6 +510,8 @@ export function settingsSectionRows(settings, options = {}) {
     ...oauthSettingsRows(settings, options),
     ...proxyRows(settings, options),
     ...engineSettingsRows(settings, options).filter(row => row.group === 'Entry hints'),
+    // (The Logs group is drawn after it, for the same reason: the first screen stays what it was.)
+    ...engineSettingsRows(settings, options).filter(row => row.group === 'Logs'),
     ...(options.cloud ? [{ id: 'cloud-key', group: 'APC engine', kind: 'cloud-key', key: 'engine.apcCloud.key', label: 'Key from your email',
       current: options.cloud.keySet, value: options.cloud.keySet ? 'Saved' : 'Not saved', for: new URL(options.cloud.url).origin,
       explanation: `Save key for ${new URL(options.cloud.url).origin}. The key is kept in a private file and never shown.` }, cloudKeyBindingRow(options.cloud)] : []),

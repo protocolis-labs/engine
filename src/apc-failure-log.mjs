@@ -1248,7 +1248,7 @@ export function createFailureLog({ env = process.env, repositoryRoot = path.reso
     const resolveSyncPlacement = () => {
       let settings = {};
       try { settings = placementSettings(hostedNow() ? hostedSettings() : JSON.parse(failureClientPrivateRead(resolveApcSettingsPath({env,home,platform})) ?? 'null')); } catch {}
-      const pathOptions = {home,platform,packageRoot:repositoryRoot,settings,workExists:() => {try{return lstatSync(path.join(repositoryRoot,'work')).isDirectory();}catch{return false;}},layoutDecisions:new Map()};
+      const pathOptions = {home,platform,packageRoot:repositoryRoot,settings,layoutDecisions:new Map()};
       const clean = {...env}; for (const k of ['EXP239_STATE_ROOT','APC_STATE_ROOT','EXP239_SESSIONS_ROOT']) delete clean[k];
       const defaults = resolveApcPaths({...pathOptions,env:clean});
       input = placedInput(settings,defaults);
@@ -2918,13 +2918,12 @@ export function createFailureLog({ env = process.env, repositoryRoot = path.reso
     const initialized = new Promise(resolve => outsideImmediate(async () => {
       try {
         if (disabled) return;
-        const legacy = await fs.stat(path.join(repositoryRoot, 'work')).then(() => true, () => false);
         let settings = {};
         try {
           const bytes = hostedNow() ? null : await failurePrivateFile(resolveApcSettingsPath({ env, home, platform }));
           settings = placementSettings(hostedNow() ? hostedSettings() : JSON.parse(bytes?.toString() ?? 'null'));
         } catch {}
-        const pathOptions = { home, platform, packageRoot: repositoryRoot, settings, workExists: () => legacy, layoutDecisions: new Map() };
+        const pathOptions = { home, platform, packageRoot: repositoryRoot, settings, layoutDecisions: new Map() };
         const clean = { ...env }; for (const k of ['EXP239_STATE_ROOT','APC_STATE_ROOT','EXP239_SESSIONS_ROOT']) delete clean[k];
         const defaults = resolveApcPaths({ ...pathOptions, env: clean });
         input = placedInput(settings, defaults);
