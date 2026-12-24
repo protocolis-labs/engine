@@ -80,4 +80,27 @@ export function callerKeyOf({ hostCtx, sessionLabel = 'default', consumerId, lea
   return `label:${digest([sessionLabel])}`;
 }
 
+const AGENT_LABELS = Object.freeze({ 'claude-code': 'Claude Code', codex: 'Codex', hermes: 'Hermes', opencode: 'OpenCode' });
+// A key is not a name: the openings of known keys, and any run of 20 or more letters and digits that mixes both,
+// wherever it stands in the text (History never holds a secret).
+const KEY_OPENING = /(?:^|[ ._-])(?:sk|pk|rk|gh[pousr]|github_pat|glpat|xox[a-z]|AKIA|AIza)[_-]?[A-Za-z0-9_-]{8,}/u;
+const keyRun = value => (value.match(/[A-Za-z0-9]{16,}/gu) ?? []).some(run => /^[0-9a-f]+$/iu.test(run) || (run.length >= 20 && /[A-Za-z]/u.test(run) && /\d/u.test(run)));
+export const validAgentName = value => typeof value === 'string' && value.trim() !== '' && /^[A-Za-z0-9 ._-]{1,64}$/u.test(value)
+  && !/^[0-9a-f]{8}-[0-9a-f-]{27,}$/iu.test(value) && !KEY_OPENING.test(value) && !keyRun(value);
+// The programs we know by the name they give themselves, whatever version stands behind it ("claude-code/2.1.0/agent").
+const knownAgent = value => { const said = /^(claude-code|codex|hermes|opencode)(?:-agent)?(?:[_/ ].*)?$/iu.exec(value ?? ''); return said ? AGENT_LABELS[said[1].toLowerCase()] : null; };
+const nameSaid = value => (typeof value === 'string' && value.length <= 256 ? knownAgent(value.trim()) : null) ?? (validAgentName(value) ? value.trim() : null);
+
+// Caller identity is an assertion supplied beside each command. It is bounded,
+// never inferred from a path/process, and absent when host marks are ambiguous.
+export function declaredAgentName(env = {}) {
+  if (env.APC_AGENT_NAME !== undefined) return nameSaid(env.APC_AGENT_NAME);
+  const context = detectHostContext(env);
+  if (env.AI_AGENT !== undefined) {
+    const otherMarker = HOST_MARKERS.some(row => row.markers.filter(name => name !== 'AI_AGENT').some(name => nonempty(env[name])));
+    return context.host === 'unknown' && otherMarker ? null : nameSaid(env.AI_AGENT);
+  }
+  return AGENT_LABELS[context.host] ?? null;
+}
+
 export const callerKey = callerKeyOf;

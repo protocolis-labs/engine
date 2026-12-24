@@ -12,6 +12,7 @@ import { confirmPickError } from './pure/verify-candidates.mjs';
 import { normalizeComplexity, normalizeDriveMode } from './apc-capability-profile.mjs';
 import { gearStep, gearSignal, gearSummary, validDriveState } from './pure/gearbox.mjs';
 import { POSITION_NOT_BESIDE, positionGiven, positionOf } from './pure/position-input.mjs';
+import { validAgentName } from './apc-host-context.mjs';
 
 // Public socket parameters, shared by validation and op help. Validate at
 // ingress, before leases, account routing or page actions; owner-internal
@@ -19,7 +20,7 @@ import { POSITION_NOT_BESIDE, positionGiven, positionOf } from './pure/position-
 const account = 'identityId?, provider?, accountId?, account?, siteOrigin?, relyingPartyUrl?, useDifferentAccount?';
 const setup = 'provider, entryId?, accountId?, account?, create?, credentialEntryId?, clientId?, scopes?, clientSecret?, refreshToken?, recoveryCodes?, title?';
 const auth = `${account}, url?, navigate?, requestId?, timeoutMs?, expectedAuthenticated?`;
-const page = 'action, identityId?, provider?, accountId?, account?, siteOrigin?, label?, value?, phrase?, group?, checked?, limit?, timeoutMs?, paths?, path?, viaPhrase?, drop?, download?, awaitReply?, replyTimeoutMs?, pick?, key?, links?, dialog?, within?, to?, toPick?, times?, text?, words?, original?, around?, frame?, show?, query?, full?, what?, fields?, budget?, sort?, keys?, like?, since?, body?, contains?, pages?, then?';
+const page = 'action, identityId?, provider?, accountId?, account?, siteOrigin?, label?, value?, phrase?, group?, checked?, at?, of?, limit?, timeoutMs?, paths?, path?, viaPhrase?, drop?, download?, awaitReply?, replyTimeoutMs?, pick?, key?, links?, dialog?, within?, to?, toPick?, times?, text?, words?, original?, around?, frame?, show?, query?, full?, what?, fields?, budget?, sort?, keys?, like?, since?, body?, contains?, pages?, then?';
 
 export const AGENT_OP_PARAMETERS = Object.freeze({
   settings: 'set?, site?, idle?, closeAfter?, remove?, forgetAccount?', session: 'closeIn?, closeAt?, idle?',
@@ -134,7 +135,7 @@ const QUIET_KEYS = Object.freeze({ describe: ['within'], read: ['within'], find:
   // could neither resume a named transaction nor start over.
   signIn: ['within', 'provider', 'identityId', 'accountId', 'requestId', 'restart'], brokerFill: ['within'] });
 const required = signature => signature.split(/,\s*/u).filter(key => key && !key.endsWith('?'));
-const envelope = ['op', 'id', 'lease', 'expect', 'presentation', 'consumerId', 'clientAgentId', 'invocationId', 'agentModel', 'environmentModel', 'settingsModel', 'agentEffort', 'complexity', 'driveMode', 'driveExpectedMode', 'driveRoutingRevoked', 'driveAvailable', 'gearbox', 'gearboxDoneToAgent', 'arrivalMotion', 'windowGrow', 'gear', 'decider', 'drive', 'driveState', 'driveStart', 'drivePageProof', 'documentIdentity', 'hostfacts', 'batchIndex', 'batchSize', 'outputPrefix', 'hostCtx', 'metaDropped', 'metadataReasons', 'replay'];
+const envelope = ['op', 'id', 'lease', 'expect', 'presentation', 'consumerId', 'agentName', 'clientAgentId', 'invocationId', 'agentModel', 'environmentModel', 'settingsModel', 'agentEffort', 'complexity', 'driveMode', 'driveExpectedMode', 'driveRoutingRevoked', 'driveAvailable', 'gearbox', 'gearboxDoneToAgent', 'arrivalMotion', 'windowGrow', 'gear', 'decider', 'drive', 'driveState', 'driveStart', 'drivePageProof', 'documentIdentity', 'hostfacts', 'batchIndex', 'batchSize', 'outputPrefix', 'hostCtx', 'metaDropped', 'metadataReasons', 'replay'];
 const views = { describe: ['links', 'query', 'full'], read: ['limit', 'frame', 'show'], extract: ['what', 'limit', 'links', 'fields', 'sort', 'pages', 'show'],
   find: ['text', 'around', 'frame', 'show'], scan: ['query', 'frame', 'interactive', 'limit', 'offset', 'text'] };
 // ACCTEVAL (23 Oct 2026): eval joins the account lane (the owner decided it is a
@@ -498,7 +499,7 @@ export function prepareAgentCommand(input, { replay = true, replies = 'full' } =
   }
   input = { ...input };
   const warnings = [];
-  const metadataFields = ['clientAgentId', 'agentModel', 'environmentModel', 'settingsModel', 'hostCtx', 'hostfacts', 'agentEffort', 'complexity', 'driveMode', 'driveExpectedMode', 'driveRoutingRevoked', 'driveAvailable', 'consumerId', 'drivePageProof'];
+  const metadataFields = ['agentName', 'clientAgentId', 'agentModel', 'environmentModel', 'settingsModel', 'hostCtx', 'hostfacts', 'agentEffort', 'complexity', 'driveMode', 'driveExpectedMode', 'driveRoutingRevoked', 'driveAvailable', 'consumerId', 'drivePageProof'];
   const metaDropped = Array.isArray(input.metaDropped) ? input.metaDropped.filter(field => metadataFields.includes(field)) : [];
   const metadataReasons = {};
   if (record(input.metadataReasons)) for (const field of metadataFields) {
@@ -766,6 +767,7 @@ export function prepareAgentCommand(input, { replay = true, replies = 'full' } =
     || ['declared', 'subagent'].some(key => input.hostCtx[key] !== undefined && input.hostCtx[key] !== 'true'))) {
     dropMetadata('hostCtx');
   }
+  if (input.agentName !== undefined && !validAgentName(input.agentName)) dropMetadata('agentName');
   if (input.clientAgentId !== undefined && (typeof input.clientAgentId !== 'string' || !input.clientAgentId.trim()
     || input.clientAgentId.length > 128)) dropMetadata('clientAgentId');
   if (input.consumerId !== undefined && (typeof input.consumerId !== 'string' || input.consumerId.trim().length === 0 || input.consumerId.length > 128)) {

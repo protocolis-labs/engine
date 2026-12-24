@@ -51,7 +51,8 @@ apc history check [--json]
 
 It lists what was done: pages opened, clicks, fills, uploads, downloads, sign-ins, approvals and changed settings.
 Looking, such as reading, searching or scrolling a page, is not listed. A row keeps the action, the name of the
-control, the site and the path. Passwords, card numbers, codes, tokens and typed
+control, the site and the path, and the name the calling program gives itself, if it gives one. That name says what the
+program called itself; it is not proof. Passwords, card numbers, codes, tokens and typed
 values are not stored. `list` is newest first; `show` tells one session's story. Exports are HTML, CSV or JSONL and
 refuse an existing file unless `--force` is given. JSONL keeps the engine's own words, for other programs.
 
@@ -59,10 +60,20 @@ refuse an existing file unless `--force` is given. JSONL keeps the engine's own 
 with exit codes 0, 3, 4 and 5. It finds a changed or removed row. Someone who controls the whole computer could still
 rewrite the entire record or cut its newest rows, so keep an export elsewhere if you need one that cannot change.
 
+## Importing passwords
+
+Import is in the app (`apc viewer`, then **Import passwords**), and only a person can do it: there is no `apc` command and
+no agent operation for it. It takes the unencrypted exports of Chrome, Edge, Brave, Firefox, Safari, Bitwarden (`.csv` or
+`.json`), 1Password (`.csv`) and LastPass. For any other `.csv` it asks what each column is. You see a summary first, and
+everything is saved in one step or not at all. Nothing in your vault is overwritten: a login you already have is skipped,
+and one with a different password is added beside yours and marked. Passkeys are not brought over. A KeePass or KeePassXC
+vault needs no import: `apc broker bind --vault FILE.kdbx`.
+
 ## Optional host adapters and status
 
 Optional host facts: `apc setup hooks --host HOST --dry-run` previews opt-in
-adapters; HOST is `claude-code`, `codex`, `opencode`, or `hermes`. Nothing
+adapters; HOST is `claude-code`, `codex`, `opencode`, or `hermes`. A host can set `APC_AGENT_NAME` to the name
+History shows for it. Nothing
 installs by default. Installing writes a mode-0600 setup receipt at
 `<facts dir>/.installed/<host>.json` with the `apc-hostfacts-v1` marker and
 installed `configPath`; uninstall removes that receipt and the last empty

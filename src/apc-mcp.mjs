@@ -170,6 +170,7 @@ export function toolResult({ code, stdout, stderr, timedOut, cancelled }) {
 export function serveMcp({ input = process.stdin, output = process.stdout, run = runApc, env = process.env } = {}) {
   const running = new Map();
   let initialized = false;
+  let callerName = null;
   const send = message => output.write(`${JSON.stringify(message)}\n`);
   const reply = (id, result) => send({ jsonrpc: '2.0', id, result });
   const failure = (id, code, message) => send({ jsonrpc: '2.0', id, error: { code, message } });
@@ -185,7 +186,8 @@ export function serveMcp({ input = process.stdin, output = process.stdout, run =
     const controller = new AbortController();
     running.set(id, controller);
     try {
-      const finished = await run(argv, { input: stdin, limitMs, env, signal: controller.signal });
+      const finished = await run(argv, { input: stdin, limitMs,
+        env: callerName !== null && env.APC_AGENT_NAME === undefined ? { ...env, APC_AGENT_NAME: callerName } : env, signal: controller.signal });
       if (!controller.signal.aborted) reply(id, toolResult(finished));
     } finally { running.delete(id); }
   }
@@ -205,6 +207,8 @@ export function serveMcp({ input = process.stdin, output = process.stdout, run =
       return;
     }
     if (method === 'initialize') {
+      const candidate = params?.clientInfo?.name;
+      callerName = typeof candidate === 'string' ? candidate : null;
       const asked = params?.protocolVersion;
       return reply(id, {
         protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],

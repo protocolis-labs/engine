@@ -11,9 +11,9 @@
 // Nothing here runs at engine start, and nothing is fetched during a solve (the adapter is offline once installed).
 
 import { closeSync, constants as fsConstants, copyFileSync, createWriteStream, existsSync, mkdirSync, openSync, readFileSync, readSync,
-  renameSync, rmSync, statSync, lstatSync, unlinkSync, writeFileSync } from 'node:fs';
+  renameSync, rmSync, statSync, lstatSync, unlinkSync, writeFileSync, readdirSync, cpSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import path from 'node:path';
@@ -25,6 +25,9 @@ import { SOLVER_MODEL_UPGRADE, solverUpgradePresent, SOLVER_ASSET_BASE, solverAs
 const defaultVendorDir = fileURLToPath(new URL('../tools/challenge-solver-store/', import.meta.url));
 const LOCK_NAME = '.install.lock';
 const NPM_ARGS = Object.freeze(['ci', '--omit=dev', '--no-audit', '--no-fund', '--ignore-scripts', '--workspaces=false']);
+const INSTALL_STAGE_OWNER = '.install-owner.json';
+const INSTALL_BACKUP_STATE = '.previous-state.json';
+const INSTALL_STAGE_GRACE_MS = 6 * 60 * 60 * 1000;
 // A download that sends nothing for this long is given up (a stalled server must not hang `apc setup`).
 const STALL_MS = 60_000;
 
@@ -106,6 +109,93 @@ function manifestCurrent(storeRoot, pin) {
   return Object.entries(pin.models).every(([name, model]) => manifest.models?.[name]?.repo === model.repo
     && manifest.models[name].revision === model.revision
     && model.files.every(file => manifest.models[name].files?.[file]?.sha256 === model.pins[file].sha256));
+}
+
+const topLevelInstallNames = pin => [...new Set(Object.values(pin.models).map(model => model.repo.split('/')[0]))];
+function recoverAbandonedStages(storeRoot, pid, isAlive) {
+  let names;
+  try { names = readdirSync(storeRoot).filter(name => name.startsWith('.install-')); } catch { return; }
+  const now = Date.now();
+  for (const name of names) {
+    const stage = path.join(storeRoot, name);
+    const marker = readJson(path.join(stage, INSTALL_STAGE_OWNER));
+    let mtime = 0;
+    try { mtime = statSync(stage).mtimeMs; } catch { continue; }
+    const npmAlive = Number.isSafeInteger(marker?.npmPid) && marker.npmPid > 0 && isAlive(marker.npmPid);
+    const parentAlive = Number.isSafeInteger(marker?.pid) && marker.pid > 0 && marker.pid !== pid && isAlive(marker.pid);
+    if (npmAlive || parentAlive) continue;
+    if (!marker && now - mtime < INSTALL_STAGE_GRACE_MS) continue;
+    try { rmSync(stage, { recursive: true, force: true }); } catch { /* a live/held Windows stage stays for the next setup */ }
+  }
+}
+function storeWhole(storeRoot, vendorDir, pin) {
+  if (!manifestCurrent(storeRoot, pin) || !packagesPresent(storeRoot, vendorDir, pin)) return false;
+  try {
+    if (readFileSync(path.join(storeRoot, SOLVER_MODEL_SHIM), 'utf8').split(/\r\n|[\n\r\u2028\u2029]/u).filter(line => line.trim() && !line.trim().startsWith('//')).join('\n') !== shimText.split('\n').filter(line => line && !line.startsWith('//')).join('\n')) return false;
+  } catch { return false; }
+  return Object.entries(pin.models).every(([name, model]) => model.files.every(file => fileProblem(path.join(storeRoot, model.repo, file), pinOf(pin, name, file)) === null));
+}
+function recoverPreviousInstall(storeRoot, pin, vendorDir) {
+  let names;
+  try { names = readdirSync(storeRoot).filter(name => name.startsWith('.previous-')); } catch { return; }
+  for (const name of names) {
+    const backup = path.join(storeRoot, name);
+    try {
+      const state = readJson(path.join(backup, INSTALL_BACKUP_STATE));
+      const entries = Array.isArray(state?.entries) ? state.entries : manifestCurrent(backup, pin)
+        ? [...topLevelInstallNames(pin), 'node_modules', 'package.json', 'package-lock.json', SOLVER_MODEL_SHIM, SOLVER_MODEL_MANIFEST] : null;
+      if (storeWhole(storeRoot, vendorDir, pin)) {
+        rmSync(backup, { recursive: true, force: true });
+        continue;
+      }
+      if (entries !== null) {
+        for (const entry of entries) {
+          const current = path.join(storeRoot, entry), saved = path.join(backup, entry);
+          if (existsSync(saved)) {
+            if (existsSync(current)) rmSync(current, { recursive: true, force: true });
+            renameSync(saved, current);
+          }
+        }
+        rmSync(backup, { recursive: true, force: true });
+        return;
+      }
+    } catch { /* a held backup is left for the next setup; cleanup must not strand the lock */ }
+  }
+}
+function publishInstall(storeRoot, stageRoot, pin, { rename = renameSync, remove = rmSync } = {}) {
+  const backup = path.join(storeRoot, `.previous-${randomUUID()}`);
+  mkdirSync(backup, { recursive: true, mode: 0o700 });
+  const names = [...topLevelInstallNames(pin), 'node_modules', 'package.json', 'package-lock.json', SOLVER_MODEL_SHIM];
+  const movedOld = [], movedNew = [];
+  try {
+    writeFresh(path.join(backup, INSTALL_BACKUP_STATE), JSON.stringify({ entries: [...names, SOLVER_MODEL_MANIFEST] }));
+    for (const entry of [...names, SOLVER_MODEL_MANIFEST]) {
+      const current = path.join(storeRoot, entry);
+      if (existsSync(current)) { rename(current, path.join(backup, entry)); movedOld.push(entry); }
+    }
+    for (const entry of names) {
+      const staged = path.join(stageRoot, entry);
+      if (existsSync(staged)) { rename(staged, path.join(storeRoot, entry)); movedNew.push(entry); }
+    }
+    rename(path.join(stageRoot, SOLVER_MODEL_MANIFEST), path.join(storeRoot, SOLVER_MODEL_MANIFEST));
+    movedNew.push(SOLVER_MODEL_MANIFEST);
+    remove(backup, { recursive: true, force: true });
+  } catch (error) {
+    try {
+      for (const entry of movedNew) {
+        const current = path.join(storeRoot, entry);
+        if (existsSync(current)) remove(current, { recursive: true, force: true });
+      }
+      for (const entry of movedOld) {
+        const saved = path.join(backup, entry), current = path.join(storeRoot, entry);
+        if (existsSync(saved)) rename(saved, current);
+      }
+      remove(backup, { recursive: true, force: true });
+    } catch (rollbackError) {
+      throw new Error(`solver install exchange failed and rollback failed; a running session may hold an install file: ${rollbackError?.message ?? rollbackError}`, { cause: error });
+    }
+    throw new Error(`solver install exchange failed; a running session may hold an install file: ${error?.message ?? error}`, { cause: error });
+  }
 }
 
 const shimText = `${[
@@ -225,41 +315,74 @@ function npmCli() {
   }
   return null;
 }
-function defaultRunNpm(args, { cwd }) {
-  const cli = npmCli();
+export async function defaultRunNpm(args, { cwd, onPid = () => {}, npmExecutable = undefined }) {
+  const cli = npmExecutable ?? npmCli();
   if (cli === null && process.platform === 'win32') return { status: null, stderr: 'npm was not found beside this Node' };
-  const result = cli === null
-    ? spawnSync('npm', args, { cwd, encoding: 'utf8', shell: false, windowsHide: true })
-    : spawnSync(process.execPath, [cli, ...args], { cwd, encoding: 'utf8', shell: false, windowsHide: true });
-  return { status: result.status, stderr: result.error ? String(result.error.message) : result.stderr };
+  const child = npmExecutable
+    ? spawn(npmExecutable, args, { cwd, encoding: 'utf8', shell: false, windowsHide: true })
+    : cli === null
+      ? spawn('npm', args, { cwd, encoding: 'utf8', shell: false, windowsHide: true })
+      : spawn(process.execPath, [cli, ...args], { cwd, encoding: 'utf8', shell: false, windowsHide: true });
+  onPid(child.pid);
+  let stderr = '', settled = false;
+  child.stdout?.resume();
+  child.stderr?.on('data', chunk => { stderr += `${chunk}`; });
+  return await new Promise(resolve => {
+    const done = value => { if (!settled) { settled = true; resolve(value); } };
+    child.once('error', error => done({ status: null, signal: null, stderr: `${stderr}${error?.message ?? error}` }));
+    child.once('close', (status, signal) => done({ status, signal, stderr }));
+  });
 }
 
 export async function installSolverModels({ stateRoot, fetch = globalThis.fetch, runNpm = defaultRunNpm, log = () => {},
   pin = SOLVER_MODEL_PIN, vendorDir = defaultVendorDir, pid = process.pid, isAlive = defaultIsAlive, stallMs = STALL_MS,
-  packagedRoot = SOLVER_PACKAGED_ROOT, assetBase = SOLVER_ASSET_BASE } = {}) {
+  packagedRoot = SOLVER_PACKAGED_ROOT, assetBase = SOLVER_ASSET_BASE, rename = renameSync, remove = rmSync } = {}) {
   let storeRoot;
   try { storeRoot = solverStoreRoot({ stateRoot }); }
   catch (error) { fail('solver_store_invalid', error?.message ?? String(error)); }
   try { mkdirSync(storeRoot, { recursive: true, mode: 0o700 }); }
   catch (error) { fail('solver_store_invalid', `cannot create ${storeRoot}: ${error?.message ?? error}`); }
   const lock = takeLock(storeRoot, pid, isAlive);
+  let stageRoot = null;
   const stillOurs = () => { if (!lock.ours()) fail('solver_busy', 'another solver install took this store over'); };
   try {
-    const needed = [];
+    recoverPreviousInstall(storeRoot, pin, vendorDir);
+    recoverAbandonedStages(storeRoot, pid, isAlive);
+    stageRoot = path.join(storeRoot, `.install-${randomUUID()}`);
+    mkdirSync(stageRoot, { recursive: true, mode: 0o700 });
+    writeFresh(path.join(stageRoot, INSTALL_STAGE_OWNER), JSON.stringify({ pid, startedAt: Date.now(), npmPid: null }));
+    const currentNeeded = [];
     for (const [name, model] of Object.entries(pin.models)) {
       for (const file of model.files) {
         const filePin = pinOf(pin, name, file);
-        const target = path.join(storeRoot, model.repo, file);
-        if (fileProblem(target, filePin) !== null) needed.push({ name, model, file, filePin, target });
+        if (fileProblem(path.join(storeRoot, model.repo, file), filePin) !== null) currentNeeded.push({ name, model, file, filePin });
       }
     }
     const packagesReady = packagesPresent(storeRoot, vendorDir, pin);
     const shimReady = (() => { try { return readFileSync(path.join(storeRoot, SOLVER_MODEL_SHIM), 'utf8') === shimText; } catch { return false; } })();
-    if (needed.length === 0 && packagesReady && shimReady && manifestCurrent(storeRoot, pin)) {
+    if (currentNeeded.length === 0 && packagesReady && shimReady && manifestCurrent(storeRoot, pin)) {
       return { state: 'present', storeRoot, downloaded: [], packages: 'present' };
     }
-    // Something is missing or wrong: the store is not complete until the manifest is written again, last.
-    rmSync(path.join(storeRoot, SOLVER_MODEL_MANIFEST), { force: true });
+    // Build entirely outside the live store. Seed valid existing entries so a repair downloads only what is damaged;
+    // a killed setup can leave npm writing in this stage without touching the last good install.
+    for (const [name, model] of Object.entries(pin.models)) {
+      for (const file of model.files) {
+        const source = path.join(storeRoot, model.repo, file);
+        if (fileProblem(source, pinOf(pin, name, file)) === null) {
+          mkdirSync(path.dirname(path.join(stageRoot, model.repo, file)), { recursive: true });
+          copyFileSync(source, path.join(stageRoot, model.repo, file));
+        }
+      }
+    }
+    if (packagesReady) {
+      copyFileSync(path.join(storeRoot, 'package.json'), path.join(stageRoot, 'package.json'));
+      copyFileSync(path.join(storeRoot, 'package-lock.json'), path.join(stageRoot, 'package-lock.json'));
+      cpSync(path.join(storeRoot, 'node_modules'), path.join(stageRoot, 'node_modules'), { recursive: true });
+    }
+    if (shimReady) copyFileSync(path.join(storeRoot, SOLVER_MODEL_SHIM), path.join(stageRoot, SOLVER_MODEL_SHIM));
+    const needed = currentNeeded.map(({ name, model, file, filePin }) => ({ name, model, file, filePin, target: path.join(stageRoot, model.repo, file) }));
+    const stagePackagesReady = packagesPresent(stageRoot, vendorDir, pin);
+    const stageShimReady = shimReady;
     const downloaded = [];
     for (const { name, model, file, filePin, target } of needed) {
       log(`Downloading solver model ${name} ${file} (${filePin.bytes} bytes).`);
@@ -283,20 +406,24 @@ export async function installSolverModels({ stateRoot, fetch = globalThis.fetch,
       await fetchPinned({ fetch, repo: model.repo, revision: model.revision, file, target, filePin, pid, stallMs, log, assetBase });
       downloaded.push(`${name}/${file}`);
     }
-    if (!shimReady) writeFresh(path.join(storeRoot, SOLVER_MODEL_SHIM), shimText);
+    if (!stageShimReady) writeFresh(path.join(stageRoot, SOLVER_MODEL_SHIM), shimText);
     let packages = 'present';
-    if (!packagesReady) {
+    if (!stagePackagesReady) {
       stillOurs();
-      copyFresh(path.join(vendorDir, 'package.json'), path.join(storeRoot, 'package.json'));
-      copyFresh(path.join(vendorDir, 'package-lock.json'), path.join(storeRoot, 'package-lock.json'));
+      copyFresh(path.join(vendorDir, 'package.json'), path.join(stageRoot, 'package.json'));
+      copyFresh(path.join(vendorDir, 'package-lock.json'), path.join(stageRoot, 'package-lock.json'));
       log('Installing the solver runtime packages from the pinned lockfile (this can take a minute).');
       let result;
-      try { result = await runNpm([...NPM_ARGS], { cwd: storeRoot }); }
+      try {
+        result = await runNpm([...NPM_ARGS], { cwd: stageRoot, onPid: npmPid => {
+          writeFresh(path.join(stageRoot, INSTALL_STAGE_OWNER), JSON.stringify({ pid, startedAt: Date.now(), npmPid }));
+        } });
+      }
       catch (error) { fail('solver_packages_failed', `npm ci: ${error?.message ?? error}`); }
       if (result?.status !== 0) {
         fail('solver_packages_failed', `npm ci exited ${result?.status ?? 'abnormally'}: ${`${result?.stderr ?? ''}`.trim().split('\n').slice(-1)[0] ?? ''}`.trim());
       }
-      if (!packagesPresent(storeRoot, vendorDir, pin)) fail('solver_packages_failed', 'npm ci finished without the pinned packages');
+      if (!packagesPresent(stageRoot, vendorDir, pin)) fail('solver_packages_failed', 'npm ci finished without the pinned packages');
       packages = 'installed';
     }
     const manifest = { schema: pin.schema, installedAtMs: Date.now(), packages: pin.packages, models: {} };
@@ -305,10 +432,12 @@ export async function installSolverModels({ stateRoot, fetch = globalThis.fetch,
         files: Object.fromEntries(model.files.map(file => [file, { bytes: model.pins[file].bytes, sha256: model.pins[file].sha256 }])) };
     }
     stillOurs();
-    writeFresh(path.join(storeRoot, `${SOLVER_MODEL_MANIFEST}.partial-${pid}`), `${JSON.stringify(manifest, null, 2)}\n`);
-    renameSync(path.join(storeRoot, `${SOLVER_MODEL_MANIFEST}.partial-${pid}`), path.join(storeRoot, SOLVER_MODEL_MANIFEST));
+    writeFresh(path.join(stageRoot, SOLVER_MODEL_MANIFEST), `${JSON.stringify(manifest, null, 2)}\n`);
+    if (!manifestCurrent(stageRoot, pin) || !packagesPresent(stageRoot, vendorDir, pin)) fail('solver_packages_failed', 'staged solver install is incomplete');
+    publishInstall(storeRoot, stageRoot, pin, { rename, remove });
     return { state: 'installed', storeRoot, downloaded, packages };
   } finally {
+    if (stageRoot) { try { rmSync(stageRoot, { recursive: true, force: true }); } catch { /* a killed npm may still own the abandoned stage */ } }
     lock.release();
   }
 }

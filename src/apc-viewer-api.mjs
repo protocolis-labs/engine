@@ -42,6 +42,9 @@ import { createRelayPanel } from './apc-relay-panel.mjs';
 import { ApCBrokerVault } from './apc-broker-vault.mjs';
 // URLSEARCH1112 (Advisor rulings 141-142): the owner's login-site logic is loaded on the first LOCAL owner route, never at
 // viewer start and never hosted (the route below does not exist there). Not a static import of this file.
+// Bringing a file of logins in: loaded when a person first asks for it, never at start and never hosted.
+let vaultImport = null;
+const loadVaultImport = () => (vaultImport ??= import('./apc-vault-import.mjs'));
 let ownerLoginSiteLogic = null;
 function loadOwnerLoginSiteLogic() {
   if (!ApCBrokerVault.supportsOwnerLoginSites) throw Object.assign(new Error('not_found'), { status: 404, code: 'not_found' });
@@ -427,8 +430,8 @@ function prepareLoginAttachment(input, protect) {
   } finally { bytes?.fill(0); }
 }
 
-async function body(req, clearBuffers = false, limit = BODY_LIMIT) {
-  const tooLarge = () => failure(413, 'body_too_large', limit === BODY_LIMIT ? 'JSON body exceeds 64 KiB.' : 'Document request too large.');
+async function body(req, clearBuffers = false, limit = BODY_LIMIT, refused = null) {
+  const tooLarge = () => refused?.() ?? failure(413, 'body_too_large', limit === BODY_LIMIT ? 'JSON body exceeds 64 KiB.' : 'Document request too large.');
   if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json')
     throw failure(415, 'unsupported_media_type', 'Use content-type: application/json.');
   if (Number(req.headers['content-length']) > limit) throw tooLarge();
@@ -704,6 +707,7 @@ export async function startViewerApi({ env = process.env, backend = createSessio
     '/v1/settings/graphical': ['GET', 'PATCH'], '/v1/settings': ['GET', 'PATCH'], '/v1/settings/pin': ['PUT'], '/v1/settings/fast-key': ['PUT'], '/v1/settings/fast-key-check': ['POST'], '/v1/settings/openrouter-key': ['PUT'], '/v1/settings/openrouter-key-check': ['POST'], '/v1/settings/handback-models': ['GET'], '/v1/settings/proxy-auth': ['PUT'], '/v1/settings/cloud-key': ['PUT'], '/v1/settings/cloud-check': ['POST'], '/v1/relay': ['GET'], '/v1/relay/approve': ['POST'], '/v1/relay/forget-payment': ['POST'],
     ...(ApCBrokerVault.supportsOwnerLoginSites ? { '/v1/vault/login-sites': ['POST'] } : {}),
     ...(ApCBrokerVault.supportsDocumentation ? { '/v1/vault/document': ['POST'] } : {}),
+    ...(ApCBrokerVault.supportsDocumentation ? { '/v1/vault/import/plan': ['POST'], '/v1/vault/import': ['POST'] } : {}),
     '/v1/vault/edits': ['POST'], '/v1/vault/site-lock': ['POST'], '/v1/vault': ['GET'], '/v1/vault/file': ['GET', 'PUT'], '/v1/vault/key-file': ['GET'], '/v1/vault/recovery-salts': ['GET'], '/v1/failures': ['GET'], '/v1/failures/log': ['POST'],
   };
   const handle = async (req, res, { viaSocket = false } = {}) => {
@@ -796,6 +800,15 @@ export async function startViewerApi({ env = process.env, backend = createSessio
         if (!Object.hasOwn(input, 'document') || Object.keys(input).length !== 3)
           throw failure(400, 'invalid_request', 'Invalid document request.');
         return reply(res, 200, await ApCBrokerVault.commitViewerFields({ ...input, edits: [] }, { env, localDocument: true }));
+      }
+      // A file of logins is larger than any other request here, so it is read under a bound of its own, and its
+      // bytes are wiped as the edits' are.
+      if ((route === '/v1/vault/import/plan' || route === '/v1/vault/import') && req.method === 'POST') {
+        res.setHeader('Cache-Control', 'no-store');
+        if (req.url !== route) throw failure(400, 'invalid_request', 'An import takes no query parameters.');
+        const { IMPORT_BODY_LIMIT, IMPORT_REFUSALS, planVaultImport, writeVaultImport } = await loadVaultImport();
+        const input = await body(req, true, IMPORT_BODY_LIMIT, () => failure(413, 'import_too_large', IMPORT_REFUSALS.import_too_large.error));
+        return reply(res, 200, await (route === '/v1/vault/import' ? writeVaultImport : planVaultImport)(input, { env }));
       }
       if (mutation && (route === '/v1/site-profiles/draft' || route === '/v1/site-profiles/reviewed-map')) {
         if (req.url !== route) throw failure(400, 'invalid_request', 'Site profiles take no query parameters.');

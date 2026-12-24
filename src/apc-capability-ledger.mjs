@@ -19,7 +19,7 @@ const referencesCompact = (command, text) => Object.entries(command).some(([key,
   const escaped = value.trim().replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
   return new RegExp(`(^|[^\\p{L}\\p{N}_])${escaped}($|[^\\p{L}\\p{N}_])`, 'iu').test(text);
 });
-const ENVELOPE = new Set(['id', 'presentation', 'consumerId', 'clientAgentId', 'invocationId', 'agentModel', 'hostCtx', 'environmentModel', 'settingsModel', 'agentEffort', 'arrivalMotion', 'windowGrow', 'hostfacts', 'metaDropped', 'metadataReasons', 'batchIndex', 'batchSize', 'outputPrefix', 'lease']);
+const ENVELOPE = new Set(['id', 'presentation', 'consumerId', 'agentName', 'clientAgentId', 'invocationId', 'agentModel', 'hostCtx', 'environmentModel', 'settingsModel', 'agentEffort', 'arrivalMotion', 'windowGrow', 'hostfacts', 'metaDropped', 'metadataReasons', 'batchIndex', 'batchSize', 'outputPrefix', 'lease']);
 const canonical = value => Array.isArray(value) ? value.map(canonical)
   : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort()
     .filter(key => !ENVELOPE.has(key)).map(key => [key, canonical(value[key])])) : value;

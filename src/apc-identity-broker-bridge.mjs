@@ -456,12 +456,15 @@ export function createIdentityBrokerBridge({ getVault, confirmTransfer, sharedFi
       entry = vault.createEntry({ type: 'oauth-profile', title, origin, folder: 'Identities/OAuth', fields }).entry;
     }
     await vault.save();
-    // Registration stores only metadata; it does not start a browser or a sign-in.
-    if (registerIdentity) await register(entry);
+    // Registration stores only metadata; it does not start a browser or a sign-in. Keep a failed
+    // registration visible in the reply instead of claiming the account is ready when only the vault write happened.
+    let registered = true;
+    if (registerIdentity) registered = (await register(entry))?.ok !== false;
     // ACCOUNTORDER 6.2: a vault login set up as this account keeps its place in the person's order, under the new identity.
     if (command.credentialEntryId !== undefined) followSetUpLogin(provider, command.credentialEntryId, entry.id);
     return { ok: true, provider, entryId: entry.id, accountId: entry.id,
-      identityId: identityIdForAccount(provider, entry.id), updated, ...(setupSkipped ? { credentialSkipped: setupSkipped } : {}) };
+      identityId: identityIdForAccount(provider, entry.id), updated, registered,
+      ...(setupSkipped ? { credentialSkipped: setupSkipped } : {}) };
   }
 
   function credentialForRef(vault, ref) {
@@ -709,7 +712,8 @@ export function createIdentityBrokerBridge({ getVault, confirmTransfer, sharedFi
   }
   async function runContinuation(job, run) {
     if (job.terminalError) throw job.terminalError;
-    if (job.result) return job.result;
+    // A repeated requestId returns the stored receipt without running another sign-in step.
+    if (job.result) return { ...job.result, repeated: true };
     if (job.running) return job.running;
     job.running = run().catch(error => { throw Object.assign(error, { requestId: job.id }); });
     try { return await job.running; } finally { job.running = null; }
@@ -984,6 +988,8 @@ export function createIdentityBrokerBridge({ getVault, confirmTransfer, sharedFi
     return kernelRequest({ ...(tabOwner ? { op: 'tab', tabOwner, tabId: command.tabId, url: command.url } : { op: 'page' }),
       identityId: id, action: command.action, label: command.label,
       value: command.value, phrase: command.phrase, group: command.group, checked: command.checked,
+      // POSITION: account-lane clicks and drags must receive the same point and observed surface size as the front door.
+      at: command.at, of: command.of, drop: command.drop,
       limit: command.limit, timeoutMs: command.timeoutMs, paths: command.paths, path: command.path,
       viaPhrase: command.viaPhrase, download: command.download, awaitReply: command.awaitReply,
       replyTimeoutMs: command.replyTimeoutMs, pick: command.pick, key: command.key, links: command.links,

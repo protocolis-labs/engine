@@ -66,7 +66,7 @@ export const HOSTED_SWITCH_SITES = Object.freeze([
 // closure, the outside class from every shipped file; the freeze's static rows recompute the names (the closure and every
 // shipped file) and fail on one with no class, or on a closure name classed outside.
 const HONOURED_BY_OWNER = Object.freeze([
-  'APC_AGENT_MODE', 'APC_BROKER_STATE_ROOT', 'APC_DRIVER_IMPL', 'APC_DRIVE_CLIENT', 'APC_DRIVE_MODE',
+  'APC_AGENT_MODE', 'APC_AGENT_NAME', 'AI_AGENT', 'APC_BROKER_STATE_ROOT', 'APC_DRIVER_IMPL', 'APC_DRIVE_CLIENT', 'APC_DRIVE_MODE',
   'APC_FAILURE_LOG_DIR', 'APC_HOSTED_RECORD', 'APC_HOSTED_TENANT', 'APC_HOSTFACTS_DIR', 'APC_IDENTITY_STATE_ROOT',
   'APC_KNOWLEDGE_ROOT', 'APC_PROXY_LOOPBACK_BYPASS', 'APC_PROXY_PUBLIC_ONLY', 'APC_RECIPE_CAPTURE_DIR',
   'APC_RECIPE_RECORDING_DISABLED', 'APC_REPLAY', 'APC_SESSION_LABEL', 'APC_SETTINGS_ROOT', 'EXP239_EXECUTABLE',

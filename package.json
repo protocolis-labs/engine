@@ -1,6 +1,6 @@
 {
   "name": "@protocolis/engine",
-  "version": "1.0.20",
+  "version": "1.0.21",
   "mcpName": "io.github.protocolis-labs/engine",
   "private": false,
   "license": "BUSL-1.1",
@@ -123,6 +123,7 @@
     "src/pure/window-consent.mjs",
     "src/pure/act-journal.mjs",
     "src/pure/act-record.mjs",
+    "src/pure/import-read.mjs",
     "src/pure/history-row.mjs",
     "src/pure/history-display.mjs",
     "src/pure/sha256.mjs",

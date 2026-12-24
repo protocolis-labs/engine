@@ -1,4 +1,4 @@
-import { detectHostContext, callerKey } from './apc-host-context.mjs';
+import { detectHostContext, declaredAgentName, callerKey } from './apc-host-context.mjs';
 import { normalizeEffort, readHostfacts } from './hostfacts/reader.mjs';
 import { hostfactsInstalled } from './hostfacts/installation.mjs';
 import { normalizeComplexity, normalizeDriveMode, declaredModelValue } from './apc-capability-profile.mjs';
@@ -11,6 +11,8 @@ export function capabilityEnvelope(env = {}, sessionLabel, settings = {}, option
   const attempt = (field, action) => { try { return action(); } catch { drop(field, 'unreadable'); return undefined; } };
   const hostCtx = attempt('hostCtx', () => detectHostContext(env));
   if (hostCtx) result.hostCtx = hostCtx;
+  const agentName = attempt('agentName', () => declaredAgentName(env));
+  if (agentName) result.agentName = agentName;
   const consumerId = attempt('consumerId', () => {
     const value = env.APC_CONSUMER_ID ?? options.consumerIdOverride;
     if (value === undefined || value === null) return null;
@@ -31,7 +33,7 @@ export function capabilityEnvelope(env = {}, sessionLabel, settings = {}, option
   });
   if (options.legacy) {
     const key = consumerId ?? (hostCtx?.sessionKey ? callerKey({ hostCtx, sessionLabel }) : null);
-    return { ...result, ...(key ? { consumerId: key } : {}), ...(agentModel ?? settingsModel ? { agentModel: agentModel ?? settingsModel } : {}) };
+    return { ...result, ...(key ? { consumerId: key } : {}), ...(agentName ? { agentName } : {}), ...(agentModel ?? settingsModel ? { agentModel: agentModel ?? settingsModel } : {}) };
   }
   if (consumerId) result.consumerId = consumerId;
   if (agentModel) result.environmentModel = agentModel;
@@ -74,7 +76,7 @@ export function capabilityEnvelope(env = {}, sessionLabel, settings = {}, option
 }
 
 export function stripCapabilityEnvelope(command) {
-  const { agentModel, environmentModel, settingsModel, agentEffort, complexity, driveMode, driveExpectedMode, driveRoutingRevoked, driveAvailable, gearbox, gearboxDoneToAgent, gear, decider, drive, driveState, drivePageProof, documentIdentity, hostfacts, metaDropped, metadataReasons,
+  const { agentName, agentModel, environmentModel, settingsModel, agentEffort, complexity, driveMode, driveExpectedMode, driveRoutingRevoked, driveAvailable, gearbox, gearboxDoneToAgent, gear, decider, drive, driveState, drivePageProof, documentIdentity, hostfacts, metaDropped, metadataReasons,
     batchIndex, batchSize, outputPrefix, hostCtx, consumerId, clientAgentId, invocationId, presentation, ...operation } = command;
   return operation;
 }

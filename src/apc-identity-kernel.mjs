@@ -2024,12 +2024,27 @@ export function createIdentityKernel(options = {}) {
     const id = registered(identityId(command.identityId));
     const expected = checkedEvidence(command.expectedAuthenticated);
     const entry = entries.get(profileId(id));
-    const page = entry === undefined ? null : activePage(entry);
+    let page = entry === undefined ? null : activePage(entry);
     if (page === null) {
       return { ok: true, identity: publicRow(id), running: entry !== undefined, page: null };
     }
-    const outcome = await readFirefoxPage(page, { timeoutMs: Math.min(timeoutFor(command.timeoutMs), 15_000),
-      device: entry.device });
+    // A provider's pop-up closes itself when its sign-in is done, at times while it is being read here. The account's page
+    // is then the one still open: read that, in the same time. Only a look, and no sign that the sign-in worked.
+    const readUntil = Date.now() + Math.min(timeoutFor(command.timeoutMs), 15_000);
+    const readOpenPage = async until => {
+      for (;;) {
+        let outcome = null, failure = null;
+        try {
+          outcome = await readFirefoxPage(page, { timeoutMs: Math.max(1, until - Date.now()), device: entry.device });
+        } catch (error) { failure = error; }
+        const next = pageIsOpen(page) ? null : activePage(entry);
+        if (next === null) { if (failure !== null) throw failure; return outcome; }
+        // Pop-ups that keep opening and closing never hold the look past its time.
+        if (Date.now() >= until) throw failure ?? new IdentityKernelError('firefox_lane_deadline', 'the account\'s pages kept closing while they were read');
+        page = next;
+      }
+    };
+    let outcome = await readOpenPage(readUntil);
     const linked = identities.get(id);
     if (linked.profileIdentityId) {
       const { providerAccount: proof } = await providerAccountFor(id, page);
@@ -2039,8 +2054,10 @@ export function createIdentityKernel(options = {}) {
           pendingAction: 'linked_account_verification_required' };
       }
     }
-    const verdict = signInVerdict(outcome.text);
     const seen = await evidence(entry, expected);
+    // Closed while the evidence was awaited: the answer is about the page that is open now, in its own words.
+    if (!pageIsOpen(page) && activePage(entry) !== null) { page = activePage(entry); outcome = await readOpenPage(Math.max(readUntil, Date.now() + 1_000)); }
+    const verdict = signInVerdict(outcome.text);
     const authenticated = seen.authenticated;
     const identity = recordVerdict(id, { verdict, origin: authenticated ? seen.origin : originOf(page.url()),
       authenticated, checked: expected !== null });
@@ -2698,8 +2715,9 @@ export function createIdentityKernel(options = {}) {
           } else {
             const opener = await bounded(Promise.resolve().then(() => target.opener?.()), 1_000, () => null).catch(() => null);
             await bounded(Promise.resolve().then(() => target.close({ runBeforeUnload: false })), 5_000, () => null).catch(() => null);
+            const closeConfirmed = !pageIsOpen(target);
             if (entry.signIn && pageIsOpen(opener)) entry.signIn.focus = opener;
-            result = { ok: true, closed: command.popup, popups: listed(), page: { url: publicUrl(activePage(entry)?.url() ?? '') } };
+            result = { ok: true, closed: command.popup, closeConfirmed, popups: listed(), page: { url: publicUrl(activePage(entry)?.url() ?? '') } };
           }
         }
         else if (action === 'text') {

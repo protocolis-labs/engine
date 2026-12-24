@@ -303,6 +303,7 @@ import { loadHistorySettings } from '../../../src/apc-history-settings.mjs';
 // first act, when the session's own names exist. Text passes the scrub every reply passes before a row keeps it.
 let historyRecordMade = null;
 const historyRecord = () => historyRecordMade ??= createHistoryRecord({ dir: () => historyFolder(), session: { id: path.basename(sessionDirectory), label: sessionLabel },
+  agent: command => typeof command?.agentName === 'string' ? { name: command.agentName, declared: true } : null,
   scrub: text => (typeof scrubTypedSecrets === 'function' ? scrubTypedSecrets({ text })?.text : undefined),
   enabled: () => !viewLaneHosted() && loadHistorySettings().enabled === 'on', keepDays: () => loadHistorySettings().keepDays });
 import { personCanSolveLine } from '../../../src/pure/person-can-solve.mjs';
@@ -2247,6 +2248,7 @@ const privateBroker = createPrivateBrokerTransfers({
   beforeWrite: markBlindWriteStarted,
   notePasted: notePastedSecret, // 0.10.14 item 8
   noteDelivered: noteLoginSiteUses, // URLSEARCH1112: a delivered login fill is remembered for the owner's page (after the fact)
+  noteHistoryDelivered: ({ origin, transferId = null } = {}) => { try { historyRecord().delivered(origin, transferId); } catch { /* history never holds delivery */ } },
   // AGENTPAYS01431: a transfer that waits for the person tells the person (a desktop notification, best-effort).
   notifyRelay: ({ origin, payment }) => { try { notifyPerson(
     payment ? 'APC: a payment is waiting for your approval' : 'APC: a transfer is waiting for your approval',
@@ -11665,21 +11667,25 @@ async function handle(command, { brokerPermit = null, searchTyping = false } = {
           jarSurvivors = [...merged.values()];
           return serializeJar(jarSurvivors);
         }, { durable: true });
-        const mergePublished = mergeRan && published === true;
-        appendJournalEntry('clearCookies', { ok: true });
+        const removed = (state.cookies ?? []).length - kept.length + priorOnlyEvicted;
+        // A clean-up with no matching cookie had nothing to persist. It is successful even if
+        // a coalesced writer replaced this operation's producer; a real eviction requires this
+        // operation's durable merge to have run and publish.
+        const saved = removed === 0 || (mergeRan && published === true);
+        appendJournalEntry('clearCookies', { ok: true, saved });
         // A cleared cookie store means the site is signed out: a rebuilt ("possibly signed in") mark for it goes. Only
         // for a site left with NO cookie, LIVE or in the committed jar. Evicting one of its cookies while another is kept
         // is not a sign-out (seam reviews 302b60222 and 36ef51c89: the www cookie evicted, the auth subdomain's kept, or
         // only ever saved, and the whole site's mark went).
         try {
-          if (typeof siteMapPrivacy !== 'undefined' && mergePublished) {
+          if (typeof siteMapPrivacy !== 'undefined' && saved) {
             const siteOfCookie = cookie => siteOfAddress(`https://${`${cookie?.domain ?? ''}`.replace(/^\./u, '')}/`);
             const keptSites = new Set([...kept, ...jarSurvivors].map(siteOfCookie).filter(Boolean));
             const evicted = [...new Set((state.cookies ?? []).filter(cookie => !kept.includes(cookie)).map(siteOfCookie).filter(Boolean))];
             for (const site of evicted) if (!keptSites.has(site) && siteMapPrivacy.noteSignedOut(site)) appendJournalEntry('entry.signedOut', { ok: true, site });
           }
         } catch { /* the map is never an op's failure */ }
-        return { ok: true, removed: (state.cookies ?? []).length - kept.length + priorOnlyEvicted, kept: kept.length };
+        return { ok: true, removed, kept: kept.length, saved, persisted: saved };
       } catch (error) {
         appendJournalEntry('clearCookies', { ok: false });
         return { ok: false, error: String(error?.message ?? error).slice(0, 200) };
@@ -16178,7 +16184,11 @@ async function handle(command, { brokerPermit = null, searchTyping = false } = {
       opCheck();
       await saveCookieState();
       appendJournalEntry('primeOrigin', { ok: true });
-      return { ok: true, stages: dwell.stages };
+      // Keep the runtime's bounded-arrival verdict in the reply. `stages` is the requested count;
+      // these members say how much actually happened and why it stopped.
+      return { ok: true, stages: dwell.stages, completed: dwell.completed === true,
+        stagesCompleted: Number.isSafeInteger(dwell.stagesCompleted) ? dwell.stagesCompleted : 0,
+        stoppedBecause: typeof dwell.stoppedBecause === 'string' ? dwell.stoppedBecause : null };
     }
     case 'holdChallenge': {
       // Sustained-gesture challenge performance: the runtime registers a
@@ -16968,13 +16978,13 @@ async function handle(command, { brokerPermit = null, searchTyping = false } = {
         if (offers?.next) {
           return { ok: false, ...route, error: named !== null ? `no field "${command.label}" to search in`
             : 'no search field: the page shows none, and no control named Search opened one',
-            ...(opened ? { opened } : {}), ...(offers.fields.length > 0 ? { fields: offers.fields } : {}),
+            ...(opened ? { opened } : { sent: false }), ...(offers.fields.length > 0 ? { fields: offers.fields } : {}),
             ...(offers.controls.length > 0 ? { controls: offers.controls } : {}), next: offers.next };
         }
         // FILTERFIX36 A2 end
         return { ok: false, ...route, error: named !== null ? `no field "${command.label}" to search in`
           : 'no search field: the page shows none, and no control named Search opened one',
-          ...(opened ? { opened } : {}), next: 'describe {"query":"search"} lists what the page calls its search' };
+          ...(opened ? { opened } : { sent: false }), next: 'describe {"query":"search"} lists what the page calls its search' };
       }
       const searched = { field: field.label, ...(opened ? { opened } : {}) };
       const where = { label: field.label, ...(field.group && field.group !== 'default' ? { group: field.group } : {}) };
@@ -17019,7 +17029,7 @@ async function handle(command, { brokerPermit = null, searchTyping = false } = {
         pick = 0;
         filled = await handle({ op: 'fill', ...where, value: command.text, pick, typeOnly: true }, { searchTyping: typeSearchKeys });
       }
-      if (filled?.ok !== true) return { ...filled, ok: false, searched, ...route };
+      if (filled?.ok !== true) return { ...filled, ok: false, searched, ...(opened ? {} : { sent: false }), ...route };
       // SEARCHPLACE (0.10.4): many sites' search has a second field for a place (city, ZIP, "near", "where"), prefilled
       // with the site's default or the visitor's detected place; sent as it is, every result is for the wrong city. With
       // the words in, the place field of the same form (one page read of that form's typed fields) is filled with the
@@ -18430,7 +18440,7 @@ async function handle(command, { brokerPermit = null, searchTyping = false } = {
       lastObservation = null;
       const blocking = result.stillCovering ?? result.remaining ?? (result.overlays ?? []).find(layer => layer.modal || layer.covering) ?? null;
       if (result.reason === 'input_blocked') return { ok: false, activated: result.activated === true, reason: 'input_blocked',
-        error: result.error, closed: [], ...(result.inputBlocked ? { blocking: overlayOffer(result.inputBlocked) } : {}),
+        acted: result.activated === true || result.closed?.length > 0, error: result.error, closed: [], ...(result.inputBlocked ? { blocking: overlayOffer(result.inputBlocked) } : {}),
         ...(result.pressedBy?.length ? { pressedBy: result.pressedBy } : {}),
         ...(result.failed?.length ? { failed: result.failed.map(overlayOffer) } : {}),
         ...(result.closed?.length ? { alsoClosed: result.closed } : {}) };
@@ -18445,7 +18455,13 @@ async function handle(command, { brokerPermit = null, searchTyping = false } = {
       // a bar and a consent notice are no such dialog; a page with nothing open is as before.
       const openDialog = blocking === null && !unseen && !result.navigated && (result.closed?.length ?? 0) === 0
         ? (result.overlays ?? []).find(layer => layer && layer.kind === 'dialog' && !layer.sticky && !layer.chat && !layer.table && !layer.bar) ?? null : null;
-      return { ok: blocking === null && !unseen && !result.navigated && openDialog === null, closed: blocking || unseen || result.navigated ? [] : result.closed,
+      return { ok: blocking === null && !unseen && !result.navigated && openDialog === null,
+        // Pressed is what the closes say, or what the layer that stayed names. A look that did not see the whole page
+        // may have lost a press: it then says nothing of it.
+        ...(result.navigated || result.closed?.length || result.alsoClosed?.length || result.pressedBy?.length || result.pressed?.length
+          || [result.stillCovering, result.remaining, ...(result.failed ?? [])].some(layer => layer?.pressed?.length > 0) ? { acted: true }
+          : unseen ? {} : { acted: false }),
+        closed: blocking || unseen || result.navigated ? [] : result.closed,
         ...(openDialog ? { found: overlayOffer(openDialog), error: 'nothing was closed: an open dialog was found, but it does not block the page, so no close was pressed on it',
           next: 'clickPhrase its close, or the control the task needs in it' } : {}),
         ...(unseen && blocking === null ? { unconfirmed: true,
@@ -18660,7 +18676,7 @@ async function handle(command, { brokerPermit = null, searchTyping = false } = {
         return { ok: false, code: 'popup_unknown', error: `no pop-up ${typeof named === 'string' ? named.slice(0, 40) : String(named)} is open; closePopup takes the id of a kept pop-up`,
           popups, next: popups.length > 0 ? `kept pop-ups: ${popups.map(row => row.window).join(', ')}` : 'no pop-up is kept' };
       }
-      return { ok: true, closed: shut.closed, popups, page: { url: runtime.currentAddress?.() ?? null } };
+      return { ok: true, closed: shut.closed, closeConfirmed: shut.closedConfirmed === true, popups, page: { url: runtime.currentAddress?.() ?? null } };
     }
     // ENTRYHINTS1112 (section 4.2): a site's map for a task; no page needed. (Last in the switch: tests that cut one case out of this file read up to the next case.)
     case 'siteMap': {

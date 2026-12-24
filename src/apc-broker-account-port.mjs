@@ -142,12 +142,16 @@ export function createAccountBrokerTargets({ run, getPage, pinTarget, pinAutofil
               const template = payload.place === 'start';
               value = payload.value; payload.value = null;
               const guardToken = await beforeWrite?.(identityId, { secret: payload.guardSecret });
-              let written = false, started = false;
-              try { await row.target.write(value, { beforeWrite: () => { valid(row); started = true; return payload.guardSecret; }, ...(template ? { place: 'start' } : {}) }); written = true; }
-              finally { await afterWrite?.(identityId, guardToken, { ok: written, noted: started, ...(started && !written ? { outcome: 'unknown' } : {}) }); }
+              let written = false, started = false, targetResult = null;
+              try {
+                targetResult = await row.target.write(value, { beforeWrite: () => { valid(row); started = true; return payload.guardSecret; }, ...(template ? { place: 'start' } : {}) });
+                written = true;
+              } finally { await afterWrite?.(identityId, guardToken, { ok: written, noted: started, ...(started && !written ? { outcome: 'unknown' } : {}) }); }
               let checked = null;
               if (template) { try { checked = await row.target.readBack?.(value, { kind: 'prefix' }) ?? null; } catch { checked = null; } }
-              return { ok: true, written: true, secretExposed: false, ...(['exact', 'different', 'lost'].includes(checked) ? { checked } : {}) };
+              return { ok: true, written: true, secretExposed: false,
+                ...(targetResult && typeof targetResult === 'object' ? { autofillResult: targetResult } : {}),
+                ...(['exact', 'different', 'lost'].includes(checked) ? { checked } : {}) };
             } finally {
               value = null;
               try { await dispose(row); }
@@ -248,6 +252,7 @@ export async function privateAccountTarget(target, kernelRequest, policy, { auto
         const payload = sealed(JSON.stringify({ value, guardSecret, ...(masked !== undefined ? { masked } : {}), ...(place === 'start' ? { place: 'start' } : {}) }), 'delivery');
         const done = await request('privateTargetWrite', { sealed: payload });
         if (place === 'start' && ['exact', 'different', 'lost'].includes(done.checked)) templateChecked = done.checked;
+        if (done.autofillResult && typeof done.autofillResult === 'object') return done.autofillResult;
       })();
       return writing;
     },

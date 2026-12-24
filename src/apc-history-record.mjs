@@ -90,11 +90,15 @@ const SAID = {
   // A banner. Not dismissed is nothing done, unless the reply names the control that was pressed or the answer that
   // was given: that one was answered and not seen to go. (The session's own command answers "dismissed" straight
   // after any press, so its bare "not dismissed" is no press.)
+  dismiss: said => (said.acted === false ? ['failed', 'not_found'] : null),
   dismissConsent: said => (said.dismissed !== false ? null
     : said.matchedLabel !== undefined || (said.cookieBanner !== undefined && said.cookieBanner?.outcome !== 'none_recognized') ? ['unclear', 'no_confirmation_seen'] : ['failed', 'not_found']),
-  search: said => (said.unchanged === true ? ['unclear', 'no_confirmation_seen'] : null),
+  search: said => (said.sent === false || said.searched === false ? ['failed', 'not_found']
+    : said.unchanged === true ? ['unclear', 'no_confirmation_seen'] : null),
   // (Set wider than was asked: the engine says the condition still has to be checked.)
   refine: said => (some(said.notOffered) ? ['unclear', 'not_found'] : some(said.criteria) && said.criteria.some(row => row?.status === 'wider') ? ['unclear', 'not_verified'] : null),
+  primeOrigin: said => (said.completed === undefined && said.stagesCompleted === undefined && said.stoppedBecause === undefined ? null
+    : said.completed === true ? null : ['unclear', said.stoppedBecause === 'deadline' ? 'timed_out' : 'not_verified']),
   // A flow is done where it reached its end. Before that: its last step unread, part of it run, or nothing pressed.
   // (`gated` is a wall; `blocked` is the page refusing the form or a field.)
   runFlow: said => (said.status === 'completed' ? null
@@ -124,15 +128,18 @@ const SAID = {
   // (A passkey made ready, as above; and a save with nothing waiting to be saved.)
   brokerPasskey: said => fillSaid(said) ?? (said.unsaved === false && said.saved !== true ? ['failed', 'not_found'] : null),
   // (A waiting transfer answers with the reply of the command that waited, whichever of those it was.)
-  brokerTransferComplete: fillSaid,
+  brokerTransferComplete: said => (said.repeated === true ? ['done', null] : fillSaid(said)),
   // (A pop-up the session still lists as kept was not seen to close. An account's window numbers its list anew.)
-  closePopup: (said, command) => (!ACCOUNT_WINDOW.has(command.op) && some(said.popups) && said.popups.some(row => row?.window === said.closed) ? ['unclear', 'no_confirmation_seen'] : null),
+  closePopup: (said, command) => (said.closeConfirmed === false ? ['unclear', 'no_confirmation_seen']
+    : !ACCOUNT_WINDOW.has(command.op) && some(said.popups) && said.popups.some(row => row?.window === said.closed) ? ['unclear', 'no_confirmation_seen'] : null),
   // (Fields that ended with another value than was sent.)
   dispatch: said => (some(said.mismatches) ? ['unclear', 'no_confirmation_seen'] : null),
   brokerSignup: said => (said.regenerated === true && said.fill?.ok !== true ? ['unclear', 'no_confirmation_seen'] : null),
   // (Not closed by this command: where no browser of the account runs it is closed all the same; else it is open.)
   identityClose: said => (said.closed === false && said.identity?.browser !== 'stopped' ? ['unclear', 'no_confirmation_seen'] : null),
   identityNavigate: said => (said.blocked === true || said.challenge === true || (said.wall && typeof said.wall === 'object' && said.wall.cleared !== true) ? ['unclear', 'challenge'] : null),
+  identitySetup: said => (said.registered === false ? ['unclear', 'not_verified'] : null),
+  clearCookies: said => (said.saved === false || said.persisted === false ? ['unclear', 'no_confirmation_seen'] : null),
 };
 // A reply that is an error is a failure, unless the engine's own reply says more. Its words that an act was made:
 // its plain one (`acted`), its word for each kind of act, the words of an act that reached the page or ran, a count
@@ -146,7 +153,10 @@ const MAYBE = new Set(['unknown', 'unconfirmed']);
 // An act in an account's tab after which the tab left its site, its account or its document: the engine withholds the
 // result and says to verify what came of it. (Sent to an address, such a tab is refused before anything is done.)
 const WITHHELD = new Set(['identity_tab_origin_changed', 'identity_tab_account_changed', 'identity_tab_document_changed']);
-const notBegun = said => said.acted === false || said.phase === 'queue';
+const notBegun = said => said.acted === false
+  || (said.sent === false && said.activated !== true && said.pressed !== true && said.acted !== true)
+  || (said.searched === false && said.activated !== true && said.pressed !== true && said.acted !== true)
+  || said.phase === 'queue' || ['focus_unconfirmed', 'slider_value_unread'].includes(said.reason);
 function made(said, code, kind) {
   if (said.acted === true || MAYBE.has(said.acted) || MAYBE.has(said.outcome) || MAYBE.has(said.activated) || said.retrySafe === false || count(said.acts) > 0) return true;
   // (`dropped` is a drop made for a drag only: for a passkey it says the key was lost.)
@@ -273,6 +283,7 @@ export function historyOutcome(command, reply, { before = null, after = null, ca
   // page rejected failed, fields filled and not sent are done as asked, and a sign-in that stopped at a code, a
   // choice, a passkey or a person, or that the engine could not read, is not known to have signed anyone in.
   if (op === 'signIn' && said.ok !== false) {
+    if (said.repeated === true || said.replayed === true) return out('done');
     if (said.state === 'signed_in') { changed.push('signed_in'); return out('confirmed'); }
     if (said.state === 'rejected') return out('failed', 'sign_in_failed');
     if (said.state === 'filled') { changed.push('field'); return out('done'); }
@@ -283,6 +294,7 @@ export function historyOutcome(command, reply, { before = null, after = null, ca
   // An account sign-in says it with `authenticated`. Only true is a sign-in: a connect that was asked not to send, a
   // step that waits for a code or a person, and a page the engine does not know are not.
   if (ACCOUNT_SIGN_INS.has(op)) {
+    if (said.repeated === true || said.replayed === true) return out('done');
     // (The engine's `authentication: 'failed'` says "not verified": it is given while a code is only waited for.)
     if ([code, said.pendingAction, said.stepKind].includes('password_rejected')) return out('failed', 'sign_in_failed');
     if (said.ok !== false) {
@@ -306,6 +318,8 @@ export function historyOutcome(command, reply, { before = null, after = null, ca
     return out('unclear', 'no_confirmation_seen');
   }
   // What the reply's own member says of the command, where it has one.
+  if (command.op === 'clickPhrase' && command.download !== undefined && said.ok !== false
+    && (said.download?.received === false || said.download?.saved === false)) return out('unclear', 'not_verified');
   const own = said.ok !== false && Object.hasOwn(SAID, kind) ? SAID[kind](said, command) : null;
   if (own !== null) return out(own[0], own[1]);
   // What the engine itself reads of the act (the same reading its journal takes).
@@ -346,7 +360,10 @@ export function historyOutcome(command, reply, { before = null, after = null, ca
  *                    older than that are removed (src/apc-history.mjs, pruneHistory), off the session's own path.
  */
 export function createHistoryRecord({ dir, session, agent = () => null, scrub: callerScrub, enabled = () => true, keepDays = null, clock = Date.now, pruneAfterMs = 30_000, askEveryMs = 15_000 } = {}) {
-  let writer = null, acts = 0, tasks = 0, pending = null, isOn = false, askedAt = null, lost = 0, lostSince = null, ended = false;
+  let writer = null, acts = 0, tasks = 0, pending = null, isOn = false, askedAt = null, lost = 0, lostSince = null, ended = false, activeCommand = null;
+  const deliveredTransfers = new Set(), completionTransfers = new Set(), completedRequests = new Set();
+  // Whose command each waiting transfer came from: the fill after the person's yes is that caller's act.
+  const transferCallers = new Map();
   // What was typed in this session, kept in memory only: a page can repeat it in a control's name or an address, and
   // a later row must not carry it there. The caller's scrub runs first; without one, no text is kept at all.
   const typed = new Set();
@@ -398,16 +415,16 @@ export function createHistoryRecord({ dir, session, agent = () => null, scrub: c
     return isOn;
   };
   // The file is opened with the first row there is to write; its second row says the session opened.
-  const ready = () => {
+  const ready = command => {
     if (!on()) return false;
     if (writer === null) {
       let who = null;
-      try { who = agent(); } catch { who = null; }
+      try { who = agent(command); } catch { who = null; }
       // (`dir` may be a function: where the folder is can itself fail to be read, and that is a row not saved.)
       const folder = typeof dir === 'function' ? dir() : dir;
       writer = openHistory({ dir: folder, session, agent: who, scrub, clock });
       if (lost > 0) { writer.append({ action: 'history.gap', phase: 'single', missed: lost, since: lostSince }); lost = 0; lostSince = null; }
-      writer.append({ action: 'session.opened', phase: 'single' });
+      writer.append({ action: 'session.opened', phase: 'single', agent: null });
       if (typeof keepDays === 'function') {
         const timer = setTimeout(() => { try { pruneHistory({ dir: folder, keepDays: keepDays() }); } catch { /* never into the session */ } }, pruneAfterMs);
         timer.unref?.();
@@ -418,7 +435,12 @@ export function createHistoryRecord({ dir, session, agent = () => null, scrub: c
   const put = input => {
     // (The session's close is the last row of its record: what comes after is neither written nor counted as lost.)
     if (ended) return null;
-    try { return ready() ? writer.append({ ...input, task: tasks > 0 ? `t${tasks}` : null }) : null; } catch {
+    try {
+      const command = activeCommand ?? input;
+      if (!ready(command)) return null;
+      const who = Object.hasOwn(input, 'agent') ? input.agent ?? null : agent(command) ?? null;
+      return writer.append({ ...input, ...(who === null ? { agent: null } : { agent: who }), task: tasks > 0 ? `t${tasks}` : null });
+    } catch {
       // The record could not even be opened: counted, and told of like any row that was not saved.
       lost += 1; lostSince ??= clock();
       return null;
@@ -447,13 +469,18 @@ export function createHistoryRecord({ dir, session, agent = () => null, scrub: c
     before(sent, address) {
       try {
         const command = inWindow(sent);
+        activeCommand = command;
         pending = null;
         note(command);
         if (!historyKeeps(command)) return false;
         // (A task begins where the caller states one.)
         if (typeof command.task === 'string' && command.task.trim() !== '') tasks += 1;
         if (elsewhere(command)) address = placeOf(command, {});
-        pending = { op: command.op, name: nameOf(command) ?? null, address: typeof address === 'string' ? address : null, act: null };
+        if (command.op === 'brokerTransferComplete' && typeof command.transferId === 'string' && deliveredTransfers.has(command.transferId)) return false;
+        if ((command.op === 'signIn' || ACCOUNT_SIGN_INS.has(command.op)) && typeof command.requestId === 'string'
+          && completedRequests.has(command.requestId)) return false;
+        pending = { op: command.op, name: nameOf(command) ?? null, agent: agent(command) ?? null, address: typeof address === 'string' ? address : null,
+          transferId: command.op === 'brokerTransferComplete' && typeof command.transferId === 'string' ? command.transferId : null, act: null };
         if (!historyWriteBefore(command) || !on()) return false;
         const act = `a${acts += 1}`;
         const saved = put({ action: actionOf(command), phase: 'started', act, address, write: true, ...described(command) });
@@ -466,9 +493,30 @@ export function createHistoryRecord({ dir, session, agent = () => null, scrub: c
     after(sent, reply, { before = null, after = null, card = false } = {}) {
       try {
         const command = inWindow(sent);
+        activeCommand = command;
         note(command);
         if (command?.op === 'settings') { settings(command, reply); return; }
         if (!historyKeeps(command)) return;
+        const waitingTransfer = flat(reply).transferId;
+        if (typeof waitingTransfer === 'string' && !transferCallers.has(waitingTransfer)) transferCallers.set(waitingTransfer, agent(command) ?? null);
+        // A repeated completion receipt is informational: the original delivery already has the row.
+        if (command.op === 'brokerTransferComplete' && flat(reply).repeated === true) return;
+        if (flat(reply).repeated === true && (command.op === 'signIn' || ACCOUNT_SIGN_INS.has(command.op))) return;
+        if ((command.op === 'signIn' || ACCOUNT_SIGN_INS.has(command.op)) && typeof command.requestId === 'string' && flat(reply).repeated !== true) {
+          const said = flat(reply);
+          const waiting = ['code_needed', 'choose_method', 'passkey', 'person_needed', 'waiting', 'mfa'].some(word => [said.state, said.stepKind, said.pendingAction].includes(word));
+          if (!waiting && (said.authenticated === true || ['signed_in', 'rejected', 'filled'].includes(said.state))) {
+            completedRequests.add(command.requestId);
+          }
+        }
+        if (command.op === 'brokerTransferComplete') {
+          const transferId = typeof command.transferId === 'string' ? command.transferId : null;
+          const pendingCode = ['broker_relay_required', 'broker_approval_pending', 'broker_payment_approval_pending'].includes(flat(reply).code);
+          if (transferId !== null && !pendingCode && flat(reply).ok === true && flat(reply).filled === true) {
+            completionTransfers.add(transferId);
+            if (deliveredTransfers.has(transferId)) return;
+          }
+        }
         // The act that was begun last, if this is its reply (one act runs at a time; a look's reply may come between).
         const begun = pending !== null && pending.op === command.op && pending.name === (nameOf(command) ?? null) ? pending : null;
         if (begun !== null) pending = null;
@@ -480,7 +528,7 @@ export function createHistoryRecord({ dir, session, agent = () => null, scrub: c
         const address = away ? after : after ?? before ?? (typeof command.url === 'string' ? command.url : null);
         if (begun !== null && begun.act !== null) { put({ action: actionOf(command), phase: 'ended', act: begun.act, address, ...described(command), ...outcome, write: true }); return; }
         put({ action: actionOf(command), phase: 'single', act: outcome.write ? `a${acts += 1}` : null, address, ...described(command), ...outcome });
-      } catch { /* never into the session */ }
+      } catch { /* never into the session */ } finally { activeCommand = null; }
     },
     /**
      * What came of a question the engine put to a person, at the moment it is known: 'yes', 'no', 'no_answer' (the
@@ -488,14 +536,29 @@ export function createHistoryRecord({ dir, session, agent = () => null, scrub: c
      */
     approval(kind, answer, address = null) {
       if (!HISTORY_APPROVALS.includes(kind) || !['yes', 'no', 'no_answer', 'nobody'].includes(answer)) return;
-      put({ action: `approval.${kind}`, phase: 'single', address, result: answer === 'yes' ? 'confirmed' : 'refused',
+      put({ action: `approval.${kind}`, phase: 'single', address, agent: null, result: answer === 'yes' ? 'confirmed' : 'refused',
         reason: answer === 'yes' ? null : answer === 'no' ? 'approval_refused' : answer === 'nobody' ? 'nobody_present' : 'approval_no_answer',
         approval: { kind, answer: answer === 'yes' ? 'yes' : answer === 'no' ? 'no' : 'no_answer' } });
+    },
+    /** A held transfer delivered after approval gets its own durable row even when no completion command follows it. */
+    delivered(address = null, transferId = null) {
+      if (typeof transferId === 'string') {
+        deliveredTransfers.add(transferId);
+        if (pending?.op === 'brokerTransferComplete' && pending.transferId === transferId && pending.act !== null) {
+          const act = pending.act, caller = pending.agent; pending = null;
+          put({ action: 'brokerTransferComplete', phase: 'ended', act, address, name: null, agent: caller, fields: [], result: 'confirmed', reason: null,
+            approval: null, write: true, changed: ['field'] });
+          return;
+        }
+        if (completionTransfers.has(transferId)) return;
+      }
+      put({ action: 'brokerTransferComplete', phase: 'single', act: `a${acts += 1}`, address,
+        name: null, agent: transferCallers.get(transferId) ?? null, fields: [], result: 'confirmed', reason: null, approval: null, write: true, changed: ['field'] });
     },
     /** The session ends. */
     closed(reason = 'session_closed') {
       if (ended) return;
-      if (writer !== null) { put({ action: 'session.closed', phase: 'single', reason }); writer.close(); }
+      if (writer !== null) { put({ action: 'session.closed', phase: 'single', reason, agent: null }); writer.close(); }
       ended = true;
     },
     /** { missed, since } while rows could not be saved, else null. */

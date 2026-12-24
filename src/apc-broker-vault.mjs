@@ -868,6 +868,7 @@ export class ApCBrokerVault {
     if (typeof options.planEntryMetadata === 'function' && ApCBrokerVault.supportsEntryMetadata
         && input && Object.hasOwn(input, 'metadata')) extras.push('metadata');
     if (input && Object.hasOwn(input, 'linkAccount')) extras.push('linkAccount');
+    if (typeof options.importLogins === 'function' && input && Object.hasOwn(input, 'importLogins')) extras.push('importLogins');
     if (options.localDocument === true && ApCBrokerVault.supportsDocumentation && input && Object.hasOwn(input, 'document'))
       extras.push('document');
     const has = k => extras.includes(k);
@@ -878,8 +879,9 @@ export class ApCBrokerVault {
         || (!input.edits.length && !extras.length)
         || (has('creates') && (!Array.isArray(input.creates) || !input.creates.length || input.creates.length > 32))
         || (has('placements') && (!Array.isArray(input.placements) || !input.placements.length || input.placements.length > 128))
-        || ((has('document') || has('attachment') || has('metadata') || has('importCardAddresses')) && (extras.length !== 1 || input.edits.length))
+        || ((has('document') || has('attachment') || has('metadata') || has('importCardAddresses') || has('importLogins')) && (extras.length !== 1 || input.edits.length))
         || (has('importCardAddresses') && input.importCardAddresses !== true)
+        || (has('importLogins') && input.importLogins !== true)
         || (has('rekey') && (extras.length !== 1 || input.edits.length || !objectKeys(input.rekey,['operation','nextHash'])
           || !opId(input.rekey.operation) || !proofShape(input.rekey.nextHash) || input.rekey.nextHash === input.passwordHash)))
       refuse(400,'invalid_request','Invalid vault edit request.');
@@ -1071,6 +1073,17 @@ export class ApCBrokerVault {
         if (made) return made;
         await acknowledge();
         return {ok:true,made:0,rev:vault.#loadedDigest};
+      }
+      if (has('importLogins')) {
+        // A person's file of logins. What to make of it is the caller's; it is handed what it may know of this vault
+        // and answers either a reply (nothing to write) or new entries, which are then one save or none.
+        const made = await options.importLogins(vault.#importPort());
+        if (made.write !== true) return made.reply;
+        const latest = loadBinding(options);
+        if (boundVaultId(latest) !== input.boundVaultId || !latest.writable)
+          refuse(409,'vault_changed','The writable binding changed.');
+        await vault.save({expectedDigest:vault.#loadedDigest,syncDirectory:true,...personSaveOptions(pass)});
+        return {...made.reply,rev:vault.#loadedDigest};
       }
       if (next) {
         // Keep the authenticated key-file factor and existing KDF settings. No
@@ -1551,6 +1564,58 @@ export class ApCBrokerVault {
       .filter(name => name.startsWith(path.basename(this.#filePath)) && name.endsWith('.bak'))
       .sort();
     while (backups.length > 10) unlinkSync(path.join(backupDir, backups.shift()));
+  }
+
+  // What bringing a person's file of logins in may know of this vault and do to it: which logins and cards are there
+  // (a name, its sites and a user name each; never a secret), whether a value it holds is the saved one, and new
+  // entries of the person's own. It changes no entry that exists, and what it reads stays in the engine.
+  #importPort() {
+    const receipt = 'apc.import.v1';
+    const byId = new Map();
+    const held = [];
+    // Each value is read once, however often it is asked after.
+    const texts = new Map();
+    const read = (entry, label) => {
+      const key = `${entry.uuid.id}\n${label}`;
+      if (!texts.has(key)) texts.set(key, withVaultCustodyRead('import comparison', () => this.#plainField(entry, label) ?? ''));
+      return texts.get(key);
+    };
+    for (const entry of this.#allEntries()) {
+      const type = this.#plainField(entry, 'APC Type');
+      const kind = personalEntryType(type) === 'card' ? 'card'
+        : (type === null ? entry.fields.get('Password') !== undefined : type === 'login' || type === 'signup-pending') ? 'login' : null;
+      if (kind === null) continue;
+      byId.set(entry.uuid.id, entry);
+      held.push(frozen({ id: entry.uuid.id, kind, title: this.#plainField(entry, 'Title') ?? '', site: this.#plainField(entry, 'URL') ?? '',
+        sites: frozen([...entry.fields.keys()].filter(label => /^KP2A_URL(?:_\d+)?$/u.test(label)).map(label => this.#plainField(entry, label) ?? '')),
+        user: kind === 'login' ? read(entry, 'UserName') : '' }));
+    }
+    let numbers = null;
+    return frozen({
+      rev: this.#loadedDigest,
+      held: frozen(held),
+      // Is this what the entry holds under that name.
+      same: (id, label, value) => read(byId.get(id), label) === value,
+      // The cards one of whose values is this number, however the card names and spaces it.
+      cards: number => {
+        if (numbers === null) {
+          numbers = new Map();
+          for (const { id, kind } of held) {
+            if (kind !== 'card') continue;
+            for (const label of byId.get(id).fields.keys()) {
+              const digits = read(byId.get(id), label).replace(/[\s-]/gu, '');
+              if (!/^\d{8,24}$/u.test(digits)) continue;
+              if (!numbers.has(digits)) numbers.set(digits, new Set());
+              numbers.get(digits).add(id);
+            }
+          }
+        }
+        return [...(numbers.get(number) ?? [])];
+      },
+      create: spec => { this.createEntry(spec); },
+      receipt: () => this.#db.meta.customData.get(receipt)?.value ?? null,
+      note: value => { this.#db.meta.customData.set(receipt, { value: boundedString(value, 1_024, 'receipt'), lastModified: new Date() }); },
+    });
   }
 
   // Private native-extension boundary. No database object escapes this method.
@@ -2673,7 +2738,7 @@ export class ApCBrokerVault {
         origin: brokerDisplaySite(this.#plainField(entry, 'URL')),
         type,
         hasUsername: username !== null,
-        hasMfaSeed: [...entry.fields.keys()].some(label => /totp|mfa|authenticator|2fa/iu.test(label)),
+        hasMfaSeed: [...entry.fields.keys()].some(label => /^otp$|totp|mfa|authenticator|2fa/iu.test(label)),
         weak: false, reused: false,
         // kdbxweb's field is lastModTime (lastModificationTime never existed).
         modifiedAt: entry.times.lastModTime?.toISOString?.() ?? null,

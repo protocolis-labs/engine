@@ -277,7 +277,8 @@ export function readHistoryAll(options = {}) {
 export function openHistory({ dir, session, agent = null, scrub, clock = Date.now } = {}) {
   let fd = null, file = null, seq = 0, prev = null, missed = 0, since = null, tried = null, closed = false;
   const write = input => {
-    const row = makeHistoryRow({ ...input, at: clock(), session: input.session === null ? null : session, agent: input.session === null ? null : agent }, { seq, prev, scrub });
+    const row = makeHistoryRow({ ...input, at: clock(), session: input.session === null ? null : session,
+      agent: input.session === null ? null : input.agent !== undefined ? input.agent : agent }, { seq, prev, scrub });
     const bytes = Buffer.from(`${JSON.stringify(row)}\n`, 'utf8');
     if (fs.writeSync(fd, bytes) !== bytes.length) throw Object.assign(new Error('a row was written in part'), { code: 'history_cut_off' });
     seq += 1; prev = row.hash;
@@ -300,7 +301,7 @@ export function openHistory({ dir, session, agent = null, scrub, clock = Date.no
       const name = historyFileName(clock(), session.id, part);
       try { fd = fs.openSync(path.join(dir, name), 'ax', 0o600); file = name; } catch (error) { if (error?.code !== 'EEXIST' || part > 9_999) throw error; }
     }
-    try { write({ action: 'history.opened', phase: 'single', after }); } catch (error) { leave(); throw error; }
+    try { write({ action: 'history.opened', phase: 'single', after, agent: null }); } catch (error) { leave(); throw error; }
   };
   const failed = error => {
     missed += 1; since ??= clock();

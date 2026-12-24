@@ -12297,7 +12297,7 @@ export class BrowserKernelPlaywrightRuntime {
       const back = row.opener.isClosed() ? row.main : row.opener;
       if (!back.isClosed()) this.#returnToOpener(back);
     }
-    return frozen({ ok: true, closed: row.id });
+    return frozen({ ok: true, closed: row.id, closedConfirmed: row.page.isClosed() });
   }
 
   // POPUP0104: every kept pop-up closed (the task ended); the working page is the main page again.

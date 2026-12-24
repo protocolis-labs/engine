@@ -199,6 +199,7 @@ export function createPrivateBrokerTransfers({ pinTarget, pinSource = pinTarget,
   relayWaitMs = 180_000, parkApprovals = false, resume = work => work(), clock = Date.now,
   beforeWrite = () => {}, notePasted = () => {}, notifyRelay = () => {}, purchaseGrantMs = 30 * 60_000,
   noteDelivered = () => {}, // URLSEARCH1112: told of a delivered fill, after its outcome is fixed (see deliver)
+  noteHistoryDelivered = () => {}, // History: one durable row for a held transfer delivered after approval
   paymentSiteCheck = () => 'on',
   hostCardApproval = null } = {}) { // CARDPOPUP1017: null, or hostCardApprovalFrom's answer for a session a host started
   // Distinguish an unknown saved part from a mismatched box. Name only the field, never the value.
@@ -319,6 +320,7 @@ export function createPrivateBrokerTransfers({ pinTarget, pinSource = pinTarget,
   // and a no it was given never come here, so such a hold that ends unanswered is told of by nobody.
   const answered = (row, answer) => {
     row.personAsked = false;
+    row.approvalWasAsked = true;
     try {
       const sources = row.destination?.sources ?? (row.destination?.source ? [row.destination.source] : []);
       const told = noteAnswer({ kind: sources.some(source => isWalletSource(source) || isCardBillingSource(source)) ? 'card' : 'credential', answer, origin: row.destination?.origin ?? null });
@@ -622,6 +624,12 @@ export function createPrivateBrokerTransfers({ pinTarget, pinSource = pinTarget,
           const origin = typeof result.receivedBy === 'string' ? result.receivedBy : row.destination.origin;
           noteDelivered(Array.isArray(said) ? said
             : (row.destination.sources ?? (row.destination.source ? [row.destination.source] : [])).map(source => ({ entryId: source?.entryId, origin })));
+          // A single approval covers the one transfer, even when its payload has several fields.
+          // History is told once per approved delivery, not once per source field.
+          if (row.approvalWasAsked === true && row.historyDelivered !== true) {
+            row.historyDelivered = true;
+            noteHistoryDelivered({ origin, transferId: row.relayTransferId ?? row.parkId ?? null });
+          }
         } catch { /* the delivery is over; its outcome does not move */ }
       }
       if (result?.ok === true && row.paymentMode === 'ask' && row.relayApproved) grantPurchase(row);
@@ -943,6 +951,9 @@ export function createPrivateBrokerTransfers({ pinTarget, pinSource = pinTarget,
       next: 'brokerTransferComplete', secretExposed: false };
   }
   function relayRequired(transferId, row) {
+    // Keep the pending transfer identity on the row so the History delivery and
+    // the agent's completion answer can coalesce to one fill row.
+    row.parkId ??= transferId;
     // CARDPOPUP1017: the host puts the question to its person itself. No Relay notice is raised, and the words name the
     // one step that brings the question up (hostCardWords, for a reply marked approvalBy).
     if (hostAsks(row)) return { ok: false, code: 'broker_relay_required', transferId, destination: row.destination,
@@ -1475,7 +1486,13 @@ export function createPrivateBrokerTransfers({ pinTarget, pinSource = pinTarget,
       const session = sessionFor(command.transferSession);
       const row = session.pending.get(command.transferId);
       if (!row) fail('broker_transfer_invalid');
-      if (row.completed && command.cancel !== true) return row.completed;
+      // The first completion call receives the stored delivery receipt. Only a later identical
+      // call is a replay, so the record does not call the first answer a repeat.
+      if (row.completed && command.cancel !== true) {
+        const repeated = row.completionReturned === true;
+        row.completionReturned = true;
+        return { ...row.completed, ...(repeated && row.completed.ok === true ? { repeated: true } : {}) };
+      }
       if (row.parked) {
         if (command.cancel === true) { row.cancelled = true; session.pending.delete(command.transferId); dispose(row); return {ok: false, code: 'broker_transfer_cancelled'}; }
         if (!row.completed) return {ok: false, code: row.humanRelay ? 'broker_relay_required' : 'broker_approval_pending',
@@ -1521,6 +1538,7 @@ export function createPrivateBrokerTransfers({ pinTarget, pinSource = pinTarget,
         const result = await start(row, session);
         if (!row.parked && !session.revoked) {
           row.completed = result; row.expiresAt = clock() + RECEIPT_MS;
+          row.completionReturned = true;
           session.pending.set(command.transferId, row);
         }
         return result;
