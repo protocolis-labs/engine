@@ -37,6 +37,28 @@ the warm-owner front door. The Linux/root and committed-login material below is
 preserved as historical evidence and does not describe the current Mac browser
 route.
 
+### Action history
+
+`apc history` reads the local record of actions without launching a browser:
+
+```text
+apc history [list] [--site SITE] [--agent NAME] [--session ID] [--since DATE] [--until DATE]
+            [--result RESULT] [--writes] [--limit N] [--json]
+apc history show SESSION [the same filters]
+apc history export --to FILE.html|FILE.csv|FILE.jsonl [the same filters] [--force]
+apc history check [--json]
+```
+
+It lists what was done: pages opened, clicks, fills, uploads, downloads, sign-ins, approvals and changed settings.
+Looking, such as reading, searching or scrolling a page, is not listed. A row keeps the action, the name of the
+control, the site and the path. Passwords, card numbers, codes, tokens and typed
+values are not stored. `list` is newest first; `show` tells one session's story. Exports are HTML, CSV or JSONL and
+refuse an existing file unless `--force` is given. JSONL keeps the engine's own words, for other programs.
+
+`check` says `no edits found`, `edited after it was written`, `the end is missing or cut off`, or `a file is missing`,
+with exit codes 0, 3, 4 and 5. It finds a changed or removed row. Someone who controls the whole computer could still
+rewrite the entire record or cut its newest rows, so keep an export elsewhere if you need one that cannot change.
+
 ## Optional host adapters and status
 
 Optional host facts: `apc setup hooks --host HOST --dry-run` previews opt-in

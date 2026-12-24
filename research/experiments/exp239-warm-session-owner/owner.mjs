@@ -296,6 +296,15 @@ import { createSessionView } from '../../../src/apc-session-view.mjs'; // LIVEVI
 import { startViewEndpoint, viewSocketPathOf } from '../../../src/apc-view-endpoint.mjs'; // LIVEVIEW1112
 import { resolveUserDisplay } from '../../../src/apc-user-display.mjs'; // LIVEVIEW1112
 import { isHosted as viewLaneHosted } from '../../../src/apc-hosted.mjs'; // LIVEVIEW1112 (row 13: LOCAL only)
+import { createHistoryRecord } from '../../../src/apc-history-record.mjs';
+import { historyFolder } from '../../../src/apc-history.mjs';
+import { loadHistorySettings } from '../../../src/apc-history-settings.mjs';
+// The record of a session's actions that a person reads afterwards (src/apc-history-record.mjs). It is made with the
+// first act, when the session's own names exist. Text passes the scrub every reply passes before a row keeps it.
+let historyRecordMade = null;
+const historyRecord = () => historyRecordMade ??= createHistoryRecord({ dir: () => historyFolder(), session: { id: path.basename(sessionDirectory), label: sessionLabel },
+  scrub: text => (typeof scrubTypedSecrets === 'function' ? scrubTypedSecrets({ text })?.text : undefined),
+  enabled: () => !viewLaneHosted() && loadHistorySettings().enabled === 'on', keepDays: () => loadHistorySettings().keepDays });
 import { personCanSolveLine } from '../../../src/pure/person-can-solve.mjs';
 import { challengeViewJournal } from '../../../src/pure/challenge-view.mjs';
 import { checkedPasskeyStep, passkeyStepSurface } from '../../../src/apc-passkey-step.mjs';
@@ -2208,6 +2217,8 @@ const privateBroker = createPrivateBrokerTransfers({
   discoverSources: source => source.identityId !== undefined
     ? discoverAccountSources(source, command => identityKernelRequest(command, { stateRoot: identityStateRoot }))
     : runtime.discoverPrivateBrokerSources(source),
+  // The history record's row for what came of a question put to a person.
+  noteAnswer: said => { if (typeof historyRecord === 'function') { try { historyRecord().approval(said.kind, said.answer, said.origin); } catch { /* never into the gate */ } } },
   pinTarget: target => target.identityId !== undefined
     ? privateAccountTarget(target, command => identityKernelRequest(command, { stateRoot: identityStateRoot }),
       brokerPolicyRevision(loadApcSettings()))
@@ -8540,7 +8551,7 @@ let taskContractLost = false;
       if (lifetime !== null) finishPush = { lifetime };
     }
     persistTaskLedger();
-  } else if (plan.clear === true) void taskLedgerWriter.save(() => taskLedgerRecord(null));
+  } else if (plan.clear === true) void taskLedgerWriter.save(() => taskLedgerRecord(null), { keepBackup: false });
   taskContractLost = plan.lost === true;
   if (taskContractLost) kernel.restartNote = TASK_LOST_NOTE;
 }
@@ -10114,6 +10125,15 @@ function respond(socket, payload, correlationId = null, presentation = null) {
     }
   };
   if (!pendingScreenJournal) presentation?.journal?.(payload);
+  // The history record's row for this command, where it keeps one, with the verdict this reply carries.
+  if (typeof historyRecord === 'function' && presentation?.command !== null && typeof presentation?.command === 'object' && !presentation.ingressRefused) {
+    try {
+      historyRecord().after(presentation.command, payload, { after: typeof currentTaskStamp === 'function' ? currentTaskStamp()?.url ?? null : null });
+      // A row that could not be saved is never silent: the reply says that the history has a gap.
+      const unsaved = historyRecord().unsaved();
+      if (unsaved !== null && payload !== null && typeof payload === 'object') payload.history = { gap: true, missed: unsaved.missed, since: unsaved.since };
+    } catch { /* never fails the reply */ }
+  }
   // Count handled external calls at delivery, outside the operation queue.
   // Early queue refusals and nested views do not consume ledger calls.
   if (presentation?.countTaskCall) {
@@ -18590,6 +18610,7 @@ async function handle(command, { brokerPermit = null, searchTyping = false } = {
     case 'compact': // WARM RECORDING R19-R26 (typeof: the lifted seams that run handle stand in the owner without it)
       return typeof compactRecordings === 'function' ? compactRecordings(command) : { ok: false, code: 'unavailable', acted: false };
     case 'close': {
+      if (typeof historyRecord === 'function') { try { historyRecord().closed('session_closed'); } catch { /* never holds the close up */ } }
       if (typeof windowConsentStore === 'object') windowConsentStore.clear(); // CONSENT27: close ends consent; replacement does not.
       if (typeof viewControl === 'object') viewControl.end('session_ended'); // LIVEVIEW1112 (ruling 183): any end of the session ends the view
       if (typeof sessionView === 'object' && sessionView) await sessionView.end('session_ended'); // (the bar says why; the viewer and its profile are gone before the reply)
@@ -18604,7 +18625,7 @@ async function handle(command, { brokerPermit = null, searchTyping = false } = {
       // A closed session has no page to reopen (a later start is a fresh one),
       // and no task contract to carry.
       await lastPageWriter.save(() => lastPageRecord(null), { durable: true }).catch(() => {});
-      await taskLedgerWriter.save(() => taskLedgerRecord(null), { durable: true }).catch(() => {});
+      await taskLedgerWriter.save(() => taskLedgerRecord(null), { durable: true, keepBackup: false }).catch(() => {});
       // Respond first, then exit after the queue drains: the poll loop
       // that used to observe `closing` is gone, so the exit is explicit.
       setTimeout(async () => {
@@ -22506,6 +22527,8 @@ const server = createServer(socket => {
             });
             // Preflight can itself take time; its polls predate this act.
             pendingActAt = Date.now();
+            // A write's first row is in the history record's file before the write is pressed.
+            if (typeof historyRecord === 'function') { try { historyRecord().before(effectiveCommand, currentTaskStamp()?.url ?? null); } catch { /* never holds the act up */ } }
             // TOOLASK: a statement the caller's op carries is held before the op runs (its own describe then shows it).
             if (typeof callerStatedBefore === 'function') try { callerStatedBefore(effectiveCommand); } catch { /* unknown is silent */ }
             response = noticeToken?.refused
@@ -23835,6 +23858,7 @@ const shutdown = async (code = 0) => {
   if (typeof windowConsentStore === 'object' && windowConsentStore.replacing !== true) windowConsentStore.clear(); // CONSENT27
   if (closing) return;
   closing = true;
+  if (typeof historyRecord === 'function') { try { historyRecord().closed('session_closed'); } catch { /* never holds the end up */ } }
   if (typeof pageFreshness !== 'undefined') pageFreshness.clearOwner();
   if (typeof challengeView === 'object' && challengeView) await challengeView.close(); // CHALLENGEVIEW20 (typeof: seam sandboxes)
   // OAUTH16 part 2: every stop (idle, deadline, signal, replacement) closes an account window this owner holds and

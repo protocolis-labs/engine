@@ -852,6 +852,10 @@ export async function runApcCli(argv = process.argv.slice(2)) {
     const { runKnowledgeCli } = await import('./apc-knowledge-cli.mjs');
     return runKnowledgeCli(argv.slice(1));
   }
+  if (argv[0] === 'history') {
+    const { runHistoryCli } = await import('./apc-history-cli.mjs');
+    return runHistoryCli(argv.slice(1));
+  }
   if (argv[0] === 'viewer') {
     const { runViewerCli } = await import('./apc-viewer-api.mjs');
     return await runViewerCli(argv.slice(1));

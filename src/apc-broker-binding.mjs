@@ -148,7 +148,7 @@ export async function createBoundVault(name, writeVault, options = {}) {
     if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('Invalid vault staging file.');
     if (stat.size > NEW_VAULT_LIMIT) validateNewVault({ length: stat.size });
     chmodSync(temporary, 0o600);
-    const fd = openSync(temporary, 'r');
+    const fd = openSync(temporary, 'r+');
     let publication;
     try {
       const bytes = readFileSync(fd);

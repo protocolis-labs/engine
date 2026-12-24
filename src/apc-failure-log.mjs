@@ -2544,8 +2544,10 @@ export function createFailureLog({ env = process.env, repositoryRoot = path.reso
           const current = await failurePrivateFile(accountFile, 16777216);
           if (current ? !current.equals(Buffer.from(history.text)) : history.text !== '') return;
           await fs.rename(temporary, accountFile);
-          const directory = await fs.open(placement.root, constants.O_RDONLY);
-          try { await directory.sync(); } finally { await directory.close(); }
+          if (process.platform !== 'win32') {
+            const directory = await fs.open(placement.root, constants.O_RDONLY);
+            try { await directory.sync(); } finally { await directory.close(); }
+          }
           accountDigests = new Set(next.split('\n').filter(Boolean).map(line => { const row = JSON.parse(line); return `${row.k}:${row.d}`; }));
           // A contended exit can publish an independent digest proof without
           // inheriting our lock. Keep keys if any such proof arrived after the

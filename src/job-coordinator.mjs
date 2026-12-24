@@ -192,6 +192,7 @@ function syncPrivateResultDirectory(directory) {
   assertPrivateResultDirectory(directory);
   let descriptor = null;
   try {
+    if (process.platform === 'win32') return;
     descriptor = openSync(directory, 'r');
     fsyncSync(descriptor);
   } finally {

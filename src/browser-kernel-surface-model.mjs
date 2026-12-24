@@ -4845,11 +4845,10 @@ function gatherSurfaceFactsSource(options = {}) {
         max: Number.parseFloat(accessibleSlider ? element.getAttribute('aria-valuemax') ?? '' : element.getAttribute('max') ?? element.getAttribute('aria-valuemax') ?? ''),
         step: Number.parseFloat(accessibleSlider ? '' : element.getAttribute('step') ?? ''),
       } : {};
-      if (queryWords.length > 0 && !says(named, alias, placeholder, element.getAttribute('name'))
-        && !(neutralQuery && says(shownLabelOf(named || alias || '')))) continue;
-      // Read display evidence only after name resolution, classification, aliases and query matching.
+      // Read display evidence before query matching so a broken association can
+      // still answer a question/query without becoming the field's label.
       let caption = '';
-      if (stablePrivatePickerName === null && !pickerPrompt
+      if (stablePrivatePickerName === null
         && !tokenState?.label && !hostFieldLabel(element) && (!own || own === placeholder)) {
         const candidate = captions.find(element, readCaption, value, secret, protectedCaptionValues);
         // Some base names already repeat the adjacent caption, minus its trailing punctuation.
@@ -4860,6 +4859,8 @@ function gatherSurfaceFactsSource(options = {}) {
         if (candidate && !candidate.includes('[masked]') && (named && fallback || unnamed || repeatsNearby)
           && !(shows && normalize(shows).includes(normalize(candidate)))) caption = candidate;
       }
+      if (queryWords.length > 0 && !says(named, alias, placeholder, element.getAttribute('name'), caption)
+        && !(neutralQuery && says(shownLabelOf(named || alias || ''), caption))) continue;
       if (withElements) fieldElements.push(element);
       fields.push({
         label: shownLabelOf(named || alias || ''),

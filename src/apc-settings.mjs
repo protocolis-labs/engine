@@ -31,6 +31,7 @@ import { engineHome } from './engine-home.mjs';
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { writeStateAtomic } from './browser-kernel-state-store.mjs';
 import { checkLogsPatch, setLogsSettings } from './apc-logs-settings.mjs';
+import { checkHistoryPatch, setHistorySettings } from './apc-history-settings.mjs';
 import { siteMemoryOpenLabels } from './apc-site-memory.mjs';
 import { browserCliPaths } from './apc-browser-session-status.mjs';
 import { TYPESAFE_SYSTEM_ONE_URL, OPENROUTER_SYSTEM_ONE_URL, OPENROUTER_KEY_PREFIX, APC_CLOUD_URL, modelIdOf, OAUTH_DEFAULT_PROVIDERS, oauthPreference, oauthIdentityIdValid } from './pure/apc-settings-schema.mjs';
@@ -637,11 +638,13 @@ export function setEngineSettings(patch, options = {}) {
   // The logs settings are kept in a file of their own (src/apc-logs-settings.mjs): an engine from before them refuses
   // a settings file that names them. A change to them goes there, and the rest of the patch goes on as before.
   // Checked first and written last: if the rest of the patch is refused, nothing of it has been written.
-  if (Object.hasOwn(patch, 'logs')) {
-    const { logs, ...rest } = patch;
-    checkLogsPatch(logs);
+  // (The same for the history settings: src/apc-history-settings.mjs.)
+  if (Object.hasOwn(patch, 'logs') || Object.hasOwn(patch, 'history')) {
+    const { logs, history, ...rest } = patch;
+    const own = [['logs', checkLogsPatch, setLogsSettings, logs], ['history', checkHistoryPatch, setHistorySettings, history]].filter(([name]) => Object.hasOwn(patch, name));
+    for (const [, check, , part] of own) check(part);
     const settings = Object.keys(rest).length === 0 ? null : setEngineSettings(rest, options);
-    setLogsSettings(logs, options);
+    for (const [, , set, part] of own) set(part, options);
     return settings ?? loadApcSettings(options);
   }
   for (const key of Object.keys(patch)) {
@@ -1093,8 +1096,10 @@ function withFastKeyLock(options, action) {
   try {
     const fd = openSync(path.join(candidate, marker), 'wx', 0o600);
     try { writeSync(fd, `${process.pid}\n`); fsyncSync(fd); } finally { closeSync(fd); }
-    const directory = openSync(candidate, 'r');
-    try { fsyncSync(directory); } finally { closeSync(directory); }
+    if (process.platform !== 'win32') {
+      const directory = openSync(candidate, 'r');
+      try { fsyncSync(directory); } finally { closeSync(directory); }
+    }
     for (let attempt = 0; attempt < 3 && !acquired; attempt++) {
       reap();
       try { renameSync(candidate, lock); acquired = true; }
@@ -1108,8 +1113,10 @@ function withFastKeyLock(options, action) {
   } finally { release(acquired ? lock : candidate, marker); }
 }
 function syncKeyDirectory(options) {
-  const fd = openSync(path.dirname(apcFastKeyPath(options)), 'r');
-  try { fsyncSync(fd); } finally { closeSync(fd); }
+  if (process.platform !== 'win32') {
+    const fd = openSync(path.dirname(apcFastKeyPath(options)), 'r');
+    try { fsyncSync(fd); } finally { closeSync(fd); }
+  }
 }
 function writeFastKeyAtomic(name, secret, options) {
   refuseHostedWrite();

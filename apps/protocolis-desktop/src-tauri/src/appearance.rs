@@ -8,7 +8,8 @@ use std::{
 };
 use tauri::window::Color;
 
-pub const PAIRS: [[&str; 2]; 6] = [
+pub const PAIRS: [[&str; 2]; 7] = [
+    ["pd", "pl"],
     ["dark", "light"],
     ["sd", "sl"],
     ["fb", "bl"],
@@ -27,7 +28,7 @@ pub struct Appearance {
 impl Default for Appearance {
     fn default() -> Self {
         Self {
-            theme: "sd".into(),
+            theme: "pd".into(),
             auto_switch_theme: false,
         }
     }
@@ -89,8 +90,8 @@ impl Palette {
 fn parse_catalog(text: &str) -> Result<BTreeMap<String, Palette>, String> {
     let catalog: BTreeMap<String, Palette> =
         serde_json::from_str(text).map_err(|e| e.to_string())?;
-    if catalog.len() != 12 {
-        return Err("Appearance catalog must have twelve themes.".into());
+    if catalog.len() != 14 {
+        return Err("Appearance catalog must have fourteen themes.".into());
     }
     for pair in PAIRS {
         for (i, id) in pair.into_iter().enumerate() {
@@ -114,21 +115,32 @@ static CATALOG: LazyLock<BTreeMap<String, Palette>> = LazyLock::new(|| {
         .expect("valid bundled appearance catalog")
 });
 
+/// Up to 1.0.19 the mirror was `theme.json`, and it held the old default even when nobody had chosen a theme.
+/// It is read while there is no `appearance.json`, and that old default counts as no choice.
 pub fn load(file: Option<&Path>) -> Appearance {
-    let read = || -> Option<Appearance> {
-        let mut body = String::new();
-        std::fs::File::open(file?)
-            .ok()?
-            .take(1025)
-            .read_to_string(&mut body)
-            .ok()?;
-        if body.len() > 1024 {
-            return None;
+    if let Some(file) = file {
+        if !file.exists() {
+            let earlier = read(&file.with_file_name("theme.json"));
+            return earlier
+                .filter(|value| value.theme != "sd" || value.auto_switch_theme)
+                .unwrap_or_default();
         }
-        let value: Appearance = serde_json::from_str(&body).ok()?;
-        Appearance::checked(value.theme, value.auto_switch_theme).ok()
-    };
-    read().unwrap_or_default()
+    }
+    file.and_then(read).unwrap_or_default()
+}
+
+fn read(file: &Path) -> Option<Appearance> {
+    let mut body = String::new();
+    std::fs::File::open(file)
+        .ok()?
+        .take(1025)
+        .read_to_string(&mut body)
+        .ok()?;
+    if body.len() > 1024 {
+        return None;
+    }
+    let value: Appearance = serde_json::from_str(&body).ok()?;
+    Appearance::checked(value.theme, value.auto_switch_theme).ok()
 }
 
 /// The single instance serializes saves. Write the complete preference before replacement.
@@ -137,7 +149,7 @@ pub fn save(file: &Path, appearance: &Appearance) -> Result<(), String> {
     let directory = file.parent().ok_or("No appearance settings folder.")?;
     std::fs::create_dir_all(directory)
         .map_err(|_| "Could not create appearance settings folder.")?;
-    let temp = directory.join(format!(".theme.json.{}", std::process::id()));
+    let temp = directory.join(format!(".appearance.json.{}", std::process::id()));
     let body =
         serde_json::to_vec(appearance).map_err(|_| "Could not encode appearance settings.")?;
     std::fs::write(&temp, body).map_err(|_| "Could not write appearance settings.")?;
@@ -158,7 +170,7 @@ pub fn settings_file(
     } else {
         config
     }
-    .map(|root| root.join("theme.json"))
+    .map(|root| root.join("appearance.json"))
 }
 
 #[cfg(test)]
@@ -188,7 +200,7 @@ mod tests {
         assert!(parse_catalog(&source.replace("\"sd\"", "\"unknown\"")).is_err());
         assert_eq!(
             Appearance::default().background(false),
-            Color(0, 43, 54, 255)
+            Color(18, 18, 18, 255)
         );
     }
     #[test]
@@ -206,11 +218,11 @@ mod tests {
         );
         assert_eq!(
             settings_file(true, Some(fixture.clone()), Some(personal.clone())),
-            Some(fixture.join("theme.json"))
+            Some(fixture.join("appearance.json"))
         );
         assert_eq!(
             settings_file(false, Some(fixture), Some(personal.clone())),
-            Some(personal.join("theme.json"))
+            Some(personal.join("appearance.json"))
         );
     }
     #[test]
@@ -225,7 +237,21 @@ mod tests {
                     .unwrap()
                     .as_nanos()
             ));
-        let file = root.join("theme.json");
+        let file = root.join("appearance.json");
+        let earlier = root.join("theme.json");
+        std::fs::create_dir_all(&root).unwrap();
+        for (body, theme) in [
+            (r#"{"theme":"sd","autoSwitchTheme":false}"#, "pd"),
+            (r#"{"theme":"sd","autoSwitchTheme":true}"#, "sd"),
+            (r#"{"theme":"fb","autoSwitchTheme":false}"#, "fb"),
+        ] {
+            std::fs::write(&earlier, body).unwrap();
+            assert_eq!(load(Some(&file)).theme, theme);
+        }
+        let chosen = Appearance::checked("sd".into(), false).unwrap();
+        save(&file, &chosen).unwrap();
+        assert_eq!(load(Some(&file)), chosen);
+        std::fs::remove_file(&earlier).unwrap();
         let first = Appearance::checked("lb".into(), true).unwrap();
         save(&file, &first).unwrap();
         assert_eq!(load(Some(&file)), first);

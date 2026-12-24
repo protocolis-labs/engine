@@ -139,10 +139,13 @@ export function assertAsset(asset, role, pin = manifest) {
 }
 // All transfer errors retain their original cause; callers never mutate DOMExceptions.
 function setupError(error) {
-  if (error.code === 'apc_setup_failed') return error;
+  if (error.code === 'apc_setup_failed') {
+    if (!Number.isInteger(error.exitCode)) error.exitCode = 5;
+    return error;
+  }
   const message = error.name === 'TimeoutError' ? `Setup download timed out: ${error.message}`
-    : error.name === 'AbortError' ? `Setup aborted: ${error.message}` : error.message;
-  return Object.assign(new Error(message, { cause: error }), { code: 'apc_setup_failed', causeCode: error.code });
+    : error.name === 'AbortError' ? `Setup aborted: ${error.message}` : `Setup failed: ${error.message}`;
+  return Object.assign(new Error(message, { cause: error }), { code: 'apc_setup_failed', causeCode: error.code, exitCode: 5 });
 }
 // Race even non-cooperating injected fetch/iterator waits against cancellation.
 function abortable(operation, signal) {
@@ -495,8 +498,12 @@ async function acquireLock(d, lock, depth = 0) {
 export function syncInstallTree(d, directory) {
   const directories = [];
   const sync = (file, directory = false) => {
+    // Windows cannot fsync a directory, and fsync on a read-only file handle
+    // fails with EPERM. Files remain protected by sync; only directory sync is
+    // skipped on Windows, after every file has been synced through a writable handle.
+    if (directory && d.platform === 'win32') return;
     let fd;
-    try { fd = d.fs.openSync(file, 'r'); d.fs.fsyncSync(fd); }
+    try { fd = d.fs.openSync(file, d.platform === 'win32' ? 'r+' : 'r'); d.fs.fsyncSync(fd); }
     catch (error) {
       if (!directory || !['EINVAL', 'ENOTSUP', 'EOPNOTSUPP', 'EBADF', 'EISDIR', ...(d.platform === 'win32' ? ['EPERM', 'EACCES'] : [])].includes(error.code)) {
         throw new Error(`Cannot sync install file ${file}: ${error.message}`, { cause: error });
@@ -591,7 +598,7 @@ async function fetchGeoip(d, file, messages) {
     if (status !== 404 && status !== 410) {
       return absent(/ asset (?:size|digest) mismatch$/.test(error.message)
         ? `the pinned database ${pinned.tag} did not match its checksum, so it was not installed`
-        : `the pinned database ${pinned.tag} could not be downloaded (${brief(error)})`);
+        : `the pinned database ${pinned.tag} could not be downloaded (${brief(error).replace(/^Setup failed:\s*/u, '')})`);
     }
     // SIGNINLANE01419 D1 (a reviewer 14:27Z): unattended means pinned. The account lane's own install takes only what the
     // package carries a digest for; the publisher's current release is for a person's own `apc setup`.

@@ -21,6 +21,7 @@ function stage(file, bytes, mode) {
   } finally { fs.closeSync(fd); }
 }
 function syncDirectory(dir) {
+  if (process.platform === 'win32') return;
   const fd = fs.openSync(dir, 'r');
   try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
 }

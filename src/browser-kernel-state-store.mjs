@@ -127,13 +127,15 @@ export function removeStaleStateTemps(directory) {
 export function createStateWriter(target, { onError = () => {} } = {}) {
   let chain = Promise.resolve();
   let pending = null;
-  const save = (produce, { durable = false } = {}) => {
+  // `keepBackup: false` is for a record that is cleared: the one it replaces is not left behind as `<target>.bak`.
+  const save = (produce, { durable = false, keepBackup = true } = {}) => {
     if (pending !== null) {
       pending.produce = produce;
       pending.durable ||= durable;
+      pending.keepBackup = keepBackup;
       return pending.done;
     }
-    const job = { produce, durable, done: null };
+    const job = { produce, durable, keepBackup, done: null };
     pending = job;
     job.done = chain = chain.then(async () => {
       pending = null;
@@ -141,6 +143,7 @@ export function createStateWriter(target, { onError = () => {} } = {}) {
         const content = await job.produce();
         if (content === undefined || content === null) return false;
         writeStateAtomic(target, content, { durable: job.durable });
+        if (!job.keepBackup) try { unlinkSync(`${target}.bak`); } catch { /* there was none */ }
         return true;
       } catch (error) {
         onError(error);

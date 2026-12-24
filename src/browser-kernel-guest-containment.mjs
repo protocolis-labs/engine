@@ -9,6 +9,7 @@ import {
   statfs,
 } from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
+import path from 'node:path';
 
 import { canonicalJson } from './canonical-json.mjs';
 import { snapshotBrowserKernelPlainData } from './browser-kernel-plain-snapshot.mjs';
@@ -103,8 +104,13 @@ function integer(value, field, { minimum = 0, maximum = Number.MAX_SAFE_INTEGER 
   return value;
 }
 
+export function isAbsoluteGuestPath(value, platform = process.platform) {
+  if (typeof value !== 'string') return false;
+  if (platform === 'win32') return /^[A-Za-z]:[\\\\/]/u.test(value) || value.startsWith('\\\\');
+  return path.posix.isAbsolute(value);
+}
 function absolutePath(value, field) {
-  if (typeof value !== 'string' || !value.startsWith('/') || value.length > 4_096
+  if (!isAbsoluteGuestPath(value) || value.length > 4_096
     || value.includes('\0')) {
     fail('browser_kernel_guest_containment_shape_invalid', `${field} is invalid`);
   }

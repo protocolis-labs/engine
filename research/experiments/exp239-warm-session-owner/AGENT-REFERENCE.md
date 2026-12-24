@@ -2935,3 +2935,70 @@ site (`engine.entryHints.outside`), whether a navigate lands directly on a prove
 whether unlinked addresses are checked (`engine.entryHints.probe`) and whether a shared map is used
 (`engine.entryHints.shared`). Off, every reply is as it was before these fields existed: no `entries`, no
 `missedEntry`, and `siteMap` answers `{"ok":false,"code":"entry_hints_off"}`. On a hosted run `siteMap` is not served.
+
+## History: the record of actions
+
+The engine keeps a history of what was done in each session, for the person whose machine this is. You do not write
+it and cannot change, clear or edit it; there is no command for that.
+
+- **What gets a row:** a session opening and closing, each navigation, each act on a page (a click, a fill, a key, a
+  submit, an upload, a download), a sign-in, what came of a question put to a person about a saved card or a saved
+  login (their yes, no answer, or nobody there to ask), a hold or refusal by the engine, a setting you changed in a
+  running session (or tried to, where only a person may), and the verdict of `finish`. Looking gets none: reading a
+  page or an account's own window (`describe`, `find`, `scan`, `read`, status calls), scrolling, hovering, taking a
+  picture, looking something up in the vault, the bookkeeping of the vault's gate, and asking about a setting, a
+  passkey or the window a person is handed (`brokerConfirm` with no `on` or `off`, `brokerPasskey` and `handoff` with
+  no action or `status`).
+- **What the engine cannot record of a person's answer:** a no. In Relay a person can only leave a transfer
+  unapproved, and where a program that runs the engine asks its own person, the engine hears their yes and nothing
+  else. A question still open when the session closes gets no row of its own: the act that was told an approval is
+  needed is followed by the close.
+- **What a row holds:** the time, the session, the site and the path of the page, the name of the control, the names
+  of the fields a fill went to, whether the act was a write, and what came of it in one word, which is the engine's
+  own answer and never a guess: `confirmed` (the engine saw it take), `done` (the engine carried it out and its reply
+  says nothing against it; nothing was there to confirm it), `unclear` (the engine's reply leaves open what came of
+  it), `failed` (not carried out, or the engine answered with an error and does not say the act was made), `refused`
+  or `held`. A write has a row before it is pressed and one after, so a session that dies in between leaves an
+  action with no known result.
+  (That first row is in its file before the press. It is not forced onto the disk there, so a machine that loses
+  power in the seconds after can lose it; the session program dying cannot.)
+- **A reply with no error is not yet `done`.** The record reads what your reply itself says of the command. A sign-in
+  is `confirmed` only where the engine saw it succeed: a rejected password is `failed`, and one that stopped at a
+  code, a choice, a person or a page the engine does not know is `unclear`; the steps of a sign-in run in another
+  browser (`brokerHeadlessLogin`) are never more than `unclear`. A download is `confirmed` where the engine saved the
+  file, an upload where it saw the file attached, and `unclear` where it only received or handed it over. A step
+  with no control to press (`advance`), a window that was not shown to the person (`handoff`), a wall that still
+  stands, a banner that was not there or not pressed, a flow that pressed nothing, and an exploration stopped before
+  it pressed anything are `failed`; a search the page showed nothing new for, a banner answered and not seen to go,
+  a flow that stopped part way, filters the page does not offer or set wider than asked, a passkey made ready and
+  not yet used, a wall only another browser read past, and an account's window not seen to close are `unclear`.
+- **An error is not yet `failed`.** Where your reply is an error and its own word says the act was made or may have
+  been (`acted`, a press that then met a rate limit, a command that ended at its limit after it pressed, a script
+  that ran, boxes partly written, a result the engine withheld, a session that could not be saved after the act),
+  the row is `unclear`. It is `failed` where the engine says the command was not begun, and where the error says
+  nothing either way: a `failed` row says the command failed, not that nothing was done.
+- **An act in an account's own window** (`identityPage`, `identityTab`, the other account commands, and a page
+  command you send with `identityId`) is recorded at the page it happened on, as the engine's reply names it, and
+  never at the page your session has open; where the reply names no page the row has no site. Its row is named by
+  the command and the act, as `identityPage.click` or `identityTab.claim`, whichever way you sent it. A change to
+  the vault is no act on a page: its row carries the page your session had open at the time. A transfer completed
+  after a person's yes (`brokerTransferComplete`) has no site: the engine's reply does not name where it went in.
+- **What a row never holds:** anything typed. No password, card number, code or token; no value of a fill; no key
+  pressed; no query or fragment of an address; no text read from a page beyond a control's name. A name or a path
+  part that repeats something typed in the session, or is shaped like a number or a token someone could use, is
+  written `#` or `*`.
+- **How long:** 365 days unless the person chose otherwise (`engine.history.keepDays`); older files are deleted, and
+  the record says that they were. A person can turn history off (`engine.history.enabled`); a session that is running
+  when that happens writes one last row that says so. On a hosted run none is kept.
+- **Where:** one file for each run of a session, in the `history` folder of the engine's saved data, readable only by
+  the person's own account. `apc history` lists, shows, exports and checks it.
+- **It shows if a record was edited.** Each row carries the hash of the row before it, and each file names the last
+  file written before it. A changed, removed or reordered row is reported, and so is a removed file or a row put
+  after a session's close. **This has limits:** someone with full access to the machine can rewrite the whole record,
+  cut its newest rows, or add rows at the end of a file whose session never closed, and that will not show. The file
+  that says what was removed by age is such a file: what it says was removed, and when, is listed with the record so
+  that a removal nobody expected can be seen. It is a record of actions, not proof against the person who holds the
+  machine.
+- If a row could not be saved (a full disk), the action still happens, your reply carries
+  `history: { gap: true, missed, since }` until rows can be saved again, and the next row that can be saved says how
+  many were lost. Tell your person when you see it.

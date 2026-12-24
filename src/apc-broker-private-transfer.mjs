@@ -195,6 +195,7 @@ export function createPrivateBrokerTransfers({ pinTarget, pinSource = pinTarget,
   sobrietySettings = defaultSobrietySettings,
   pins = () => ({ required: false }),
   verifyRelayPin = () => ({ allowed: false, code: 'broker_pin_unavailable' }),
+  noteAnswer = () => {}, // told what came of a question put to a person, once that is fixed (see answered)
   relayWaitMs = 180_000, parkApprovals = false, resume = work => work(), clock = Date.now,
   beforeWrite = () => {}, notePasted = () => {}, notifyRelay = () => {}, purchaseGrantMs = 30 * 60_000,
   noteDelivered = () => {}, // URLSEARCH1112: told of a delivered fill, after its outcome is fixed (see deliver)
@@ -310,6 +311,22 @@ export function createPrivateBrokerTransfers({ pinTarget, pinSource = pinTarget,
   const waitingForPrivateDecision = row => row.paymentWait ?? (row.mode === 'pin');
   // CARDPOPUP1017: a card wait that a yes alone ends, in a session whose host asks its own person.
   const hostAsks = row => hostHolds && confirmationOnlyPayment(row) === true;
+  // What came of a question put to a person about a held transfer, for whoever keeps a record of it: 'yes' (through the
+  // Relay, or a host's proof of its own person's yes), 'no_answer' (a question this gate raised ended with none) or
+  // 'nobody' (there was no one to ask here). Told after it is fixed and never part of deciding it. Only the kind of
+  // thing asked for (a saved payment item is 'card', whatever the payment setting) and the page's site: never a value,
+  // a field or an entry. Where a host asks its own person, this gate hears a yes and nothing else: what the host asked
+  // and a no it was given never come here, so such a hold that ends unanswered is told of by nobody.
+  const answered = (row, answer) => {
+    row.personAsked = false;
+    try {
+      const sources = row.destination?.sources ?? (row.destination?.source ? [row.destination.source] : []);
+      const told = noteAnswer({ kind: sources.some(source => isWalletSource(source) || isCardBillingSource(source)) ? 'card' : 'credential', answer, origin: row.destination?.origin ?? null });
+      told?.catch?.(() => {});
+    } catch { /* a record is not the gate's concern */ }
+  };
+  // A question that ends with no answer is told of once, where its transfer ends (a wait that runs out ends it).
+  const unanswered = row => { if (row.personAsked === true) answered(row, 'no_answer'); };
   // What the host may show its person: the saved title of each card, never a digit of any kind (a title may hold the
   // number's last four, an expiry or a code) and never a character that could reorder or hide text where it is shown.
   const hostCardNames = row => {
@@ -353,6 +370,7 @@ export function createPrivateBrokerTransfers({ pinTarget, pinSource = pinTarget,
   const dispose = row => {
     if (row.disposed) return row.disposal;
     row.disposed = true; row.revoked = true; row.finishRelay?.({ allowed: false }); row.approval?.abort(); wipe(row);
+    unanswered(row);
     row.redactValues = null;
     row.disposal = Promise.resolve().then(() => row.dispose?.());
     disposals.add(row.disposal);
@@ -565,6 +583,7 @@ export function createPrivateBrokerTransfers({ pinTarget, pinSource = pinTarget,
           } catch { /* Refuse below. */ }
           finally { row.approval = null; }
           if (decision?.code === 'broker_relay_required') {
+            if (decision.noninteractive === true) answered(row, 'nobody');
             if (decision.noninteractive === true) return { ok: false, code: 'broker_relay_required', secretExposed: false,
               message: 'Ask your user to start apc relay in their own terminal and approve this transfer. Never approve it yourself.' };
             if (row.mode !== 'off' && pins().configured === false) return { ok: false, code: 'broker_pin_setup_required', outcome: 'not_sent', retrySafe: true,
@@ -700,6 +719,7 @@ export function createPrivateBrokerTransfers({ pinTarget, pinSource = pinTarget,
   }
   async function waitForRelay(row, session, destination) {
     const transferId = row.parkId ?? randomUUID();
+    row.personAsked = true;
     row.humanRelay = true; row.relayTransferId = transferId; row.approvalDestination = destination;
     session.pending.set(transferId, row);
     tellPerson(transferId, row);
@@ -928,6 +948,7 @@ export function createPrivateBrokerTransfers({ pinTarget, pinSource = pinTarget,
     if (hostAsks(row)) return { ok: false, code: 'broker_relay_required', transferId, destination: row.destination,
       expiresAt: new Date(row.expiresAt).toISOString(), secretExposed: false, next: 'brokerTransferComplete',
       approvalBy: 'host', message: HOST_CARD_MESSAGE };
+    row.personAsked = true;
     tellPerson(transferId, row);
     return { ok: false, code: 'broker_relay_required', transferId, destination: row.destination,
       expiresAt: new Date(row.expiresAt).toISOString(), secretExposed: false,
@@ -1021,6 +1042,7 @@ export function createPrivateBrokerTransfers({ pinTarget, pinSource = pinTarget,
         row.relayRemember = command.rememberOrigin === true;
         row.expiresAt = Math.max(row.expiresAt, clock() + DELIVERY_GRACE_MS);
         row.finishRelay?.({ allowed: true, channel: 'relay', ...(row.approvalDestination?.remember && command.rememberOrigin === true ? {rememberOrigin: true} : {}) });
+        answered(row, 'yes');
         return { ok: true, approved: true, transferId: command.transferId };
       } catch { return { ok: false, code: 'broker_pin_unavailable' }; }
       finally { row.verifying = false; }

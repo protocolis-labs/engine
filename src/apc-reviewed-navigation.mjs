@@ -158,6 +158,7 @@ function update(env, { origin, routes, rev }) {
     try {
       writeFileSync(tmp, text, { flag: 'wx', mode: 0o600, flush: true });
       renameSync(tmp, path.join(dir, 'maps.json'));
+      if (process.platform === 'win32') return;
       const fd = openSync(dir, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
       try { fsyncSync(fd); } finally { closeSync(fd); }
     } finally { try { unlinkSync(tmp); } catch { /* renamed or not created */ } }

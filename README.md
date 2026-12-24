@@ -78,6 +78,9 @@ Once the CLI is installed, run `apc --accept-terms` to review the [license](LICE
 | --- | --- |
 | `apc broker` | The Broker in your terminal |
 | `apc viewer` | A local web interface at the URL printed by the command |
+| `apc history` | What your agent did: list, show, export and check |
+
+History shows what your agent did: the pages it opened, what it clicked, filled in, uploaded or downloaded, and its sign-ins, with the time, the site and whether it worked. Looking around, such as reading or scrolling a page, is not listed. Open it in the app or run `apc history`. You can filter it, export it as a web page or a spreadsheet, and run `apc history check` to see whether a record was edited or a file is missing. It stays on your computer. What you or the agent typed is not stored, and neither are passwords, card numbers or codes. [How it works and what the check can show](APC_CLI.md#action-history).
 
 The browser interface comes with the engine. The desktop app is optional. The failure log is on by default and local only. It records classes and masked sites, with no page or typed text. Run `apc failures off` to disable it.
 

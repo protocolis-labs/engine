@@ -195,6 +195,24 @@ export function fieldCaptionReader() {
   const lookup = (element, read, sources, qualify = phrase) => {
     if (!element.matches('input, select, textarea') || (element.tagName === 'INPUT' && ['hidden', 'button', 'submit', 'image', 'reset', 'file', 'checkbox', 'radio'].includes(element.type))
       || element.matches('[role~="checkbox"], [role~="radio"], [role~="switch"]') || explicitName(element)) return '';
+    // A broken label association is still useful nearby evidence. Only accept the
+    // immediately preceding label when it does not own this control; a correctly
+    // associated label has already been handled by accessibleName/explicitName.
+    const labels = [...(element.ownerDocument?.querySelectorAll?.('label[for]') ?? [])];
+    let precedingLabel = null;
+    for (let at = element.parentElement; at && !precedingLabel; at = at.parentElement) {
+      const sibling = at.previousElementSibling;
+      if (sibling?.matches?.('label[for]')) precedingLabel = sibling;
+    }
+    precedingLabel ??= labels.filter(label => {
+      const target = label.htmlFor?.trim() ?? '';
+      return target && !element.ownerDocument?.getElementById?.(target)
+        && (label.compareDocumentPosition?.(element) ?? 0) & 4;
+    }).at(-1) ?? null;
+    if (precedingLabel && precedingLabel.control !== element && !element.id) {
+      const text = qualify(read(precedingLabel), [precedingLabel]);
+      if (text) return text;
+    }
     if (element.hasAttribute('form') && element.form !== element.closest('form')) return '';
     const boundary = element.parentElement?.closest(controls + ', label, h1, h2, h3, h4, h5, h6');
     if (boundary && !boundary.matches('[role~="row"], [role~="gridcell"], [role~="group"], [role~="form"]')) return '';

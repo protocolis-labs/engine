@@ -1461,7 +1461,7 @@ export class ApCBrokerVault {
         if (tooLate()) { try { unlinkSync(tmp); } catch { /* none */ } refuseLate(); }
         if (person) person.committed = true;
         renameSync(tmp, this.#filePath);
-        if (syncDirectory) {
+        if (syncDirectory && process.platform !== 'win32') {
           const directory = openSync(path.dirname(this.#filePath), fsConstants.O_RDONLY | fsConstants.O_DIRECTORY);
           try { fsyncSync(directory); } finally { closeSync(directory); }
         }

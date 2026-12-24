@@ -33,7 +33,7 @@ export function sessionStatus(row) {
   if (!row.answering) return { symbol: '!', tone: 'warn' };
   // queueDepth includes the in-flight command, not just commands waiting behind it.
   return row.queueDepth > 0 || row.busyMs > 0 || row.holder || row.plan?.leased
-    ? { symbol: '▶', tone: 'focus' } : { symbol: '○', tone: 'mute' };
+    ? { symbol: '>', tone: 'focus' } : { symbol: '○', tone: 'mute' };
 }
 export function sessionIdle(row, now) {
   if (!row.answering || !Number.isFinite(row.idle?.lastActivityAt)) return '—';

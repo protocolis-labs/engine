@@ -151,6 +151,7 @@ export function readVaultFenceTokenDigest() {
 }
 
 function syncParent(target) {
+  if (process.platform === 'win32') return;
   const fd = fs.openSync(path.dirname(target), fs.constants.O_RDONLY | fs.constants.O_DIRECTORY);
   try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
 }

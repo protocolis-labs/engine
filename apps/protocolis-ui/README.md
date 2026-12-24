@@ -93,7 +93,7 @@ checks the canonical engine sessions root, and retains labels and group names.
 
 Round 2: `scripts/round2-headless.test.mjs` tests the built app and captures
 fixture screenshots at 1440×900 and 1024×700. `scripts/round2-visuals.mjs`
-captures all twelve themes and produces the side-by-side gallery at
+captures all fourteen themes and produces the side-by-side gallery at
 `docs/round2/index.html`. `round2-reference.mjs` is only for the round-1 dist;
 its saved KeeWeb demo/reference screenshots are retained in that directory.
 Use `TMPDIR=~/.cache/pui21`; keep at least 1.5 GiB free before browser/build runs.

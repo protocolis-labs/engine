@@ -5,6 +5,7 @@ import { copyToClipboard } from './apc-broker-clipboard.mjs';
 export { loadBinding, saveBinding } from './apc-broker-binding.mjs';
 import { IDLE_CHOICES, TRANSFER_MODE_CHOICES, REPLAY_CHOICES, SOBRIETY_CHOICES, PERSON_CHOICES, idleLimitLabel, settingsSectionRows, verificationSummary } from './apc-settings-model.mjs';
 import { loadLogsSettings } from './apc-logs-settings.mjs';
+import { loadHistorySettings } from './apc-history-settings.mjs';
 export { idleLimitLabel } from './apc-settings-model.mjs';
 import { createSessionsTabBackend, sessionDetails, sessionWords, sessionClock, sessionHost, sessionStatus, sessionIdle, sessionCloses, sessionSummary, siteContextLines, sessionDate, OLDER_OWNER_TIMERS } from './apc-sessions-tab.mjs';
 import { readAgentChanges } from './apc-agent-settings.mjs';
@@ -12,6 +13,7 @@ import { parseDuration, durationWords } from './pure/session-life.mjs';
 import { createFailuresPanel, FAILURES_REFRESH_MS } from './apc-failures-panel.mjs';
 import { createRelayPanel } from './apc-relay-panel.mjs';
 import { changeBrokerPin } from './apc-broker-pin-settings.mjs';
+import { HISTORY_RESULTS, historyActionText, historyIsSessionBoundary, historyAgent, historyDate, historyDetailLines, filterHistory, historyResultText, historySession, historySite, historySiteDisplay, historyState, historyStateSentence, historyTime, loadHistory } from './apc-history-screen.mjs';
 // APC Broker TUI — the one human-facing surface of the engine.
 // Implementation of research/APC_BROKER_TUI_DESIGN.md v1.0 (Opus
 // commission) in the three-pane arrangement of a desktop password
@@ -35,7 +37,7 @@ import { render, Box, Text, useInput, useApp, useStdout, measureElement } from '
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { readFileSync, writeFileSync, mkdirSync, statSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, statSync, existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -117,7 +119,7 @@ const MASK = '••••••••'; // always 8: a secret's length is itsel
 const TYPE_GLYPH = Object.freeze({
   login: '◇', 'signup-pending': '◌', 'email-identity': '@', card: '▭',
   address: '⌂', 'bank-account': '▤',
-  'oauth-profile': '◎', 'api-key': '⌗', 'totp-seed': '◷', profile: '☺', email: '✉', phone: '☏', 'crypto-wallet': '◈',
+  'oauth-profile': '◎', 'api-key': '⌗', 'totp-seed': '◷', profile: '○', email: '@', phone: '#', 'crypto-wallet': '◈',
   'private-key': '⌬', 'access-token': '⊸', 'client-secret': '⊛',
 });
 // Personal types sit after `card` so the existing relative order of the
@@ -160,12 +162,13 @@ export const SECTIONS = Object.freeze([
   { id: 'relay', label: 'Relay', key: '⌥2' },
   { id: 'sessions', label: 'Sessions', key: '⌥3' },
   { id: 'engine', label: 'Engine', key: '⌥4' },
+  { id: 'history', label: 'History', key: '⌥5' },
 ]);
 const SECTION_IDS = Object.freeze(SECTIONS.map(section => section.id));
 const LEGACY_ACCOUNTS = 'accounts';
 // Owner, 26 Oct 2026: Broker · Relay · Sessions · Engine, the same order as the Protocolis app (Relay, the vault's
 // approval inbox, beside Broker; Engine, configuration, last).
-const SECTION_KEYS = Object.freeze({ 1: 'broker', 2: 'relay', 3: 'sessions', 4: 'engine' });
+const SECTION_KEYS = Object.freeze({ 1: 'broker', 2: 'relay', 3: 'sessions', 4: 'engine', 5: 'history' });
 
 // TABS15 (owner, 15 Nov): the app's tabs, by its names and in its order (Passwords · Accounts · Wallet · Keys). The ids
 // stay as they were, so saved preferences, commands and `apc accounts` keep working.
@@ -1091,12 +1094,14 @@ const chipWidth = chip => 2 + (chip.k ? [...chip.k].length : 0) + (chip.label ? 
 // The section tabs ride the header row itself, so the body keeps every
 // line it had before. Each tab is clickable; the ⌥-key that reaches it
 // is printed beside the label once the window is wide enough to say so.
-const sectionLabel = (item, relayCount = 0) => item.id === 'relay' && relayCount ? `Relay (${relayCount > 99 ? '99+' : relayCount})` : item.label;
-function SectionNav({ c, section, onSection, withKeys, relayCount, compact }) {
+// Short names are the last resort of a very narrow window, for all five alike; how many wait in Relay always shows.
+const sectionLabel = (item, relayCount = 0, short = false) => `${short ? item.label.slice(0, 4) : item.label}${
+  item.id === 'relay' && relayCount ? ` (${relayCount > 99 ? '99+' : relayCount})` : ''}`;
+function SectionNav({ c, section, onSection, withKeys, relayCount, compact, short }) {
   return B({ flexShrink: 0, flexDirection: 'row' },
     ...SECTIONS.map(item => {
       const on = item.id === section;
-      const label = withKeys ? `${item.key} ${sectionLabel(item, relayCount)}` : sectionLabel(item, relayCount);
+      const label = withKeys ? `${item.key} ${sectionLabel(item, relayCount, short)}` : sectionLabel(item, relayCount, short);
       return h(Hit, {
         key: item.id, paddingX: compact ? 0 : 1, flexShrink: 0,
         onClick: () => onSection(item.id),
@@ -1108,8 +1113,8 @@ function SectionNav({ c, section, onSection, withKeys, relayCount, compact }) {
 // The brand, widest first. A narrow window spends these words before it
 // spends a single cell of the vault name or the lock badge.
 const BRANDS = Object.freeze(['◆ Protocolis · APC broker', '◆ Protocolis', '◆ APC', '◆']);
-const sectionNavWidth = (withKeys, relayCount, compact) => SECTIONS.reduce(
-  (sum, item) => sum + (compact ? 2 : 4) + [...sectionLabel(item, relayCount)].length + (withKeys ? [...item.key].length + 1 : 0), 0);
+const sectionNavWidth = (withKeys, relayCount, compact, short) => SECTIONS.reduce(
+  (sum, item) => sum + (compact ? 2 : 4) + [...sectionLabel(item, relayCount, short)].length + (withKeys ? [...item.key].length + 1 : 0), 0);
 
 function Header({ c, cols, vaultPath, badge, badgeTone, buttons, section, onSection, relayCount }) {
   // Brand, section tabs, vault identity, then buttons. The tabs are the
@@ -1123,18 +1128,21 @@ function Header({ c, cols, vaultPath, badge, badgeTone, buttons, section, onSect
   // The brand gives up its own words first, before the name loses any.
   const name = path.basename(vaultPath ?? '') || '(no vault)';
   let withKeys = cols >= 118;
-  const compact = cols < 72;
+  const compact = cols < 100;
   // Everything on the row except the vault name and the section tabs.
   const fixedW = brandText => 1 + textWidth(brandText) + 2 + 2 + 2 + textWidth(badge) + 1;
-  const nameFloor = Math.min(textWidth(name), 16);
+  // The tabs keep their whole names while the vault name can give way for them: first to 16 cells, then to none.
+  const least = fixedW(BRANDS.at(-1)), full = least + sectionNavWidth(false, relayCount, compact, false);
+  const short = full > cols;
+  const nameFloor = Math.min(textWidth(name), 16, short ? 16 : Math.max(0, cols - full));
   const pickBrand = keys => BRANDS.find(
-    candidate => fixedW(candidate) + nameFloor + sectionNavWidth(keys, relayCount, compact) <= cols) ?? BRANDS.at(-1);
-  if (withKeys && fixedW(BRANDS.at(-1)) + nameFloor + sectionNavWidth(true, relayCount, compact) > cols) withKeys = false;
+    candidate => fixedW(candidate) + nameFloor + sectionNavWidth(keys, relayCount, compact, short) <= cols) ?? BRANDS.at(-1);
+  if (withKeys && fixedW(BRANDS.at(-1)) + nameFloor + sectionNavWidth(true, relayCount, compact, short) > cols) withKeys = false;
   const brand = pickBrand(withKeys);
   const identityW = fixedW(brand) + nameFloor;
   const kept = [...buttons];
   const buttonsW = () => kept.reduce((sum, chip) => sum + chipWidth(chip), 0);
-  while (kept.length > 0 && identityW + sectionNavWidth(withKeys, relayCount, compact) + buttonsW() > cols) kept.shift();
+  while (kept.length > 0 && identityW + sectionNavWidth(withKeys, relayCount, compact, short) + buttonsW() > cols) kept.shift();
   return B({ height: 1, width: cols, flexDirection: 'row', overflow: 'hidden' },
     B({ paddingX: 1, flexShrink: 1, flexGrow: 1, overflow: 'hidden', flexDirection: 'row' },
       B({ flexShrink: 0 }, T(null,
@@ -1145,7 +1153,7 @@ function Header({ c, cols, vaultPath, badge, badgeTone, buttons, section, onSect
       B({ flexShrink: 0 }, T(null,
         T({ ...c('mute') }, '  '),
         T({ bold: true, ...c(badgeTone) }, badge)))),
-    h(SectionNav, { c, section, onSection, withKeys, relayCount, compact }),
+    h(SectionNav, { c, section, onSection, withKeys, relayCount, compact, short }),
     B({ flexShrink: 0 }, ...chipsOf(c, kept)));
 }
 
@@ -1308,7 +1316,7 @@ function Sheet({ title, c, width, onClose, footer, tone, children }) {
 // Sheets and menus.
 
 const HELP_ROWS = [
-  ['sections', '⌥1 Broker · ⌥2 Relay · ⌥3 Sessions · ⌥4 Engine — or click a tab in the header. Engine and Relay stay available while the vault is locked'],
+  ['sections', '⌥1 Broker · ⌥2 Relay · ⌥3 Sessions · ⌥4 Engine · ⌥5 History — or click a tab in the header. Engine and Relay stay available while the vault is locked'],
   ['tabs', '] next tab · [ previous tab — Passwords, OAuth, Personal. Folders, counts and search stay inside the tab. Profiles is the row above the Recycle Bin'],
   ['oauth', 'n add account · c open sign-in window · ⏎ done, check sign-in · x close window · s check status · v account / fields / site defaults · d site defaults · digits then ⏎ submit a code'],
   ['anywhere', 'Tab/⇧Tab next pane · / or ^F search · : or ^P commands · ^G generator · n new · t theme · ^L lock · ? keys · q quit'],
@@ -2511,7 +2519,7 @@ function TreePane({ c, width, height, focus, rows: allRows, cursorKey, top, onSc
     else if (row.kind === 'type') { lead = `${TYPE_GLYPH[row.type] ?? '·'} `; leadTone = row.type === 'signup-pending' ? 'warn' : 'mute'; }
     else if (row.kind === 'tag') { lead = '# '; leadTone = row.tag === AGENT_TAG ? 'agent' : 'mute'; }
     else if (row.kind === 'bin') { lead = '⊘ '; }
-    else if (row.kind === 'profiles') { lead = '☺ '; }
+    else if (row.kind === 'profiles') { lead = '○ '; }
     else lead = '  ';
     // bar · space · lead · name · space · count · space
     const nameW = Math.max(1, rowW - 2 - lead.length - 1 - countW - 1);
@@ -2792,6 +2800,121 @@ function SessionDetailSheet({ c, width, height, item, at, onClose }) {
     onFocus: () => {}, empty: [], footer: chipsOf(c, [{ k: '↑↓', label: 'scroll' }, { k: 'Esc', label: 'close', run: onClose }]) });
 }
 
+const HISTORY_TONES = Object.freeze({ confirmed: 'ok', done: 'focus', unclear: 'warn', failed: 'danger', refused: 'danger', held: 'warn', none: 'mute' });
+const HISTORY_GLYPHS = Object.freeze({ confirmed: '✓', done: '·', unclear: '?', failed: '✕', refused: '!', held: '‖', none: ' ' });
+const historyFilterText = filters => [
+  filters.site ? `site:${filters.site}` : null,
+  filters.agent ? `agent:${filters.agent}` : null,
+  filters.date ? `date:${filters.date}` : null,
+  filters.result !== 'all' ? `result:${filters.result}` : null,
+  filters.writes ? 'changes only' : null,
+].filter(Boolean).join(' · ') || 'all actions';
+const parseHistoryFilter = value => {
+  const text = String(value ?? '').trim();
+  const read = key => text.match(new RegExp(`(?:^|\\s)${key}:([^\\s]+)`, 'iu'))?.[1] ?? '';
+  const result = read('result').toLowerCase();
+  return { site: read('site'), agent: read('agent'), date: read('date'), result: HISTORY_RESULTS.includes(result) ? result : 'all', writes: /(?:^|\\s)(?:writes|changes)(?:\\s+only)?(?:\\s|$)/iu.test(text) };
+};
+
+function HistoryTab({ c, layout, sheet, openSheet, closeSheet, toast, actionsRef, historyReader, locked }) {
+  const [record, setRecord] = useState({ rows: [], files: [], gaps: [], state: 'gap', unavailable: true });
+  const [filters, setFilters] = useState({ site: '', agent: '', date: '', result: 'all', writes: false });
+  const [selected, setSelected] = useState(null);
+  const [tops, setTops] = useState([0, 0]);
+  const live = useRef(true), busy = useRef(false);
+  const refresh = useCallback(async () => {
+    if (!live.current || busy.current) return;
+    busy.current = true;
+    try { const next = await loadHistory(filters, historyReader); if (live.current) setRecord(next); }
+    finally { busy.current = false; }
+  }, [filters, historyReader]);
+  useEffect(() => {
+    live.current = true; void refresh(); const timer = setInterval(refresh, 5000);
+    return () => { live.current = false; clearInterval(timer); };
+  }, [refresh]);
+  const rows = filterHistory(record.rows, filters);
+  const selectedIndex = Math.max(0, rows.findIndex(row => row.id === selected));
+  const row = rows[selectedIndex];
+  const { wide, leftW, rightW } = sessionsTableLayout(layout.cols);
+  const heights = wide ? [layout.bodyH, layout.bodyH] : [Math.max(8, layout.bodyH - 11), 11];
+  const lines = [[], []], positions = new Map();
+  const note = (pane, text, bold = false, tone = 'mute') => lines[pane].push({ node: T({ key: `${pane}:${lines[pane].length}`, bold, ...c(tone) }, fit(` ${text}`, (pane === 0 ? leftW : rightW) - 2)) });
+  const choose = next => { setSelected(next?.id ?? null); setTops(current => [next?.id === rows[0]?.id ? 0 : current[0], 0]); };
+  const openFilter = () => openSheet({ kind: 'sessioninput', title: 'Filter history', note: `${record.rows?.some(item => item?.agent?.name || item?.agent?.model) ? 'Use site:shop.example agent:demo-agent date:YYYY-MM-DD result:held changes only.' : 'Use site:shop.example date:YYYY-MM-DD result:held changes only.'} Empty shows all.`, allowEmpty: true,
+    onSubmit: value => { setFilters(parseHistoryFilter(value)); setSelected(null); closeSheet(); } });
+  const cycleResult = () => setFilters(current => ({ ...current, result: HISTORY_RESULTS[(HISTORY_RESULTS.indexOf(current.result) + 1) % HISTORY_RESULTS.length] }));
+  const add = item => {
+    const code = historyIsSessionBoundary(item) ? 'none' : item.result ?? 'none';
+    const result = code === 'none' ? '' : historyResultText(item.result), on = row?.id === item.id;
+    const style = { inverse: on && c.mono, ...(on && !c.mono ? { backgroundColor: c.bg('sel') } : {}) };
+    positions.set(item.id, lines[0].length);
+    lines[0].push({ node: h(Hit, { key: item.id, width: leftW - 2, height: 1, onClick: () => choose(item) },
+      T(style, T({ ...c(HISTORY_TONES[code] ?? 'mute') }, ` ${HISTORY_GLYPHS[code] ?? '?'} `),
+        T({ bold: on }, fit([historyTime(item), historySiteDisplay(item), historyActionText(item), result].filter(Boolean).join(' · '), leftW - 8)))) });
+  };
+  const state = historyState(record), stateTone = state === 'whole' ? 'ok' : state === 'edited' ? 'warn' : 'danger';
+  if (state !== 'whole') note(0, `Record: ${state} · ${historyStateSentence(state, record)}`, false, stateTone);
+  note(0, `Filter: ${historyFilterText(filters)}`);
+  note(0, `${rows.length} action${rows.length === 1 ? '' : 's'} · newest first${state === 'whole' ? ' · No edits found' : ''}`, true);
+  if (record.sample) note(0, 'Sample rows — waiting for the history record reader.', false, 'warn');
+  if (Array.isArray(record.removals) && record.removals.length) note(0, `${record.removals.length} older history record${record.removals.length === 1 ? '' : 's'} removed after retention.`);
+  let date = '', session = '';
+  for (const item of rows) {
+    const nextDate = historyDate(item), nextSession = historySession(item);
+    if (nextDate !== date) { date = nextDate; session = ''; note(0, date, true, 'focus'); }
+    if (nextSession !== session) { session = nextSession; note(0, `  ${session}`, true); }
+    add(item);
+  }
+  if (!rows.length) note(0, record.sample ? 'No sample actions match these filters.' : 'No history yet — no session has written a record.');
+  if (row) {
+    note(1, `${historyTime(row)} · ${historySite(row)}`, true);
+    for (const text of historyDetailLines(row)) note(1, text);
+  } else note(1, 'Select an action for details.');
+  const visible = Math.max(1, heights[0] - 3);
+  const position = positions.get(row?.id);
+  useEffect(() => {
+    if (position !== undefined) setTops(current => [keepVisible(current[0], position, visible), current[1]]);
+  }, [row?.id, position, visible]);
+  const exportHistory = () => openSheet({ kind: 'sessioninput', title: 'Export history', note: 'Enter a new .html, .csv, or .jsonl file path. The same export is used by apc history export.', onSubmit: async value => {
+    try {
+      const target = value.trim(), format = path.extname(target).slice(1).toLowerCase();
+      if (!['html', 'csv', 'jsonl'].includes(format) || !target) throw Error('Use a new .html, .csv, or .jsonl file path.');
+      if (existsSync(target)) throw Error('That file already exists; choose a new path.');
+      const { historyExportText } = await import('./apc-history-cli.mjs');
+      writeFileSync(target, historyExportText(record, { format, to: target }), { mode: 0o600, flag: 'wx' });
+      closeSheet(); toast(`✓ history exported as ${format.toUpperCase()}`, 'ok');
+    } catch (error) { toast(sessionWords(error?.message ?? error), 'warn'); }
+  } });
+  const act = key => {
+    if (key === 'filter') { openFilter(); return; }
+    if (key === 'export') { exportHistory(); return; }
+    if (key === 'result') { cycleResult(); return; }
+    if (key === 'writes') { setFilters(current => ({ ...current, writes: !current.writes })); return; }
+    if (key === 'clear') { setFilters({ site: '', agent: '', date: '', result: 'all', writes: false }); setSelected(null); return; }
+    if (key === 'enter' && row) openSheet({ kind: 'activitydetail', text: historyDetailLines(row).join('\n') });
+  };
+  actionsRef.current = key => act(key);
+  useInput((input, key) => {
+    if (sheet || locked) return;
+    if (input === '/' || input === 'f') { act('filter'); return; }
+    if (input === 'r') { act('result'); return; }
+    if (input === 'w') { act('writes'); return; }
+    if (input === 'c') { act('clear'); return; }
+    if (input === 'e') { act('export'); return; }
+    if (key.return) { act('enter'); return; }
+    if (!rows.length) return;
+    const next = input === 'j' || key.downArrow ? selectedIndex + 1 : key.upArrow ? selectedIndex - 1
+      : input === 'g' || key.home ? 0 : input === 'G' || key.end ? rows.length - 1 : null;
+    if (next !== null) choose(rows[Math.max(0, Math.min(rows.length - 1, next))]);
+  });
+  const pane = (index, width, title, footer = '') => h(DetailPane, { c, width, height: heights[index], title, right: index === 0 ? `${rows.length}` : undefined,
+    lines: lines[index], top: tops[index], focus: index === 0, footer: footer ? [T(c('mute'), fit(` ${footer}`, width - 2))] : [], empty: [],
+    onScrollTo: top => setTops(current => current.map((value, i) => i === index ? top : value)), onFocus: () => {} });
+  return B({ flexDirection: wide ? 'row' : 'column', width: layout.cols, height: layout.bodyH },
+    pane(0, leftW, 'History', '↑↓ choose · / filter · r result · w changes only · c clear'),
+    pane(1, rightW, 'Action details', row ? [row.agent?.name || row.agent?.model ? historyAgent(row) : '', historySession(row)].filter(Boolean).join(' · ') : 'record of actions'));
+}
+
 // SESSIONSLAYOUT21: table geometry is independent of the Broker's three panes.
 export function sessionsTableLayout(cols) {
   const wide = cols >= 112; // 80-column table + fixed 32-column procedures pane.
@@ -2821,7 +2944,7 @@ const SESSION_VIEWS = [['running', 'Sessions'], ['procedures', 'Procedures'], ['
 
 // A mounted tab owns one bounded refresh, stopped on navigation.
 function SessionsTab({ c, layout, backend, sheet, openSheet, closeSheet, toast, actionsRef, listing,
-  view, setView, settings, replayMode, replayError, writeReplayMode, editDefaults }) {
+  view, setView, settings, replayMode, replayError, writeReplayMode, editDefaults, openHistory }) {
   const [snapshot, setSnapshot] = useState({ running: [], accounts: [], closed: [], procedures: [], at: Date.now() });
   const [showAllClosed, setShowAllClosed] = useState(false);
   const [selected, setSelected] = useState(null);
@@ -2921,7 +3044,7 @@ function SessionsTab({ c, layout, backend, sheet, openSheet, closeSheet, toast, 
     if (row.kind === 'account') {
       for (const text of accountStateLines) note(1, text); note(1, `Browser ${row.browser}`);
     } else {
-      note(1, 'Activity · a', true);
+      note(1, 'Activity · a · h full history', true);
       const activity = snapshot.activities?.[row.id] ?? [];
       const room = Math.max(1, heights[1] - 3 - lines[1].length - siteLines.length);
       const count = activity.length > room ? Math.max(0, room - 1) : room;
@@ -2949,6 +3072,7 @@ function SessionsTab({ c, layout, backend, sheet, openSheet, closeSheet, toast, 
   const act = (key, row = all[at]) => {
     if (!row) return;
     if (key === 'a') { openSheet({ kind: 'activitydetail', text: (snapshot.activities?.[row.id] ?? []).map(item => `${sessionClock(item.at)} · ${item.action} · ${item.outcome} · ${item.site}${item.result}`).join('\n') || 'No recent actions recorded.' }); return; }
+    if (key === 'h') { if (row) openHistory(row); return; }
     if (key === 'enter') { details(row); return; }
     if (!['session', 'account'].includes(row.kind) && key !== 's') { toast('Choose a running session or account page.', 'info'); return; }
     if (key === 'c') { confirm(row, 'close', undefined, `Close ${row.label} now? Its saved sign-ins stay.`); return; }
@@ -2983,7 +3107,7 @@ function SessionsTab({ c, layout, backend, sheet, openSheet, closeSheet, toast, 
     if (view !== 'running') return;
     if (input === 'd') { editDefaults(); return; }
     if (input === 'm') { toggleClosed(); return; }
-    if (['a', 'c', 'k', 't', 's'].includes(input)) { act(input); return; }
+    if (['a', 'c', 'h', 'k', 't', 's'].includes(input)) { act(input); return; }
     if (key.return) { act('enter'); return; }
     let next = null;
     if (input === 'j' || key.downArrow) next = at + 1;
@@ -3185,7 +3309,7 @@ function SiteMemoryTab({ c, layout, view, snapshot, backend, sheet, openSheet, c
       h(DetailPane, { c, width: rightW, height: heights[1], title: 'Context', lines: contextLines, top: contextTop, onScrollTo: setContextTop, focus: false, onFocus: () => {}, empty: [], footer: [] })));
 }
 
-function BrokerTui({ initialVaultPath, initialSection, bus, sessionsBackend, failuresPanel, relayPanel, createOAuthFlow = createBrokerOAuthFlow }) {
+function BrokerTui({ initialVaultPath, initialSection, bus, sessionsBackend, historyReader, failuresPanel, relayPanel, createOAuthFlow = createBrokerOAuthFlow }) {
   const { exit } = useApp();
   const { columns, rows } = useTerminalSize();
   const layout = useMemo(() => computeLayout(columns, rows), [columns, rows]);
@@ -3249,6 +3373,14 @@ function BrokerTui({ initialVaultPath, initialSection, bus, sessionsBackend, fai
   const [sectionCursor, setSectionCursor] = useState(0);
   const [sectionTop, setSectionTop] = useState(0);
   const sessionsPort = useMemo(() => sessionsBackend ?? createSessionsTabBackend(), [sessionsBackend]);
+  const historyPort = useMemo(() => historyReader ?? (async filters => {
+    const { historyFolder, readHistory } = await import('./apc-history.mjs');
+    const options = { dir: historyFolder(), ...filters };
+    if (!filters?.result || filters.result === 'all') delete options.result;
+    if (!filters?.writes) delete options.writes;
+    delete options.date;
+    return readHistory(options);
+  }), [historyReader]);
   const relayPort = useMemo(() => relayPanel ?? createRelayPanel(), [relayPanel]);
   const [relay, setRelay] = useState({ sessions: [], requests: [], pinSet: false });
   const [relayError, setRelayError] = useState(null);
@@ -3260,7 +3392,7 @@ function BrokerTui({ initialVaultPath, initialSection, bus, sessionsBackend, fai
   const failuresPort = useMemo(() => failuresPanel ?? createFailuresPanel(), [failuresPanel]);
   const [failures, setFailures] = useState(null);
   const [failureOpen, setFailureOpen] = useState(null);
-  const sessionsActions = useRef(() => {});
+  const sessionsActions = useRef(() => {}), actionsHistory = useRef(() => {});
   const [sessionsView, setSessionsView] = useState('running');
 
   const [focus, setFocus] = useState('list'); // tree | search | list | detail
@@ -4251,7 +4383,7 @@ function BrokerTui({ initialVaultPath, initialSection, bus, sessionsBackend, fai
     void moveOrder({ ...from, group: target.group, index: fromIndex }, fromIndex > target.index ? { before: target.identityId }
       : { after: target.identityId });
   }, [moveOrder, toast]);
-  const sectionRows = useMemo(() => settingsSectionRows(settings, { keySlots, facts: null, proxyAuthSet, cloud: readCloudSettings(), oauthAccounts, logs: loadLogsSettings() }), [settings, keySlots, proxyAuthSet, oauthAccounts]);
+  const sectionRows = useMemo(() => settingsSectionRows(settings, { keySlots, facts: null, proxyAuthSet, cloud: readCloudSettings(), oauthAccounts, logs: loadLogsSettings(), history: loadHistorySettings() }), [settings, keySlots, proxyAuthSet, oauthAccounts]);
   // The cursor walks the settings rows, then the failure-log switch, then the failure classes; ⏎ on the switch
   // turns the log on or off (off asks first and says what it does), ⏎ on a class shows or hides its detail.
   // The pane lists a bounded few; the CLI (apc failures top) lists the rest.
@@ -5031,6 +5163,7 @@ function BrokerTui({ initialVaultPath, initialSection, bus, sessionsBackend, fai
     { id: 'new-person', label: 'new person profile (date of birth, ID numbers, documents)', keys: '', run: () => (writable ? openSheet({ kind: 'profilenew' }) : refuseReadOnly('new profile')) },
     { id: 'go-broker', label: 'go to Broker', keys: '⌥1', run: () => chooseSection('broker') },
     { id: 'go-sessions', label: 'go to Sessions', keys: '⌥3', run: () => chooseSection('sessions') },
+    { id: 'go-history', label: 'go to History', keys: '⌥5', run: () => chooseSection('history') },
     { id: 'go-engine', label: 'go to Engine settings', keys: '⌥4', run: () => chooseSection('engine') },
     { id: 'go-relay', label: 'go to Relay approvals', keys: '⌥2', run: () => chooseSection('relay') },
     { id: 'theme', label: 'theme', keys: 't', run: cycleTheme },
@@ -5074,7 +5207,7 @@ function BrokerTui({ initialVaultPath, initialSection, bus, sessionsBackend, fai
       if (input === 'q' && !key.ctrl) { quit(); return; }
       if (input === ':' || (key.ctrl && input === 'p')) { openSheet({ kind: 'palette' }); return; }
       if (input === '?') { openSheet({ kind: 'help' }); return; }
-      if (section === 'sessions') return;
+      if (section === 'sessions' || section === 'history') return;
       if (section === 'relay') { if (input === 't') cycleTheme(); return; }
       if (input === 't' && !key.ctrl) { cycleTheme(); return; }
       if (input === 'o' && !key.ctrl) { switchFailureLog(); return; }
@@ -5382,13 +5515,15 @@ function BrokerTui({ initialVaultPath, initialSection, bus, sessionsBackend, fai
     hints = [{ k: 'Esc', label: 'close', run: closeSheet }];
   } else if (section === 'sessions') {
     const actions = {
-      running: [['c', 'close'], ['k', 'keep open'], ['t', 'close in…'], ['s', 'site rule'], ['a', 'activity'], ['⏎', 'details']],
+      running: [['c', 'close'], ['k', 'keep open'], ['t', 'close in…'], ['s', 'site rule'], ['a', 'activity'], ['h', 'full history'], ['⏎', 'details']],
       procedures: [['x', 'delete'], ['D', 'delete all'], ['r', 'replay'], ['⏎', 'details']],
       memory: [['x', 'forget'], ['D', 'delete all'], ['s', 'site rule'], ['⏎', 'details']],
       adapters: [['f', 'filter'], ['⏎', 'details']],
     };
     hints = actions[sessionsView].map(([k, label]) => ({ k, label, run: () => sessionsActions.current(k === '⏎' ? 'enter' : k) }));
     if (sessionsView === 'adapters') hints.push({ k: 'Tab', label: 'next', run: () => setSessionsView('running') }, { k: 'j/k', label: 'choose' });
+  } else if (section === 'history') {
+    hints = [['/', 'filter'], ['r', 'result'], ['w', 'changes only'], ['e', 'export'], ['c', 'clear'], ['⏎', 'details']].map(([k, label]) => ({ k, label, run: () => actionsHistory.current(k === '⏎' ? 'enter' : k) }));
   } else if (section === 'engine') {
     hints = [
       { k: 'j/k', label: 'choose' },
@@ -5507,7 +5642,7 @@ function BrokerTui({ initialVaultPath, initialSection, bus, sessionsBackend, fai
     : screen === 'unlock' ? (unlockError ? 'locked · unlock failed' : 'locked')
       : summary;
   // The header already names the vault; a tight footer keeps the count.
-  if (sheet === null && ['sessions', 'relay'].includes(section) && layout.cols < 118) hints = [{ k: '⌥1/2/3/4', label: 'tabs' }, ...hints];
+  if (sheet === null && ['sessions', 'relay', 'history'].includes(section) && layout.cols < 118) hints = [{ k: '⌥1–5', label: 'tabs' }, ...hints];
   const statusShort = !liveToast && screen !== 'unlock' && vault?.isOpen ? `${vaultEntryCount} entries` : undefined;
   const countdown = clipLeft > 0 ? `clipboard clears ${clipLeft}s` : '';
 
@@ -5682,7 +5817,8 @@ function BrokerTui({ initialVaultPath, initialSection, bus, sessionsBackend, fai
     return null;
   };
 
-  if (section === 'sessions') return frame(h(SessionsTab, { c, layout, backend: sessionsPort, sheet, openSheet, closeSheet, toast, actionsRef: sessionsActions, listing, view: sessionsView, setView: setSessionsView, settings, replayMode, replayError, writeReplayMode, editDefaults: () => openSheet({ kind: 'sessiondefaults' }) }), sharedOverlay(sheet?.kind));
+  if (section === 'sessions') return frame(h(SessionsTab, { c, layout, backend: sessionsPort, sheet, openSheet, closeSheet, toast, actionsRef: sessionsActions, listing, view: sessionsView, setView: setSessionsView, settings, replayMode, replayError, writeReplayMode, editDefaults: () => openSheet({ kind: 'sessiondefaults' }), openHistory: () => chooseSection('history') }), sharedOverlay(sheet?.kind));
+  if (section === 'history') return frame(h(HistoryTab, { c, layout, sheet, openSheet, closeSheet, toast, actionsRef: actionsHistory, historyReader: historyPort, locked: screen !== 'browser' }), sharedOverlay(sheet?.kind));
   if (section === 'relay') return frame(h(RelayTab, { c, layout, snapshot: relay, error: relayError ?? (relayBusy ? 'An approval is being checked. Wait for its result.' : null), sheet, actionsRef: relayActions,
     managePayments: () => openSheet({ kind: 'settingmenu', title: 'Forget a remembered payment',
       items: relay.rememberedPayments.map(({ id, origin, entryId }) => ({ id, label: `${origin} · ${entryId}` })),
@@ -5723,7 +5859,7 @@ function BrokerTui({ initialVaultPath, initialSection, bus, sessionsBackend, fai
       lines: sectionBody.lines, top: sectionTop, footer: [T(c('mute'), fit(` ${sectionBody.detail}`, layout.cols - 2))],
       onScrollTo: setSectionTop,
       onFocus: () => {},
-      empty: EmptyState({ c, glyph: '⚙', title: sectionBody.title, line: 'Nothing to show yet.' }),
+      empty: EmptyState({ c, glyph: '*', title: sectionBody.title, line: 'Nothing to show yet.' }),
     });
     return frame(body, sharedOverlay(sheet?.kind));
   }
@@ -5834,7 +5970,7 @@ function BrokerTui({ initialVaultPath, initialSection, bus, sessionsBackend, fai
   } else if ((!listing || allEntries.length === 0) && category === 'personal') {
     empty = EmptyState({ c, glyph: '▭', title: 'Nothing in your wallet yet', line: 'Cards, bank accounts and crypto wallets live here.', actions: [h(Chip, { key: 'n', c, k: 'n', label: 'new record', run: newEntry })] });
   } else if ((!listing || allEntries.length === 0) && category === 'profiles') {
-    empty = EmptyState({ c, glyph: '☺', title: 'No profiles yet', line: 'One item per email, phone number or address, named as you know it.', actions: [h(Chip, { key: 'n', c, k: 'n', label: 'new item', run: newEntry })] });
+    empty = EmptyState({ c, glyph: '○', title: 'No profiles yet', line: 'One item per email, phone number or address, named as you know it.', actions: [h(Chip, { key: 'n', c, k: 'n', label: 'new item', run: newEntry })] });
   } else if (!listing || allEntries.length === 0) {
     empty = EmptyState({ c, glyph: '◇', title: 'Nothing here yet', line: 'Signups need an address — an identity is a good first entry.', actions: [h(Chip, { key: 'n', c, k: 'n', label: 'new entry', run: newEntry })] });
   } else if (searching) {
@@ -6999,14 +7135,14 @@ function BrokerTui({ initialVaultPath, initialSection, bus, sessionsBackend, fai
   return frame(body, overlay);
 }
 
-function App({ session, initialVaultPath, initialSection, createOAuthFlow, sessionsBackend, failuresPanel, relayPanel }) {
+function App({ session, initialVaultPath, initialSection, createOAuthFlow, sessionsBackend, historyReader, failuresPanel, relayPanel }) {
   // Layout cleanup runs synchronously inside Ink's unmount, after the
   // final frame is written — so the primary screen comes back only once
   // nothing else will draw on the alternate one (secrets stay out of
   // scrollback), on q, palette quit, and signal teardown alike.
   useLayoutEffect(() => () => session.restore(), [session]);
   return h(MouseLayer, { bus: session.bus },
-    h(BrokerTui, { initialVaultPath, initialSection, sessionsBackend, failuresPanel, relayPanel, bus: session.bus, ...(createOAuthFlow ? { createOAuthFlow } : {}) }));
+    h(BrokerTui, { initialVaultPath, initialSection, sessionsBackend, historyReader, failuresPanel, relayPanel, bus: session.bus, ...(createOAuthFlow ? { createOAuthFlow } : {}) }));
 }
 
 /**
@@ -7018,7 +7154,7 @@ function App({ session, initialVaultPath, initialSection, createOAuthFlow, sessi
  * `failuresPanel` the Engine › Failures reader, and `relayPanel` the shared Relay queue.
  */
 export async function runApcTui({
-  initialSection = 'broker', vaultPath, stdin = process.stdin, stdout = process.stdout, createOAuthFlow, sessionsBackend, failuresPanel, relayPanel,
+  initialSection = 'broker', vaultPath, stdin = process.stdin, stdout = process.stdout, createOAuthFlow, sessionsBackend, historyReader, failuresPanel, relayPanel,
 } = {}) {
   const binding = loadBinding();
   const resolved = vaultPath
@@ -7035,7 +7171,7 @@ export async function runApcTui({
   const onProcessExit = () => session.restore();
   process.once('exit', onProcessExit);
   try {
-    const instance = render(h(App, { session, initialVaultPath: resolved, initialSection, sessionsBackend, failuresPanel, relayPanel, createOAuthFlow: makeAccountFlow }), {
+    const instance = render(h(App, { session, initialVaultPath: resolved, initialSection, sessionsBackend, historyReader, failuresPanel, relayPanel, createOAuthFlow: makeAccountFlow }), {
       exitOnCtrlC: false,
       stdin: session.input,
       stdout,

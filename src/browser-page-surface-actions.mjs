@@ -13482,8 +13482,32 @@ export async function fillByLabel(page, input = {}, options = {}) {
         && ['list', 'both'].includes(typingField.autocomplete);
       const freeText = !freeTextShape ? false : async () => await target.evaluate(freeTextAutocompleteInput).catch(() => false)
         && !(await target.evaluate(tokenFieldState).catch(() => null));
+      const reResolvePicker = async ({ chosen }) => {
+        if (field.surface.scope !== page || typeof chosen !== 'string' || !chosen) return false;
+        const asked = field.surface.scope.evaluateHandle(gatherSurfaceFacts, { withElements: true, linkLimit: 200 });
+        const gathered = await within(asked, Math.min(1_500, remaining()), null).catch(() => null);
+        if (!gathered) { asked.then(late => late?.dispose?.()).catch(() => {}); return false; }
+        let next = null;
+        try {
+          const facts = await within(gathered.evaluate(result => result.facts), Math.min(1_000, remaining()), null).catch(() => null);
+          if (!facts || facts.fieldsCapped) return false;
+          const same = fresh => normalize(`${fresh?.label ?? ''}`) === normalize(`${field.label ?? ''}`)
+            && normalize(`${fresh?.group ?? ''}`) === normalize(`${field.group ?? ''}`);
+          const candidates = (facts.fields ?? []).map((fresh, index) => ({ fresh, index })).filter(item => same(item.fresh));
+          const selected = candidates.find(item => item.index === field.index) ?? (candidates.length === 1 ? candidates[0] : null);
+          if (!selected) return false;
+          next = await element({ handle: gathered }, 'fieldElements', selected.index, Date.now() + Math.min(1_000, remaining())).catch(() => null);
+          if (!next) return false;
+          const state = await next.evaluate(node => ({ value: 'value' in node ? `${node.value ?? ''}` : `${node.textContent ?? ''}` })).catch(() => null);
+          const live = await next.evaluate(comboboxList, { wanted: chosen }).catch(() => null);
+          return state?.value !== undefined && normalize(state.value) === normalize(chosen) && live?.listPresent !== true && live?.expanded !== true;
+        } finally {
+          await next?.dispose?.().catch(() => {});
+          await gathered.dispose?.().catch(() => {});
+        }
+      };
       const choice = input.typeOnly === true || editorDraft ? null : await chooseOption(page, target, input.value, remaining, optionPick,
-        { drawn, signal: input.signal, before: suggestionsBefore, offeredPick, freeText, deadlineAtMs,
+        { drawn, signal: input.signal, before: suggestionsBefore, offeredPick, freeText, deadlineAtMs, reResolve: reResolvePicker,
           meaning: selectMeaningStated({ label: field.label }), // (SELECTFILL01431: an option offered may be chosen by meaning)
           // FILTERFIX36 B4 begin
           ...(typeof filterFixActs === 'function' && filterFixActs() && typeof options?.readDocument === 'function' ? { filterFix: true } : {}),
@@ -15903,7 +15927,7 @@ const PLACE_LABEL = /\b(?:address|street|location|city|town|suburb|zip|postcode|
 // Answers null for a field that is no such combobox or opened no list (the
 // typed text stands), else { chosen, shown } or { chosen: null, options, matches }.
 export async function chooseOption(page, target, value, remaining, pick = undefined, { drawn = false, signal = null, before = null, offeredPick = null, freeText = false, deadlineAtMs = null,
-  fieldKey = null, press = pressOnce, listCue = false, shownBefore = null, meaning = undefined } = {}) {
+  fieldKey = null, press = pressOnce, listCue = false, shownBefore = null, meaning = undefined, reResolve = null } = {}) {
   // (freeText: false, or the caller's check of K23's shape, asked only at a refusal.)
   const freeTextHere = async () => (typeof freeText === 'function' ? await freeText() : freeText) === true;
   const semantics = await within(target.evaluate(pickerSemantics), Math.min(500, remaining()), null);
@@ -16098,6 +16122,9 @@ export async function chooseOption(page, target, value, remaining, pick = undefi
       const keyed = await pickerByKeys();
       if (keyed.entered !== true) return { ...await pickerFailed(keyed.reason), ...(pressed.activated ? {} : { press: pressed.reason }) };
       if (await pickerConfirm()) return { chosen, shown: true };
+      if (pressed.activated && typeof reResolve === 'function') {
+        try { if (await reResolve({ chosen, beforeValue, beforeText })) return { chosen, shown: true }; } catch { /* stale replacement remains unconfirmed */ }
+      }
       return pickerFailed('value_not_read');
     }
     if (!pressed.activated) return { chosen: null, shown: false, reason: pressed.reason, options: frozen(found.texts), fullTexts: rows ? undefined : found.fullTexts, matches: found.matches,
@@ -16142,6 +16169,9 @@ export async function chooseOption(page, target, value, remaining, pick = undefi
     const last = await within(target.evaluate(listRowFieldState, { finish: true, chosenText: rowText, otherTexts }), 500, null).catch(() => null);
     // Keep (b) bound to the evidence main actually counted in the confirming read, not recycled ordinal keys.
     if (shown) shown = rowPickConfirmation({ state: last, confirmed: confirmation }).shown;
+  }
+  if (!shown && typeof reResolve === 'function' && !rows) {
+    try { shown = (await reResolve({ chosen, beforeValue, beforeText })) === true; } catch { /* stale replacement remains unconfirmed */ }
   }
   if (rows && shown && fieldKey !== null) offeredFor(page).delete(fieldKey);
   return { chosen, shown, ...(identification ? { identification } : {}), ...(optionBefore?.multi === true ? { multi: true } : {}) };

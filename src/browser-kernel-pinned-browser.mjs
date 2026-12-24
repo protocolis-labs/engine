@@ -64,7 +64,7 @@ export function readChromeExecutableVersion(executablePath, {
       return CHROME_VERSION.test(version ?? '') ? version : null;
     }
     if (platform === 'win32') {
-      const found = readDirectory(path.win32.dirname(executablePath)).find(name => CHROME_VERSION.test(name));
+      const found = readDirectory(path.win32.dirname(executablePath)).map(name => /^(\d{1,4}\.\d{1,5}\.\d{1,6}\.\d{1,6})(?:\.manifest)?$/u.exec(name)?.[1]).find(Boolean);
       return found ?? null;
     }
     const output = `${run(executablePath, ['--version'], { encoding: 'utf8', timeout: 5_000,

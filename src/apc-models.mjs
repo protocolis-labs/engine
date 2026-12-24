@@ -436,6 +436,7 @@ function writeAll(fd, bytes, at = 0) {
 // system that has no such operation for folders (EINVAL, ENOTSUP) is not an error.
 const NO_FOLDER_SYNC = new Set(['EINVAL', 'ENOTSUP', 'EOPNOTSUPP', 'EISDIR', 'EBADF']);
 function syncFolder(dir) {
+  if (process.platform === 'win32') return;
   let fd;
   try { fd = fs.openSync(dir, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY); fs.fsyncSync(fd); }
   catch (error) { if (!NO_FOLDER_SYNC.has(error?.code)) throw error; }

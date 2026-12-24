@@ -26,6 +26,7 @@ import { fastStatus, fastConfig, fastProbe, DEFAULT_COMPACT_MODEL, OPENROUTER_CH
 import { listHandbackModels, cachedHandbackModels } from './apc-handback-models.mjs';
 import { gearsStatusLine, ENGINE_SETTINGS_TABLE } from './apc-settings-model.mjs';
 import { loadLogsSettings } from './apc-logs-settings.mjs';
+import { loadHistorySettings } from './apc-history-settings.mjs';
 import { TYPESAFE_SYSTEM_ONE_URL, APC_CLOUD_URL, OAUTH_DEFAULT_PROVIDERS } from './pure/apc-settings-schema.mjs';
 import { identityKernelRequest, readIdentityKernelStatus } from './apc-identity-kernel.mjs';
 import { IDLE_CHOICES, TRANSFER_MODE_CHOICES, REPLAY_CHOICES, REPLAY_AUTOMATIC_TEXT, SOBRIETY_CHOICES, PERSON_CHOICES, settingsSectionRows, FAST_MODE_CHOICES, ON_OFF_CHOICES, SETTLE_CHOICES, REPLIES_CHOICES, COOKIE_BANNER_CHOICES, WINDOW_GROW_CHOICES, CARD_FILL_CHOICES, cloudKeyBindingRow } from './apc-settings-model.mjs';
@@ -331,7 +332,7 @@ export function settingsView(options = {}) {
   };
   const keys = { transfer: 'broker.transferMode', 'site-binding': 'broker.siteBinding', pin: 'broker.pinSet',
     sobrietyPolicy: 'broker.sobrietyPolicy', sobrietyEscalation: 'broker.sobrietyEscalation' };
-  const rows = settingsSectionRows(settings, { ...options, fastKeySet, keySlots, facts, handbackModels: cachedHandbackModels(), proxyAuthSet, logs: loadLogsSettings(options) }).map(row => {
+  const rows = settingsSectionRows(settings, { ...options, fastKeySet, keySlots, facts, handbackModels: cachedHandbackModels(), proxyAuthSet, logs: loadLogsSettings(options), history: loadHistorySettings(options) }).map(row => {
     const key = row.key ?? keys[row.id];
     let current = key?.split('.').reduce((value, field) => value?.[field], settings);
     if (row.kind === 'readonly') return { ...row, key, choices: null };
@@ -503,6 +504,14 @@ async function vaultBody(req, limit) {
     req.on('error', reject);
     req.on('aborted', () => reject(failure(400, 'invalid_request', 'Request aborted.')));
   });
+}
+function localDateRange(date) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(String(date ?? ''));
+  if (!match) return null;
+  const start = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  if (!Number.isFinite(start.getTime())) return null;
+  const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 1);
+  return { since: start.toISOString(), until: end.toISOString() };
 }
 function errorStatus(error) {
   if (error.status) return error.status;
@@ -688,7 +697,7 @@ export async function startViewerApi({ env = process.env, backend = createSessio
     res.end(JSON.stringify(data));
   };
   const routes = {
-    '/v1/health': ['GET'], '/v1/crypto/argon2': ['POST'], '/v1/vault/recover': ['POST'], '/v1/sessions': ['GET'], '/v1/sessions/action': ['POST'], '/v1/sessions/view': ['POST'],
+    '/v1/health': ['GET'], '/v1/crypto/argon2': ['POST'], '/v1/vault/recover': ['POST'], '/v1/sessions': ['GET'], '/v1/history': ['GET'], '/v1/history/export': ['GET'], '/v1/sessions/action': ['POST'], '/v1/sessions/view': ['POST'],
     '/v1/site-profiles/draft': ['POST'], '/v1/site-profiles/reviewed-map': ['PUT', 'DELETE'],
     '/v1/site-profiles': ['GET'], '/v1/site-memory/forget': ['POST'], '/v1/procedures/forget': ['POST'], '/v1/accounts/sites': ['GET'],
     '/v1/accounts/order': ['GET'], '/v1/accounts/order/view': ['POST'], '/v1/accounts/order/move': ['POST'], '/v1/accounts/order/forget': ['POST'],
@@ -932,6 +941,53 @@ export async function startViewerApi({ env = process.env, backend = createSessio
           res.writeHead(304); res.end(); return;
         }
         return reply(res, 200, view);
+      }
+      if (route === '/v1/history' || route === '/v1/history/export') {
+        let readHistory, readHistoryAll, historyFolder, HISTORY_RESULT_VALUES;
+        try { ({ readHistory, readHistoryAll, historyFolder, HISTORY_RESULT_VALUES } = await import('./apc-history.mjs')); } catch { throw failure(501, 'history_unavailable', 'The history record is not available yet.'); }
+        if (typeof readHistory !== 'function' || typeof historyFolder !== 'function') throw failure(501, 'history_unavailable', 'The history record is not available yet.');
+        if (route === '/v1/history') {
+          const pageQuery = new URL(req.url, 'http://viewer').searchParams;
+          if ([...pageQuery.keys()].some(key => !['before', 'limit'].includes(key))) throw failure(400, 'invalid_request', 'History accepts only before and limit for paging.');
+          const page = {};
+          if (pageQuery.has('before')) page.before = pageQuery.get('before');
+          if (pageQuery.has('limit')) {
+            if (!/^[1-9]\d*$/u.test(pageQuery.get('limit') ?? '')) throw failure(400, 'invalid_request', 'History limit must be a positive integer.');
+            page.limit = Number(pageQuery.get('limit'));
+          }
+          return reply(res, 200, await readHistory({ dir: historyFolder({ env }), ...page }));
+        }
+        const query = new URL(req.url, 'http://viewer').searchParams;
+        const format = query.get('format');
+        if (!['html', 'csv', 'jsonl'].includes(format ?? '')) throw failure(400, 'invalid_request', 'History export needs format=html, csv, or jsonl.');
+        const filters = {};
+        for (const key of ['site', 'agent', 'session', 'result']) if (query.has(key)) filters[key] = query.get(key);
+        if (query.has('result') && (!HISTORY_RESULT_VALUES || !HISTORY_RESULT_VALUES.includes(filters.result)))
+          throw failure(400, 'invalid_request', `Unknown history result: ${filters.result}.`);
+        if (query.has('limit')) {
+          if (!/^[1-9]\d*$/u.test(query.get('limit') ?? '')) throw failure(400, 'invalid_request', 'History limit must be a positive integer.');
+          filters.limit = Number(query.get('limit'));
+        }
+        if (query.has('before')) filters.before = query.get('before');
+        if (query.get('writes') === 'true') filters.writes = true;
+        if (query.has('since')) filters.since = query.get('since');
+        if (query.has('until')) filters.until = query.get('until');
+        const date = query.get('date');
+        if (date) {
+          const range = localDateRange(date);
+          if (!range) throw failure(400, 'invalid_request', 'History date must be YYYY-MM-DD.');
+          filters.since = range.since; filters.until = range.until;
+        }
+        // The list and export use the same person-facing substring filters.
+        filters.siteMatch = 'contains'; filters.agentMatch = 'contains';
+        const result = typeof readHistoryAll === 'function'
+          ? readHistoryAll({ dir: historyFolder({ env }), ...filters })
+          : await readHistory({ dir: historyFolder({ env }), ...filters });
+        let historyExportText;
+        try { ({ historyExportText } = await import('./apc-history-cli.mjs')); } catch { throw failure(501, 'history_export_unavailable', 'History export is not available yet.'); }
+        if (typeof historyExportText !== 'function') throw failure(501, 'history_export_unavailable', 'History export is not available yet.');
+        const content = historyExportText(result, { format, ...filters });
+        return reply(res, 200, { content, filename: `history.${format}`, mime: format === 'html' ? 'text/html' : format === 'csv' ? 'text/csv' : 'application/x-ndjson' });
       }
       // PROFILES35 (the owner's Accounts page, 12 Nov): which websites sign in with which saved account, for the bound vault —
       // each link's origin, provider and the account entry's vault id; read-only, nothing secret.

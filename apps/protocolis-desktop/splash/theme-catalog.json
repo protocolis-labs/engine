@@ -1,4 +1,12 @@
 {
+  "pd": {
+    "background": "#121212",
+    "scheme": "dark"
+  },
+  "pl": {
+    "background": "#faf8f4",
+    "scheme": "light"
+  },
   "dark": {
     "background": "#1e1e1e",
     "scheme": "dark"
