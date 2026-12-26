@@ -14,6 +14,7 @@ pub enum Action {
     Minimize,
     ToggleMaximize,
     Close,
+    Quit,
 }
 
 #[tauri::command]
@@ -33,6 +34,11 @@ pub fn desktop_frame(
         Action::State => window.is_maximized(),
         Action::Minimize => window.minimize().map(|_| false),
         Action::Close => window.close().map(|_| false),
+        Action::Quit => state
+            .tx
+            .send(crate::Event::Quit)
+            .map(|_| false)
+            .map_err(|_| tauri::Error::WindowNotFound),
         Action::ToggleMaximize => {
             let maximized = window.is_maximized().map_err(|_| ())?;
             if maximized {

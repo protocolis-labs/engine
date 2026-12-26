@@ -1,4 +1,5 @@
 //! Small native mirror of the appearance preference, independent of vault data.
+use crate::system_look::Look;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -18,6 +19,9 @@ pub const PAIRS: [[&str; 2]; 7] = [
     ["dc", "hc"],
 ];
 
+/// Protocolis dark or light, whichever the computer uses, in the desktop's own colours where it has them.
+pub const SYSTEM: &str = "sys";
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Appearance {
@@ -36,7 +40,7 @@ impl Default for Appearance {
 
 impl Appearance {
     pub fn checked(theme: String, auto_switch_theme: bool) -> Result<Self, String> {
-        if !PAIRS.iter().flatten().any(|id| *id == theme) {
+        if theme != SYSTEM && !PAIRS.iter().flatten().any(|id| *id == theme) {
             return Err("Unknown appearance theme.".into());
         }
         Ok(Self {
@@ -46,6 +50,9 @@ impl Appearance {
     }
 
     pub fn resolved(&self, system_dark: bool) -> &str {
+        if self.theme == SYSTEM {
+            return PAIRS[0][usize::from(!system_dark)];
+        }
         if self.auto_switch_theme {
             if let Some(pair) = PAIRS
                 .iter()
@@ -57,7 +64,10 @@ impl Appearance {
         &self.theme
     }
 
-    pub fn background(&self, system_dark: bool) -> Color {
+    pub fn background(&self, system_dark: bool, look: Option<&Look>) -> Color {
+        if let Some(look) = look.filter(|_| self.theme == SYSTEM) {
+            return look.color();
+        }
         CATALOG[self.resolved(system_dark)].color()
     }
 
@@ -189,6 +199,8 @@ mod tests {
                 assert_eq!(automatic.theme, id);
             }
         }
+        let system = Appearance::checked(SYSTEM.into(), false).unwrap();
+        assert_eq!((system.resolved(true), system.resolved(false)), ("pd", "pl"));
         assert!(Appearance::checked("unknown".into(), false).is_err());
     }
     #[test]
@@ -199,7 +211,7 @@ mod tests {
         assert!(parse_catalog(&source.replace("#002b36", "#gggggg")).is_err());
         assert!(parse_catalog(&source.replace("\"sd\"", "\"unknown\"")).is_err());
         assert_eq!(
-            Appearance::default().background(false),
+            Appearance::default().background(false, None),
             Color(18, 18, 18, 255)
         );
     }

@@ -9,7 +9,7 @@ export const GRAPHICAL_DEFAULTS = Object.freeze({
   interfaceMode: 'classic',
   hideEmptyFields: false, useGroupIconForEntries: false, largeListIcons: false,
 });
-const themes = ['pd', 'pl', 'dark', 'light', 'sd', 'sl', 'fb', 'bl', 'db', 'lb', 'te', 'lt', 'dc', 'hc'];
+const themes = ['pd', 'pl', 'dark', 'light', 'sd', 'sl', 'fb', 'bl', 'db', 'lb', 'te', 'lt', 'dc', 'hc', 'sys'];
 export function graphicalPatch(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid graphical settings.');
   const out = {};

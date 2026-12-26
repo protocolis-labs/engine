@@ -82,6 +82,13 @@
             }).catch(() => {});
         });
 
+        // On Linux closing hides the window and leaves the app running; Ctrl+Q leaves. On Windows both leave.
+        window.addEventListener('keydown', event => {
+            if (!event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || event.key.toLowerCase() !== 'q') return;
+            event.preventDefault();
+            action('quit').catch(() => {});
+        });
+
         // WebKitGTK exposes the editor Undo command but does not bind Ctrl+Z itself.
         // Let the page (including its unlock guard) and any native binding handle it first.
         if (navigator.platform.startsWith('Linux')) {

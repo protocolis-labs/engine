@@ -24,6 +24,10 @@ impl CloseGate {
         self.pending = None;
     }
 
+    pub fn waiting(&self) -> bool {
+        self.pending.is_some()
+    }
+
     pub fn begin(&mut self, now: u64) -> Option<String> {
         if self.pending.is_some() {
             return None;

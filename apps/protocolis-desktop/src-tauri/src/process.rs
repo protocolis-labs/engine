@@ -191,6 +191,8 @@ pub enum Event {
     Start,
     TermsAgreed(Box<crate::terms::Review>),
     Quit,
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    Hide,
     CloseReady(String, bool),
     Line(u64, bool, String),
 }

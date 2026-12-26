@@ -7,7 +7,12 @@ npm install -g @protocolis/engine
 apc desktop
 ```
 
-Use Node.js 24 or 26 on a supported desktop platform. Run the command as the user who owns the local settings and vault. The window checks the engine terms before opening the viewer. If required, review both documents and choose whether to agree, save a copy or decline and quit. Unlock the vault when prompted. Closing the window asks the viewer to finish saving before stopping its child process.
+Use Node.js 24 or 26 on a supported desktop platform. Run the command as the user who owns the local settings and vault. The window checks the engine terms before opening the viewer. If required, review both documents and choose whether to agree, save a copy or decline and quit. Unlock the vault when prompted. Closing the window first asks the viewer to finish saving.
+
+- **Linux:** closing then hides the window. The app and an open vault keep running, and auto-lock still applies. Run `apc desktop` again to show the same window. Press Ctrl+Q to quit, for example before updating.
+- **Windows and macOS:** closing quits the app and stops its viewer.
+
+With the theme **System**, Protocolis is dark or light as the computer is. On Linux it also takes the desktop's own colours from its GTK theme.
 
 ## Requirements
 

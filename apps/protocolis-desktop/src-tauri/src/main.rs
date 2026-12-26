@@ -6,6 +6,7 @@ mod core;
 mod frame;
 mod prefs;
 mod process;
+mod system_look;
 mod terms;
 use appearance::Appearance;
 use close::{valid_ack_source, CloseGate, CloseResult};
@@ -32,6 +33,7 @@ struct Shared {
     origin: Mutex<Option<Url>>,
     review: Mutex<Option<terms::Review>>,
     appearance: Mutex<(Option<PathBuf>, Appearance)>,
+    look: Mutex<Option<system_look::Look>>,
     prefs: Mutex<prefs::Store>,
     failed: AtomicBool,
     finishing: AtomicBool,
@@ -106,7 +108,11 @@ fn remember_theme(
     let dark = window
         .theme()
         .is_ok_and(|theme| theme == tauri::Theme::Dark);
-    let _ = window.set_background_color(Some(saved.1.background(dark)));
+    let _ = window.set_background_color(Some(
+        saved
+            .1
+            .background(dark, state.look.lock().unwrap().as_ref()),
+    ));
     Ok(())
 }
 
@@ -134,8 +140,18 @@ fn remember_preferences(
     }
 }
 
+/// The desktop's colours without glass: a see-through window is drawn blank by WebKitGTK's software path, which main()
+/// chooses.
+fn solid(look: Option<system_look::Look>) -> Option<system_look::Look> {
+    look.map(|mut look| {
+        look.glass = None;
+        look
+    })
+}
+
 fn show_close_blocked(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
         let _ = window.eval(include_str!("close-blocked.js"));
     }
 }
@@ -209,6 +225,9 @@ fn controller(
     let mut running: Option<Running> = None;
     let mut generation = 0;
     let mut close = CloseGate::default();
+    // What the pending save is for: hiding the window, or leaving. A Quit asked for while hiding follows it.
+    let mut hiding = false;
+    let mut quit_next = false;
     let clock = Instant::now();
     let now = || clock.elapsed().as_millis() as u64;
     let _ = shared.tx.send(Event::Start);
@@ -258,11 +277,38 @@ fn controller(
                     }
                 }
             }
+            // Closing the window on Linux keeps the app, its viewer and an open vault running behind it; auto-lock
+            // still applies. The next launch shows the same window. Before the viewer is up, closing leaves.
+            Ok(Event::Hide) => {
+                let window = app.get_webview_window("main");
+                let up = running.as_ref().is_some_and(|run| run.ready)
+                    && window
+                        .as_ref()
+                        .is_some_and(|w| w.url().is_ok_and(|url| !splash_url(&url)));
+                if !up {
+                    let _ = shared.tx.send(Event::Quit);
+                } else if let Some(id) = close.begin(now()) {
+                    hiding = true;
+                    let script = include_str!("prepare-hide.js").replace(
+                        "__PROTOCOLIS_CLOSE_REQUEST__",
+                        &serde_json::to_string(&id).unwrap(),
+                    );
+                    if !window.is_some_and(|w| w.eval(script).is_ok()) {
+                        close.cancel();
+                        show_close_blocked(&app);
+                    }
+                }
+            }
             Ok(Event::Quit) => {
                 if running.as_ref().is_none_or(|run| !run.ready) {
                     break;
                 }
+                if hiding && close.waiting() {
+                    quit_next = true;
+                    continue;
+                }
                 if let Some(id) = close.begin(now()) {
+                    hiding = false;
                     let script = include_str!("prepare-close.js").replace(
                         "__PROTOCOLIS_CLOSE_REQUEST__",
                         &serde_json::to_string(&id).unwrap(),
@@ -277,14 +323,25 @@ fn controller(
                 }
             }
             Ok(Event::CloseReady(id, ok)) => match close.acknowledge(&id, ok, now()) {
+                CloseResult::Finish if hiding => {
+                    if std::mem::take(&mut quit_next) {
+                        let _ = shared.tx.send(Event::Quit);
+                    } else if let Some(window) = app.get_webview_window("main") {
+                        let _ = window.hide();
+                    }
+                }
                 CloseResult::Finish => break,
-                CloseResult::KeepOpen => show_close_blocked(&app),
+                CloseResult::KeepOpen => {
+                    quit_next = false;
+                    show_close_blocked(&app);
+                }
                 CloseResult::Ignored => {}
             },
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
             _ => {}
         }
         if close.expire(now()) {
+            quit_next = false;
             show_close_blocked(&app);
         }
         if let Some(run) = running.as_mut() {
@@ -331,6 +388,7 @@ fn main() {
         origin: Mutex::new(None),
         review: Mutex::new(None),
         appearance: Mutex::new((None, Appearance::default())),
+        look: Mutex::new(None),
         prefs: Mutex::new(prefs::Store::memory(prefs::LOCAL_KEYS)),
         failed: AtomicBool::new(false),
         finishing: AtomicBool::new(false),
@@ -346,6 +404,10 @@ fn main() {
         .manage(shared.clone())
         .invoke_handler(tauri::generate_handler![frame::desktop_frame,terms::desktop_terms,reveal_vault,close_ready,remember_theme,remember_preferences])
         .setup(move |app| {
+            #[cfg(target_os = "linux")]
+            system_look::repair_text_size();
+            let look = solid(system_look::read());
+            *setup_state.look.lock().unwrap() = look.clone();
             let config = app.path().app_config_dir()?;
             let appearance_file = appearance::settings_file(false, None, Some(config.clone()));
             let preference = appearance::load(appearance_file.as_deref());
@@ -364,8 +426,9 @@ fn main() {
                     // Resolve the OS appearance before revealing the native window.
                     .visible(false)
                     .focused(false)
-                    .background_color(preference.background(false))
+                    .background_color(preference.background(false, look.as_ref()))
                     .initialization_script(preference.script())
+                    .initialization_script(system_look::script(look.as_ref()))
                     .initialization_script(preferences_script)
                     .initialization_script("if (location.protocol === 'http:' && location.hostname === '127.0.0.1') window.__protocolisWindowLifecycle=1;")
                     .devtools(false)
@@ -405,6 +468,11 @@ fn main() {
                     })
                     .on_download(|_, _| false)
                     .on_page_load(move |window, payload| {
+                        // The start-up scripts are as old as the window. A page loaded later gets today's colours.
+                        if matches!(payload.event(), PageLoadEvent::Finished) {
+                            let look = system_look::script(page_state.look.lock().unwrap().as_ref());
+                            let _ = window.eval(look + "window.dispatchEvent(new Event('protocolis-system-look'));");
+                        }
                         if matches!(payload.event(), PageLoadEvent::Finished)
                             && splash_url(payload.url())
                         {
@@ -443,7 +511,25 @@ fn main() {
                 }
             }
             let dark = window.theme().is_ok_and(|theme| theme == tauri::Theme::Dark);
-            window.set_background_color(Some(preference.background(dark)))?;
+            window.set_background_color(Some(preference.background(dark, look.as_ref())))?;
+            #[cfg(target_os = "linux")]
+            {
+                let (state, window) = (setup_state.clone(), window.clone());
+                system_look::watch(move |look| {
+                    let look = solid(look);
+                    if *state.look.lock().unwrap() == look {
+                        return;
+                    }
+                    let _ = window.eval(
+                        system_look::script(look.as_ref())
+                            + "window.__protocolisApplyAppearance?.();window.dispatchEvent(new Event('protocolis-system-look'));",
+                    );
+                    let dark = window.theme().is_ok_and(|theme| theme == tauri::Theme::Dark);
+                    let color = state.appearance.lock().unwrap().1.background(dark, look.as_ref());
+                    let _ = window.set_background_color(Some(color));
+                    *state.look.lock().unwrap() = look;
+                });
+            }
             window.show()?;
             window.set_focus()?;
             let bridge = app.path().resolve(
@@ -472,7 +558,11 @@ fn main() {
             ..
         } if !shared.finishing.load(Ordering::SeqCst) => {
             api.prevent_close();
-            let _ = shared.tx.send(Event::Quit);
+            let _ = shared.tx.send(if cfg!(target_os = "linux") {
+                Event::Hide
+            } else {
+                Event::Quit
+            });
         }
         RunEvent::ExitRequested { api, .. } if !shared.finishing.load(Ordering::SeqCst) => {
             api.prevent_exit();

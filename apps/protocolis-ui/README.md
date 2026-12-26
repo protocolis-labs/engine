@@ -18,7 +18,12 @@ selected automatically; enter its master password and press Enter. A bound key
 file is fetched automatically when unlocking. Other files, new vaults, demo and
 storage providers remain available as text links. Sessions, Engine and Relay work without an
 open vault. Switching tabs preserves the vault and its current view.
-Use Option+1/2/3/4 on macOS or Alt+1/2/3/4 elsewhere to switch tabs.
+Use Option+1/2/3 on macOS or Alt+1/2/3 elsewhere to switch between Broker, Relay and Sessions; the next number opens
+Settings › Engine and speed. History is the last item in the menu of Sessions. **Import passwords** is under Vaults, and
+under Vault in Settings.
+
+The theme **System** (`sys`) is Protocolis dark or light, whichever the computer uses. In the Linux desktop window it takes
+the desktop's own colours from its GTK theme and follows a change at once.
 
 The viewer serves the committed `dist/`; Bun is needed only to rebuild:
 
