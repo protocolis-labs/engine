@@ -687,8 +687,8 @@ export function compactSettings(value) {
   }
   for (const group of ['presentation', 'verification']) {
     if (!engine[group]) continue;
-    // Explicit settle on is an override; only arrival motion still compacts on to absent.
-    for (const key of Object.keys(engine[group])) if (group === 'presentation' && ((key === 'arrivalMotion' && engine[group][key] === 'on') || (key === 'navigationRanker' && engine[group][key] === 'off') || (key === 'windowGrow' && engine[group][key] === WINDOW_GROW_DEFAULT))) delete engine[group][key];
+    // Explicit settle on is an override, and so is arrival motion's, off by default since 1.0.23: a choice made is kept as it is.
+    for (const key of Object.keys(engine[group])) if (group === 'presentation' && ((key === 'navigationRanker' && engine[group][key] === 'off') || (key === 'windowGrow' && engine[group][key] === WINDOW_GROW_DEFAULT))) delete engine[group][key];
     if (!Object.keys(engine[group]).length) delete engine[group];
   }
   if (engine.sites?.length === 0) delete engine.sites;

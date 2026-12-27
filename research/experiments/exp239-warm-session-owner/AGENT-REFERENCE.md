@@ -2091,9 +2091,8 @@ APC's time for a request (`--verbose` prints it): describe 10–60 ms, extract a
 fill and check 20–60 ms, a picker's fill 150–300 ms (its list), a calendar's day 0.2–0.7 s (~0.15 s
 more per month it moves; a box that opens nothing ~3 s: pressed a second time in case the page is
 still waking), a click 0.3–1 s (it waits for what
-the click started), a scroll that loads more 1–2 s. The first action right after `navigate` on a new
-site may wait up to ~1.5 s for the arrival gesture (pointer and scroll motion a person's first
-moments make); think time between navigate and your first action absorbs it.
+the click started), a scroll that loads more 1–2 s. A person can turn arrival motion on (pointer and
+scroll motion on a site's first page; off by default): the first action there then waits up to ~1.5 s for it.
 
 Optional setup: `apc setup hooks --host HOST --dry-run` previews the hostfacts adapter;
 remove `--dry-run` to install explicitly, use `--uninstall` to remove its entries,

@@ -6269,6 +6269,7 @@ async function navigateAndWarm(url, { gateOwned = false, loadWaitMs = 8_000, ref
   // blank page re-enters.
   kernel.lastTopLevelUrl = url;
   kernel.blankSinceRecovery = false;
+  delete kernel.thinWaitedAt;
   // A navigation saves the jar at once, as the navigate op always did — for a
   // flow's start too.
   void saveCookieState();
@@ -13038,8 +13039,13 @@ async function handle(command, { brokerPermit = null, searchTyping = false } = {
       const readyBound = opSettleMs(4_000);
       // (H15: the read again comes after this wait: it leaves that read its floor, OP_BEFORE_WORK_RESERVE_MS; typeof: a
       // sandbox without the module's names waits as before.)
-      const readyBy = from === undefined && text.replace(/\s+/gu, ' ').trim().length < 200 && readEngineSwitch('verification', 'settleWaits') === 'on' ? opSpare(readyBound, typeof OP_BEFORE_WORK_RESERVE_MS === 'number' ? { reserveMs: OP_BEFORE_WORK_RESERVE_MS } : undefined) : null;
+      // (1.0.23: with settle waits off, a page that is still loading, or being replaced by the site, is waited for all the same,
+      // once for an address: a page that stays short is not waited for at every read.)
+      const stillComing = ['pending', 'unknown'].includes(runtime.loadState?.()) && kernel.thinWaitedAt !== `${kernel.epoch} ${runtime.currentAddress?.()}`;
+      const readyBy = from === undefined && text.replace(/\s+/gu, ' ').trim().length < 200 && (readEngineSwitch('verification', 'settleWaits') === 'on' || stillComing) ? opSpare(readyBound, typeof OP_BEFORE_WORK_RESERVE_MS === 'number' ? { reserveMs: OP_BEFORE_WORK_RESERVE_MS } : undefined) : null;
       if (readyBy !== null) {
+        const readAddress = runtime.currentAddress?.();
+        kernel.thinWaitedAt = `${kernel.epoch} ${readAddress}`;
         const back = opPhase('settle');
         opNoteSettle(await runtime.waitForReadiness({ quietMs: 400, domCeilingMs: Math.min(1_500, readyBound),
           networkCeilingMs: Math.min(3_000, readyBound), deadlineAtMs: readyBy, ...opSignalOf(), waitKind: 'read-thin' }).catch(() => null));
@@ -13051,6 +13057,15 @@ async function handle(command, { brokerPermit = null, searchTyping = false } = {
         }
         const retry = againInput === null ? null : await runtime.readVisibleText(againInput).catch(() => null);
         if (retry && retry.text.length > text.length) { chosen = retry; text = retry.text; scope = retry.scope; }
+        // (The site put another page in its place meanwhile, and that one is still coming: waited for once more, briefly.)
+        const cameLate = runtime.currentAddress?.() !== readAddress;
+        if (againInput !== null && text.replace(/\s+/gu, ' ').trim().length < 200 && cameLate && opLeft() > 6_000) {
+          const quickMs = opSettleMs(2_000);
+          await runtime.waitForReadiness({ quietMs: 400, domCeilingMs: Math.min(1_500, quickMs), networkCeilingMs: quickMs,
+            deadlineAtMs: opSpare(quickMs), ...opSignalOf(), waitKind: 'read-thin' }).catch(() => null);
+          const last = await runtime.readVisibleText(readInput()).catch(() => null);
+          if (last && last.text.length > text.length) { chosen = last; text = last.text; scope = last.scope; }
+        }
       }
       // Keep the full reply as the delivery oracle. Ordering must not exchange any of its bytes for later
       // content: if leading with main changes that reply, leave it whole instead of making a lossy pointer.

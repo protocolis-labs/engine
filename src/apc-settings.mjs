@@ -931,11 +931,14 @@ export function readEngineSwitch(group, name, options = {}) {
     catch { value = 'on'; } // Unreadable settings retain main's conservative behavior.
     return resolveSettleWaits(value, options);
   }
+  // (1.0.23: arrival motion is off unless a person turned it on. A bot check still gets its own motion from the challenge gate.)
+  const motion = group === 'presentation' && name === 'arrivalMotion';
   try {
-    const engine = loadEngineSettings(options).engine, value = engine[group]?.[name] === 'off' ? 'off' : 'on';
+    const engine = loadEngineSettings(options).engine, chosen = engine[group]?.[name];
+    const value = motion ? (chosen === 'on' ? 'on' : 'off') : chosen === 'off' ? 'off' : 'on';
     // STEALTHSWITCH1612: arrival motion is off while the person has stealth features off.
     return group === 'presentation' ? presentationSwitchWithStealth(name, value, stealthMode(engine)) : value;
-  } catch { return 'on'; }
+  } catch { return motion ? 'off' : 'on'; }
 }
 // ADAPTIVE30 (31 Oct 2026): how replies are sized — "full" (the default) or "adaptive" (engine.replies). APC_REPLIES in
 // the owner's environment wins (a test, a measurement); a settings file that cannot be read means full.
