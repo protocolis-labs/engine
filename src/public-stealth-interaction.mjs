@@ -500,7 +500,11 @@ export async function startTunnelProxy({ hosts = createHostPolicy(), hostLog = p
         return;
       }
       if (target.protocol !== 'http:' || !['127.0.0.1', '[::1]'].includes(target.hostname)) {
-        response.destroy();
+        if (target.protocol === 'http:') {
+          const body = 'APC cannot open plain http:// pages here. Use an https:// address if the site supports it.';
+          response.writeHead(426, { 'content-type': 'text/plain; charset=utf-8', 'content-length': Buffer.byteLength(body), connection: 'close' });
+          response.end(body);
+        } else response.destroy();
         return;
       }
       const headers = { ...request.headers, host: target.host };
