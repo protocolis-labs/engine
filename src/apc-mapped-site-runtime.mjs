@@ -1,0 +1,1653 @@
+// Mapped sites: APC runs pre-mapped sites without a browser. A person installs a site map
+// (src/pure/site-map.mjs); this runtime signs in with the vault's values over plain HTTP, keeps the session (cookies,
+// captured tokens) encrypted in its own custody, and runs the map's named operations. A caller names a site, a login,
+// an operation and its inputs, and gets back a typed outcome and the result. No credential, cookie, token or sign-in
+// body is ever in a result, an error or the audit.
+//
+// Custody: one record per site and login, AES-256-GCM under a key this runtime keeps 0600 beside it, written with
+// rename. One operation at a time per login (a lock file). Sign-in attempts, operation counts and latched stops are kept
+// in the same record, so a ceiling holds whoever calls.
+import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, unlinkSync,
+  writeFileSync, writeSync, appendFileSync, chmodSync } from 'node:fs';
+import path from 'node:path';
+
+import { LATCHED_OUTCOMES, checkOperationInput, checkSiteMap, getPath, insideWindow, localDay, matches, parsePath, renderJson,
+  renderString, setPath, siteMapDigest, siteMapSummary, unmet, SiteInputError, SiteMapError } from './pure/mapped-site.mjs';
+import { SiteTransportError, createJar, exchange, jarCookieCount, jarHas, jarValue, cookieValues, serializeJar } from './apc-mapped-site-http.mjs';
+import { Cookie } from 'tough-cookie';
+import { maskSecrets, secretForms, unsafeEnvironment } from './apc-credentials-http.mjs';
+import { answerMatchesShape } from './apc-auto-map.mjs';
+import { listRecords, readRecord, writeRecord } from './apc-auto-map-store.mjs';
+
+const RECORD_VERSION = 1;
+const PENDING_LIFETIME_MS = 10 * 60_000;
+// A held lock is refreshed every LOCK_BEAT_MS; one not refreshed for LOCK_STALE_MS (its holder died or hung) is taken over.
+const LOCK_BEAT_MS = 15_000;
+const LOCK_STALE_MS = 90_000;
+const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
+const WRITE_ATTEMPT_LIFETIME_MS = 24 * HOUR_MS;
+const SITE_RE = /^[a-z0-9][a-z0-9-]{0,62}$/u;
+
+export class SiteRuntimeError extends Error {
+  constructor(code, message) { super(message); this.name = 'SiteRuntimeError'; this.code = code; }
+}
+/** A stop with a typed outcome, raised inside a run and turned into a value-free result. */
+class Stop extends Error {
+  constructor(outcome, { reason = null, step = null, status = null, sent = null, latch = false, by = null } = {}) {
+    super(outcome);
+    this.outcome = outcome;
+    // Who decided: 'site' (its answer matched a rule or missed an expectation), 'apc' (APC refused before or without
+    // sending: release gates, ceilings, latches, the map's bounds) or 'network' (no answer arrived).
+    this.by = by;
+    this.latch = latch || LATCHED_OUTCOMES.includes(outcome);
+    this.reason = reason;
+    this.step = step;
+    this.status = status;
+    this.sent = sent;
+  }
+}
+const loginKey = login => createHash('sha256').update(String(login)).digest('hex').slice(0, 16);
+const learnedSessionDigest = map => createHash('sha256').update(JSON.stringify({ schema: map.schema, site: map.site, origins: map.origins, credential: map.credential,
+  binding: map.binding, userAgent: map.userAgent, headers: map.headers, limits: map.limits, signIn: map.signIn, session: map.session })).digest('hex');
+// A challenge latches only where a map's rule asked for it (`explicit`). A challenge latch a record
+// still carries from before that rule is not a stop any more.
+const heldLatch = record => (record.latch && !(record.latch.outcome === 'challenge' && record.latch.explicit !== true) ? record.latch : null);
+const latchOf = (outcome, fields) => ({ outcome, ...fields, ...(outcome === 'challenge' ? { explicit: true } : {}) });
+const statusClass = status => Number.isInteger(status) ? `${Math.floor(status / 100)}xx` : null;
+const adoptionReasonClass = (outcome, reason) => outcome === 'unexpected_page' && /^probe:403(?::|$)/u.test(reason ?? '') ? 'browser_required'
+  : outcome === 'unexpected_page' && /^expected_/u.test(reason ?? '') ? 'session_check_failed'
+    : outcome === 'unavailable' && /^engine_rule:5xx/u.test(reason ?? '') ? 'upstream_unavailable' : null;
+const sleepFor = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+function writeAtomic(file, data, mode = 0o600) {
+  const temporary = `${file}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
+  const fd = openSync(temporary, 'wx', mode);
+  try { writeSync(fd, data); fsyncSync(fd); } finally { closeSync(fd); }
+  renameSync(temporary, file);
+}
+
+/**
+ * credentials: { describe(login) -> { revision } ; release(login, label, url) -> string }. release is called only for a
+ * request to one of the map's credential origins, right before that request is built; it may refuse by throwing an
+ * error with a `code` (the vault's gates). Nothing it returns is kept after the run.
+ */
+export function createSiteRuntime({ stateDir, credentials = null, fetchImpl = undefined, now = () => Date.now(),
+  sleep = sleepFor, environment = process.env, lockWaitMs = 120_000 } = {}) {
+  if (typeof stateDir !== 'string' || !path.isAbsolute(stateDir)) throw new SiteRuntimeError('usage', 'stateDir is an absolute path');
+  const mapsDir = path.join(stateDir, 'maps');
+  const sessionsDir = path.join(stateDir, 'sessions');
+  const ensureDirs = () => { for (const dir of [stateDir, mapsDir, sessionsDir]) { mkdirSync(dir, { recursive: true, mode: 0o700 }); chmodSync(dir, 0o700); } };
+
+  // ------------------------------------------------------------------------------------------- the custody key
+  let key = null;
+  function custodyKey() {
+    if (key) return key;
+    ensureDirs();
+    const file = path.join(stateDir, 'custody.key');
+    if (!existsSync(file)) {
+      try { const fd = openSync(file, 'wx', 0o600); try { writeSync(fd, randomBytes(32)); fsyncSync(fd); } finally { closeSync(fd); } }
+      catch (error) { if (error?.code !== 'EEXIST') throw error; }
+    }
+    const stat = statSync(file);
+    if ((stat.mode & 0o077) !== 0) throw new SiteRuntimeError('custody_key_exposed', 'the custody key is readable by others; nothing was read');
+    key = readFileSync(file);
+    if (key.length !== 32) throw new SiteRuntimeError('custody_key_invalid', 'the custody key is damaged');
+    return key;
+  }
+  const sessionFile = (site, login) => path.join(sessionsDir, `${site}~${loginKey(login)}.session`);
+  function emptyRecord(site, login) {
+    return { v: RECORD_VERSION, site, login, mapSha256: null, state: 'signed_out', jar: null, vars: {}, secrets: {},
+      signedInAt: null, expiresAt: null, signIns: [], latch: null, pending: null, operations: {}, lastRequestAt: 0 };
+  }
+  function loadRecord(site, login) {
+    const file = sessionFile(site, login);
+    if (!existsSync(file)) return emptyRecord(site, login);
+    try {
+      const envelope = JSON.parse(readFileSync(file, 'utf8'));
+      const decipher = createDecipheriv('aes-256-gcm', custodyKey(), Buffer.from(envelope.iv, 'base64'));
+      decipher.setAAD(Buffer.from(`${site}~${loginKey(login)}`));
+      decipher.setAuthTag(Buffer.from(envelope.tag, 'base64'));
+      const record = JSON.parse(Buffer.concat([decipher.update(Buffer.from(envelope.data, 'base64')), decipher.final()]).toString('utf8'));
+      if (record.v !== RECORD_VERSION || record.site !== site || record.login !== login) throw new Error('mismatch');
+      return { ...emptyRecord(site, login), ...record };
+    } catch {
+      // A record that cannot be opened is a lost session, not a lost latch: keep the stop until a person clears it.
+      return { ...emptyRecord(site, login), latch: { outcome: 'unexpected_page', reason: 'session_record_unreadable', at: now() } };
+    }
+  }
+  // The locks this process holds, by session file: a run whose lock was taken over (it paused past the stale time)
+  // sends and saves nothing more.
+  const held = new Map();
+  const stillHeld = (site, login) => { const check = held.get(sessionFile(site, login)); return !check || check(); };
+  function saveRecord(record) {
+    if (!stillHeld(record.site, record.login)) throw new Stop('budget', { reason: 'lock_lost', by: 'apc' });
+    ensureDirs();
+    const iv = randomBytes(12);
+    const cipher = createCipheriv('aes-256-gcm', custodyKey(), iv);
+    cipher.setAAD(Buffer.from(`${record.site}~${loginKey(record.login)}`));
+    const data = Buffer.concat([cipher.update(JSON.stringify(record), 'utf8'), cipher.final()]);
+    writeAtomic(sessionFile(record.site, record.login), JSON.stringify({ v: RECORD_VERSION, iv: iv.toString('base64'),
+      tag: cipher.getAuthTag().toString('base64'), data: data.toString('base64') }));
+  }
+  async function withLock(site, login, work) {
+    ensureDirs();
+    const file = `${sessionFile(site, login)}.lock`;
+    const started = now();
+    const token = randomBytes(8).toString('hex');
+    const mine = () => { try { return readFileSync(file, 'utf8').split(' ')[2] === token; } catch { return false; } };
+    for (;;) {
+      try {
+        const fd = openSync(file, 'wx', 0o600);
+        try { writeSync(fd, `${process.pid} ${now()} ${token}`); } finally { closeSync(fd); }
+        break;
+      } catch (error) {
+        if (error?.code !== 'EEXIST') throw error;
+        let stale = false;
+        try {
+          const [pid, at] = readFileSync(file, 'utf8').split(' ').map(Number);
+          if (!Number.isInteger(pid) || now() - at > LOCK_STALE_MS) stale = true;
+          else { try { process.kill(pid, 0); } catch (probe) { stale = probe?.code === 'ESRCH'; } }
+        } catch { stale = true; }
+        if (stale) { try { unlinkSync(file); } catch { /* another caller took it */ } continue; }
+        if (now() - started >= lockWaitMs) throw new Stop('budget', { reason: 'login_busy', by: 'apc' });
+        await sleep(200);
+      }
+    }
+    // The holder keeps the lock fresh for as long as it works, however long a run takes; it refreshes
+    // and removes only its own lock, so a holder that lost it (paused past the stale time) never touches the next one's.
+    const beat = setInterval(() => { if (mine()) { try { writeFileSync(file, `${process.pid} ${now()} ${token}`, { mode: 0o600 }); } catch { /* next taker checks */ } } else clearInterval(beat); }, LOCK_BEAT_MS);
+    beat.unref?.();
+    held.set(sessionFile(site, login), mine);
+    try { return await work(); } finally {
+      clearInterval(beat);
+      held.delete(sessionFile(site, login));
+      if (mine()) { try { unlinkSync(file); } catch { /* gone */ } }
+    }
+  }
+
+  // ------------------------------------------------------------------------------------------- maps
+  const mapFile = site => path.join(mapsDir, `${site}.json`);
+  const canonicalInput = value => (Array.isArray(value) ? `[${value.map(canonicalInput).join(',')}]`
+    : value !== null && typeof value === 'object' ? `{${Object.keys(value).sort().map(name => `${JSON.stringify(name)}:${canonicalInput(value[name])}`).join(',')}}`
+      : JSON.stringify(value) ?? 'null');
+  const agentWriteGuardFile = (site, login, operation, input) => path.join(stateDir, 'agent-write-guards',
+    `${createHash('sha256').update(`${site}~${loginKey(login)}~${operation}~${canonicalInput(input)}`).digest('hex')}.json`);
+  const guardAlive = pid => {
+    if (!Number.isInteger(pid) || pid <= 0) return false;
+    try { process.kill(pid, 0); return true; } catch (error) { return error?.code !== 'ESRCH'; }
+  };
+  function readAgentWriteNote(file) {
+    let raw;
+    try { raw = readFileSync(file, 'utf8'); }
+    catch (error) { return error?.code === 'ENOENT' ? null : { unreadable: true }; }
+    let value;
+    try { value = JSON.parse(raw); } catch { value = null; }
+    const valid = value !== null && typeof value === 'object' && !Array.isArray(value)
+      && (value.status === 'unknown' || value.status === 'in_progress')
+      && Number.isFinite(value.at) && value.at > 0 && value.at <= now();
+    if (valid) return value;
+    let at = now();
+    try { at = Math.min(statSync(file).mtimeMs, now()); } catch { /* use current observation time */ }
+    return { status: 'unknown', at, malformed: true };
+  }
+  function beginAgentWriteGuard(site, login, operation, input, { again = false } = {}) {
+    const file = agentWriteGuardFile(site, login, operation, input);
+    try { mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 }); }
+    catch { return { refused: { outcome: 'refused', decidedBy: 'apc', reason: 'write_attempt_not_recorded', sent: 'no', requests: 0, bytes: 0 } }; }
+    // The note is read, judged and replaced while this caller alone holds the mutex. Creating the file takes it; what is
+    // in it does not matter, so there is no moment at which it is held but cannot be read. The work under it is a few
+    // file calls: one that is older than the stale time was left by a killed process and is removed by age alone.
+    const mutex = `${file}.mutex`;
+    const takeMutex = () => {
+      let fd;
+      try {
+        fd = openSync(mutex, 'wx', 0o600);
+        writeSync(fd, JSON.stringify({ pid: process.pid, at: Date.now(), token: randomUUID() })); fsyncSync(fd); closeSync(fd); return true;
+      } catch { if (fd !== undefined) { try { closeSync(fd); } catch { /* closed */ } try { unlinkSync(mutex); } catch { /* gone */ } } return false; }
+    };
+    const reclaimMutex = () => {
+      const recovery = `${mutex}.recovery`;
+      let fd;
+      try { fd = openSync(recovery, 'wx', 0o600); closeSync(fd); }
+      catch {
+        let staleRecovery = false;
+        try { staleRecovery = Date.now() - statSync(recovery).mtimeMs > LOCK_STALE_MS; } catch { /* it was released */ }
+        if (!staleRecovery) return false;
+        try { unlinkSync(recovery); } catch { /* another caller reclaimed it */ }
+        try { fd = openSync(recovery, 'wx', 0o600); closeSync(fd); }
+        catch { if (fd !== undefined) try { closeSync(fd); } catch { /* closed */ } return false; }
+      }
+      try {
+        let abandoned = false;
+        try { abandoned = Date.now() - statSync(mutex).mtimeMs > LOCK_STALE_MS; } catch { /* it was released */ }
+        if (abandoned) { try { unlinkSync(mutex); } catch { /* another owner won */ } }
+        return abandoned;
+      } finally { try { unlinkSync(recovery); } catch { /* gone */ } }
+    };
+    if (!takeMutex()) {
+      const abandoned = reclaimMutex();
+      if (!abandoned || !takeMutex()) return { refused: { outcome: 'refused', decidedBy: 'apc', reason: 'in_progress', sent: 'no', requests: 0, bytes: 0 } };
+    }
+    try {
+      const prior = readAgentWriteNote(file);
+      if (prior?.unreadable) return { refused: { outcome: 'refused', decidedBy: 'apc', reason: 'write_attempt_not_recorded', sent: 'no', requests: 0, bytes: 0 } };
+      if (prior && prior.status === 'in_progress' && now() - prior.at <= LOCK_STALE_MS && guardAlive(prior.pid)) return { refused: { outcome: 'refused', decidedBy: 'apc', reason: 'in_progress', sent: 'no', requests: 0, bytes: 0 } };
+      if (prior?.status === 'in_progress') prior.status = 'unknown';
+      const open = prior && prior.status === 'unknown' && now() - prior.at < WRITE_ATTEMPT_LIFETIME_MS;
+      if (open && !again) return { refused: { outcome: 'refused', decidedBy: 'apc', reason: 'earlier_attempt_unknown', sent: 'no', firstAttemptAt: new Date(prior.at).toISOString(), action: 'inspect_the_site_then_retry_with_again_true', requests: 0, bytes: 0 } };
+      if (again && !open) return { refused: { outcome: 'refused', decidedBy: 'apc', reason: 'again_without_earlier_attempt', sent: 'no', requests: 0, bytes: 0 } };
+      const previousUnknownAt = open ? prior.at : null;
+      const guard = { pid: process.pid, at: now(), status: 'in_progress', token: randomUUID(), previousUnknownAt };
+      // Synced and put in the old note's place in one step: a kill leaves the one or the other, never neither.
+      try { writeAtomic(file, JSON.stringify(guard)); }
+      catch { return { refused: { outcome: 'refused', decidedBy: 'apc', reason: 'write_attempt_not_recorded', sent: 'no', requests: 0, bytes: 0 } }; }
+      return { file, guard };
+    } finally { try { unlinkSync(mutex); } catch { /* gone */ } }
+  }
+  function agentWriteGuardOpen(site, login, operation, input, token = null) {
+    try {
+      const guard = readAgentWriteNote(agentWriteGuardFile(site, login, operation, input));
+      return (guard?.status === 'unknown' && now() - guard.at < WRITE_ATTEMPT_LIFETIME_MS)
+        || (token !== null && guard?.status === 'in_progress' && guard?.token === token);
+    } catch { return false; }
+  }
+  function settleAgentWriteGuard(entry, result) {
+    if (!entry?.file) return;
+    try {
+      const current = readAgentWriteNote(entry.file);
+      if (!current || current.unreadable || current.token !== entry.guard.token) return;
+      // Not sent this time: an earlier attempt that is still unknown stays unknown, with its own time; without one there
+      // is nothing to remember, and the same write may go out as soon as the caller is signed in.
+      const at = result?.outcome === 'unknown' ? now() : result?.sent === 'no' ? current.previousUnknownAt ?? null : null;
+      if (at !== null) writeAtomic(entry.file, JSON.stringify({ ...current, at, status: 'unknown', pid: null }));
+      else unlinkSync(entry.file);
+    } catch { /* conservative: an unreadable guard remains */ }
+  }
+  function checkSite(site) { if (typeof site !== 'string' || !SITE_RE.test(site)) throw new SiteRuntimeError('usage', 'a site is a lower-case name'); }
+  function loadInstalled(site) {
+    checkSite(site);
+    let installed;
+    try { installed = JSON.parse(readFileSync(mapFile(site), 'utf8')); } catch { throw new SiteRuntimeError('site_unknown', `no map is installed for ${site}`); }
+    // The installed copy is re-checked on every use: a hand-edited map must still be a valid map.
+    const map = checkSiteMap(installed.source);
+    const logins = [...new Set([...(installed.logins ?? []), ...(installed.login ? [installed.login] : []), ...Object.keys(installed.bindings ?? {})])];
+    return { map, sha256: siteMapDigest(map), login: installed.login ?? null, installedAt: installed.installedAt, bindings: installed.bindings ?? {}, logins, learned: false };
+  }
+  function decryptSessionEnvelope(site, file) {
+    try {
+      const envelope = JSON.parse(readFileSync(file, 'utf8'));
+      const aad = path.basename(file).replace(/\.session$/u, '');
+      const decipher = createDecipheriv('aes-256-gcm', custodyKey(), Buffer.from(envelope.iv, 'base64'));
+      decipher.setAAD(Buffer.from(aad)); decipher.setAuthTag(Buffer.from(envelope.tag, 'base64'));
+      return JSON.parse(Buffer.concat([decipher.update(Buffer.from(envelope.data, 'base64')), decipher.final()]).toString('utf8'));
+    } catch { return null; }
+  }
+  function recoverLearnedLogins(site, keys) {
+    const wanted = new Set(keys);
+    if (!existsSync(sessionsDir)) return [];
+    const found = [];
+    for (const name of readdirSync(sessionsDir)) {
+      if (!name.startsWith(`${site}~`) || !name.endsWith('.session')) continue;
+      const key = name.slice(site.length + 1, -'.session'.length);
+      if (!/^[a-f0-9]{16}$/u.test(key) || !wanted.has(key)) continue;
+      const record = decryptSessionEnvelope(site, path.join(sessionsDir, name));
+      if (record?.site === site && typeof record.login === 'string' && loginKey(record.login) === key) found.push({ key, login: record.login });
+    }
+    return found;
+  }
+  function learnedFiles(site, login = null, states = ['runnable']) {
+    checkSite(site);
+    const root = path.join(stateDir, 'drafts', site);
+    if (!existsSync(root)) return [];
+    const keys = login === null ? readdirSync(root) : [loginKey(login)];
+    const rows = [];
+    for (const account of keys) {
+      const dir = path.join(root, account);
+      if (!existsSync(dir)) continue;
+      for (const { file, record: draft } of listRecords(dir)) {
+        try {
+          if (!states.includes(draft.state) || draft.source?.schema !== 'apc-mapped-site.v1' || draft.source?.site !== site) continue;
+          const map = checkSiteMap(draft.source);
+          rows.push({ file, draft, map, loginKey: account });
+        } catch { /* malformed or no-longer-valid drafts are not executable */ }
+      }
+    }
+    return rows;
+  }
+  function learnedRequestKey(operation) {
+    return JSON.stringify({ method: operation?.request?.method, url: operation?.request?.url, query: operation?.request?.query ?? null,
+      headers: operation?.request?.headers ?? null, form: operation?.request?.form ?? null, json: operation?.request?.json ?? null,
+      jsonFrom: operation?.request?.jsonFrom ?? null, jsonSet: operation?.request?.jsonSet ?? null, body: operation?.request?.body ?? null });
+  }
+  function learnedFor(site, login, operationName = null, states = ['runnable']) {
+    const all = learnedFiles(site, login, states);
+    if (all.length === 0) throw new SiteRuntimeError('site_unknown', `no runnable learned map is available for ${site}${login ? ' and this login' : ''}`);
+    const keys = [...new Set(all.map(row => row.loginKey))];
+    let chosen = login;
+    if (chosen === null || chosen === undefined) {
+      const known = recoverLearnedLogins(site, keys);
+      if (keys.length !== 1 || known.length !== 1) throw new SiteRuntimeError('login_required_argument', 'name the login for this learned site');
+      chosen = known[0].login;
+    }
+    const rows = all.filter(row => row.loginKey === loginKey(chosen));
+    if (rows.length === 0) throw new SiteRuntimeError('site_unknown', `no runnable learned map is available for ${site} and this login`);
+    const accountKeys = [...new Set(rows.map(row => row.draft.accountKey ?? row.draft.evidence?.accountKey).filter(value => typeof value === 'string'))];
+    if (accountKeys.length > 1) throw new SiteRuntimeError('learned_ambiguous', `learned drafts for ${site} do not share one account`);
+    const operations = {}, operationRows = {}, sourceMaps = [];
+    for (const row of rows) {
+      sourceMaps.push(row);
+      for (const [name, operation] of Object.entries(row.map.operations)) {
+        const existing = operations[name];
+        if (existing && learnedRequestKey(existing) !== learnedRequestKey(operation)) throw new SiteRuntimeError('learned_ambiguous', `learned operation ${name} has different requests`);
+        if (!existing) operations[name] = operation;
+        (operationRows[name] ??= []).push(row);
+      }
+    }
+    const supportNames = new Set(sourceMaps.map(row => row.map.session?.check).filter(Boolean));
+    if (operationName !== null && (supportNames.has(operationName) || !Object.hasOwn(operations, operationName))) throw new SiteRuntimeError('operation_unknown', `${site} has no operation ${operationName}`);
+    const base = sourceMaps.find(row => row.map.signIn?.browser || row.map.session?.check)?.map ?? sourceMaps[0].map;
+    const map = { ...base, operations };
+    const shapes = {};
+    for (const [name, rows] of Object.entries(operationRows)) {
+      const shape = rows.map(row => row.draft.evidence?.answerShapes?.[name] ?? row.draft.evidence?.answerShape).find(Boolean);
+      if (shape) shapes[name] = shape;
+    }
+    return { map, sha256: learnedSessionDigest(map), login: chosen, installedAt: sourceMaps[0].draft.createdAt ?? null,
+      bindings: {}, logins: [chosen], learned: true, learnedAccountKey: accountKeys[0] ?? null, draftFile: sourceMaps[0].file, draftFiles: [...new Set(sourceMaps.map(row => row.file))], drafts: sourceMaps.map(row => row.draft), draft: sourceMaps[0].draft, learnedShapes: shapes, learnedOperationRows: operationRows };
+  }
+  function loadCandidateDraft(file, login = null) {
+    const root = path.join(stateDir, 'drafts') + path.sep;
+    if (typeof file !== 'string' || !path.isAbsolute(file) || !file.startsWith(root)) throw new SiteRuntimeError('draft_invalid', 'the learned candidate is not in APC draft custody');
+    const draft = readRecord(file);
+    if (!draft) throw new SiteRuntimeError('draft_invalid', 'the learned candidate cannot be read');
+    if (!['candidate', 'proving'].includes(draft.state) || draft.source?.schema !== 'apc-mapped-site.v1') throw new SiteRuntimeError('draft_invalid', 'only a learned candidate can be proved');
+    const site = draft.source.site;
+    const map = checkSiteMap(draft.source);
+    if (login !== null && loginKey(login) !== draft.loginKey) throw new SiteRuntimeError('login_not_allowed', 'that login does not own this learned candidate');
+    const chosen = login;
+    if (typeof chosen !== 'string' || !chosen) throw new SiteRuntimeError('login_required_argument', 'name the login for this learned candidate');
+    const accountKey = draft.accountKey ?? draft.evidence?.accountKey ?? null;
+    return { map, sha256: learnedSessionDigest(map), login: chosen, installedAt: draft.createdAt ?? null, bindings: {}, logins: [chosen], learned: true,
+      learnedAccountKey: accountKey, draftFile: file, draftFiles: [file], drafts: [draft], draft, draftState: draft.state, learnedShapes: draft.evidence?.answerShapes ?? {}, learnedOperationRows: {}, candidate: true };
+  }
+  function candidateCookies(map, cookies) {
+    const jar = createJar(null), hosts = map.origins.map(origin => new URL(origin));
+    let kept = 0;
+    for (const item of Array.isArray(cookies) ? cookies : []) {
+      if (!item || typeof item.name !== 'string' || typeof item.value !== 'string' || typeof item.domain !== 'string') continue;
+      const domain = item.domain.toLowerCase().replace(/^\./u, ''), hostOnly = !item.domain.startsWith('.');
+      const target = hosts.find(url => (hostOnly ? url.hostname === domain : url.hostname === domain || url.hostname.endsWith(`.${domain}`)));
+      if (!target) continue;
+      const cookie = new Cookie({ key: item.name, value: item.value, ...(hostOnly ? {} : { domain }), path: typeof item.path === 'string' && item.path.startsWith('/') ? item.path : '/',
+        secure: item.secure === true, httpOnly: item.httpOnly === true, expires: Number.isFinite(item.expires) && item.expires > 0 ? new Date(item.expires * 1000) : 'Infinity' });
+      try { jar.setCookieSync(cookie, `${target.protocol}//${target.host}/`, { ignoreError: false, now: new Date(now()) }); kept += 1; } catch { /* refuse foreign or malformed cookies */ }
+    }
+    return { jar, kept };
+  }
+  function loadForLogin(site, login) {
+    try { return loadInstalled(site); } catch (error) { if (error?.code !== 'site_unknown') throw error; return learnedFor(site, login); }
+  }
+  function loadForOperation(site, operationName, login) {
+    let installed;
+    try { installed = loadInstalled(site); }
+    catch (error) { if (error?.code !== 'site_unknown') throw error; return learnedFor(site, login, operationName); }
+    if (Object.hasOwn(installed.map.operations, operationName)) return installed;
+    if (typeof login === 'string' && !installed.logins.includes(login)) throw new SiteRuntimeError('login_not_allowed', 'that login is not installed for this site (apc site add --login or apc site allow)');
+    let learned;
+    try { learned = learnedFor(site, login, operationName); }
+    catch (error) {
+      if (error?.code === 'site_unknown') throw new SiteRuntimeError('operation_unknown', `${site} has no operation ${operationName}`);
+      throw error;
+    }
+    // Learned operations join an installed map but never replace its sign-in,
+    // bindings or map digest. A person-installed operation always wins by name.
+    return { ...installed, learned: true, learnedJoinedInstalled: true, learnedAccountKey: learned.learnedAccountKey, draftFile: learned.draftFile, draftFiles: learned.draftFiles, drafts: learned.drafts,
+      draft: learned.draft, learnedShapes: learned.learnedShapes, learnedOperationRows: learned.learnedOperationRows,
+      map: { ...installed.map, operations: { ...installed.map.operations, [operationName]: learned.map.operations[operationName] } } };
+  }
+  function learnedOperationAllowed(installed, operationName) {
+    if (!installed.learned || !Object.hasOwn(installed.map.operations, operationName)) return true;
+    const operation = installed.map.operations[operationName];
+    return ['GET', 'HEAD'].includes(`${operation.request?.method ?? ''}`.toUpperCase()) && operation.kind !== 'write';
+  }
+  function learnedMarkStale(installed, operationName, reason) {
+    const files = installed.learnedOperationRows?.[operationName]?.map(row => row.file) ?? installed.draftFiles ?? (installed.draftFile ? [installed.draftFile] : []);
+    for (const file of files) try {
+      const record = JSON.parse(readFileSync(file, 'utf8'));
+      record.state = 'stale'; record.updatedAt = new Date(now()).toISOString(); record.staleReason = reason;
+      writeRecord(file, record);
+    } catch { /* the typed stop remains safe even if the draft cannot be rewritten */ }
+  }
+  function learnedAnswerGuard(installed, operationName, result) {
+    if (!installed.learned || result?.outcome !== 'ok') return result;
+    const shape = installed.learnedShapes?.[operationName] ?? installed.draft?.evidence?.answerShapes?.[operationName] ?? installed.draft?.evidence?.answerShape ?? null;
+    if (!shape || result.result === undefined) return result;
+    const check = answerMatchesShape(shape, result.result);
+    if (check.ok) return result;
+    learnedMarkStale(installed, operationName, check.reason);
+    return { outcome: 'stale', decidedBy: 'site', reason: check.reason,
+      next: { op: 'navigate', url: installed.map.origins[0], page: true }, requests: result.requests ?? 0, bytes: result.bytes ?? 0 };
+  }
+  function learnedAccountPath(installed) {
+    for (const draft of installed.drafts ?? [installed.draft]) {
+      if (typeof draft?.evidence?.accountPath === 'string') return draft.evidence.accountPath;
+      const name = draft?.source?.session?.check, check = name ? draft.source.operations?.[name] : null;
+      const found = Object.entries(check?.expect?.json ?? {}).find(([, value]) => typeof value === 'string' && /\{\{\s*binding\./u.test(value));
+      if (found) return found[0];
+    }
+    const name = installed.map.session?.check, check = name ? installed.map.operations?.[name] : null;
+    return Object.entries(check?.expect?.json ?? {}).find(([, value]) => typeof value === 'string' && /\{\{\s*binding\./u.test(value))?.[0] ?? null;
+  }
+  function learnedCheckOperation(installed) {
+    const name = installed.map.session?.check ?? installed.draft?.source?.session?.check;
+    const operation = name ? installed.map.operations?.[name] : null;
+    if (!operation) return null;
+    const expect = operation.expect ? { ...operation.expect } : {};
+    if (expect.json && typeof expect.json === 'object') {
+      const json = Object.fromEntries(Object.entries(expect.json).filter(([, value]) => !(typeof value === 'string' && /\{\{\s*binding\./u.test(value))));
+      if (Object.keys(json).length) expect.json = json; else delete expect.json;
+    }
+    return { name, operation: { ...operation, expect, result: { as: 'json' } } };
+  }
+  function learnedAccountDigest(value) {
+    return createHash('sha256').update(String(value)).digest('hex').slice(0, 16);
+  }
+  function learnedBindingName(installed) {
+    for (const draft of installed.drafts ?? []) {
+      const name = draft.source?.session?.check, check = name ? draft.source.operations?.[name] : null;
+      const found = Object.values(check?.expect?.json ?? {}).map(value => typeof value === 'string' ? /\{\{\s*binding\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/u.exec(value)?.[1] : null).find(Boolean);
+      if (found) return found;
+    }
+    const check = installed.map.session?.check ? installed.map.operations?.[installed.map.session.check] : null;
+    return Object.values(check?.expect?.json ?? {}).map(value => typeof value === 'string' ? /\{\{\s*binding\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/u.exec(value)?.[1] : null).find(Boolean) ?? 'account';
+  }
+  function learnedJoinedBindingCheck(installed, login) {
+    if (!installed.learnedJoinedInstalled) return null;
+    if (!installed.learnedAccountKey) return installed.map.signIn ? { reason: 'account_unknown' } : null;
+    const binding = installed.bindings?.[login];
+    const name = learnedBindingName(installed);
+    if (!binding || binding[name] === undefined) return { reason: 'binding_account_missing' };
+    if (!installed.learnedAccountKey || learnedAccountDigest(binding[name]) !== installed.learnedAccountKey) return { reason: 'other_account' };
+    return null;
+  }
+  // The account a learned read is bound to: what its own check answered for this session, kept in the encrypted session
+  // record only. It is used when its digest is the one the read was learned with.
+  function boundToLearnedAccount(installed, login, account) {
+    if (!installed.learned || installed.learnedJoinedInstalled || typeof account !== 'string' || learnedAccountDigest(account) !== installed.learnedAccountKey) return installed;
+    return { ...installed, bindings: { ...(installed.bindings ?? {}), [login]: { [learnedBindingName(installed)]: account } } };
+  }
+  function checkBinding(map, binding) {
+    try { return checkOperationInput(map.binding, binding); }
+    catch (error) { if (error instanceof SiteInputError) throw new SiteRuntimeError('binding_invalid', error.message.replace(/^input/u, 'binding')); throw error; }
+  }
+  /** Install or update a map. A login's binding (account number, account name...) is kept across updates. */
+  function install(source, { login = null, binding = null } = {}) {
+    const map = checkSiteMap(source);
+    ensureDirs();
+    const sha256 = siteMapDigest(map);
+    let bindings = {};
+    let logins = [];
+    try { const previous = JSON.parse(readFileSync(mapFile(map.site), 'utf8')); bindings = previous.bindings ?? {}; logins = previous.logins ?? []; } catch { bindings = {}; }
+    if (login) logins = [...new Set([...logins, login])];
+    if (binding !== null) {
+      if (!login) throw new SiteRuntimeError('usage', 'a binding belongs to a login');
+      bindings[login] = checkBinding(map, binding);
+    }
+    writeAtomic(mapFile(map.site), JSON.stringify({ schema: 'apc-mapped-site-install.v1', source, sha256, login, logins, bindings, installedAt: new Date(now()).toISOString() }, null, 2));
+    audit({ action: 'install', site: map.site, mapSha256: sha256 });
+    return { ok: true, ...siteMapSummary(map, sha256), defaultLogin: login !== null, allowedLogins: logins.length, boundLogins: Object.keys(bindings).length };
+  }
+  /** Allow another login for a site (each site uses only the logins installed for it, whoever calls). */
+  function allow(site, { login }) {
+    loadInstalled(site);
+    if (typeof login !== 'string' || !/^keevault:\/\/[A-Za-z0-9_-]{8,64}$/u.test(login)) throw new SiteRuntimeError('usage', 'a login is a vault reference (keevault://...)');
+    const file = JSON.parse(readFileSync(mapFile(site), 'utf8'));
+    file.logins = [...new Set([...(file.logins ?? []), ...(file.login ? [file.login] : []), login])];
+    writeAtomic(mapFile(site), JSON.stringify(file, null, 2));
+    audit({ action: 'allow', site, login: loginKey(login) });
+    return { ok: true, site, allowedLogins: file.logins.length };
+  }
+  /** Set the binding a person enrols with one login. A changed binding ends that login's session. */
+  function bind(site, { login = null, binding } = {}) {
+    const installed = loadInstalled(site);
+    const chosen = login ?? installed.login;
+    if (typeof chosen !== 'string' || !chosen) throw new SiteRuntimeError('login_required_argument', 'name the login (a vault reference) for this site');
+    const file = JSON.parse(readFileSync(mapFile(site), 'utf8'));
+    file.bindings = { ...(file.bindings ?? {}), [chosen]: checkBinding(installed.map, binding) };
+    file.logins = [...new Set([...(file.logins ?? []), chosen])];
+    writeAtomic(mapFile(site), JSON.stringify(file, null, 2));
+    audit({ action: 'bind', site, login: loginKey(chosen) });
+    return { ok: true, site, bound: Object.keys(installed.map.binding) };
+  }
+  const bindingDigest = (installed, login) => createHash('sha256').update(JSON.stringify(installed.bindings?.[login] ?? null)).digest('hex').slice(0, 16);
+  function remove(site) {
+    checkSite(site);
+    const learnedRoot = path.join(stateDir, 'drafts', site), learnedFilesForSite = existsSync(learnedRoot) ? listRecords(learnedRoot) : [];
+    if (!existsSync(mapFile(site)) && learnedFilesForSite.length === 0) throw new SiteRuntimeError('site_unknown', `no map or learned site is available for ${site}`);
+    if (existsSync(mapFile(site))) unlinkSync(mapFile(site));
+    if (existsSync(learnedRoot)) rmSync(learnedRoot, { recursive: true, force: true });
+    const learnedTraces = path.join(stateDir, 'traces', site);
+    if (existsSync(learnedTraces)) rmSync(learnedTraces, { recursive: true, force: true });
+    // A latched stop outlives the map: removing and installing it again must not clear what a person has to decide
+    //. Latched records stay (cookies dropped); a person clears them with apc site clear.
+    let sessions = 0;
+    let latchesKept = 0;
+    if (existsSync(sessionsDir)) for (const name of readdirSync(sessionsDir)) {
+      if (!name.startsWith(`${site}~`) || !name.endsWith('.session')) continue;
+      const file = path.join(sessionsDir, name);
+      let held = null;
+      try {
+        const envelope = JSON.parse(readFileSync(file, 'utf8'));
+        const decipher = createDecipheriv('aes-256-gcm', custodyKey(), Buffer.from(envelope.iv, 'base64'));
+        decipher.setAAD(Buffer.from(name.slice(0, -'.session'.length)));
+        decipher.setAuthTag(Buffer.from(envelope.tag, 'base64'));
+        held = JSON.parse(Buffer.concat([decipher.update(Buffer.from(envelope.data, 'base64')), decipher.final()]).toString('utf8'));
+      } catch { held = { latch: { outcome: 'unexpected_page', reason: 'session_record_unreadable' } }; }
+      if (held?.latch) {
+        if (held.site) { Object.assign(held, { state: 'signed_out', jar: null, vars: {}, secrets: {}, pending: null }); saveRecord({ ...emptyRecord(held.site, held.login), ...held }); }
+        latchesKept += 1;
+        continue;
+      }
+      unlinkSync(file);
+      sessions += 1;
+    }
+    audit({ action: 'remove', site, latchesKept, learnedRemoved: learnedFilesForSite.length });
+    return { ok: true, site, sessionsRemoved: sessions, latchesKept, learnedRemoved: learnedFilesForSite.length };
+  }
+  function list() {
+    const sites = [];
+    if (existsSync(mapsDir)) for (const name of readdirSync(mapsDir).filter(item => item.endsWith('.json')).sort()) {
+      try {
+        const installed = loadInstalled(name.slice(0, -5));
+        sites.push({ site: installed.map.site, title: installed.map.title, operations: Object.keys(installed.map.operations), mapSha256: installed.sha256, learned: false });
+      } catch (error) { sites.push({ site: name.slice(0, -5), error: error.code ?? 'site_map_invalid', learned: false }); }
+    }
+    const draftsRoot = path.join(stateDir, 'drafts');
+    if (existsSync(draftsRoot)) for (const site of readdirSync(draftsRoot).sort()) {
+      const rows = listRecords(path.join(draftsRoot, site)).filter(({ record }) => record.source?.schema === 'apc-mapped-site.v1' && record.source?.site === site);
+      if (!rows.length) continue;
+      const installed = sites.find(row => row.site === site && row.learned === false);
+      const learned = { site, title: site, operations: [...new Set(rows.flatMap(({ record }) => Object.keys(record.source.operations ?? {})))], learned: true,
+        states: Object.fromEntries(rows.map(({ record }) => record.state).map(state => [state, (rows.filter(({ record }) => record.state === state).length)])) };
+      if (installed) installed.learned = true; else sites.push(learned);
+    }
+    return { ok: true, sites };
+  }
+  /**
+   * Return the operation offer for an exact origin without opening custody or
+   * contacting the network.  The front door uses this before a browser/session
+   * exists.  A map is eligible only when its installed default login is
+   * unambiguous; allowed-but-not-default logins are deliberately not selected.
+   */
+  function offer(url) {
+    let origin;
+    try { origin = new URL(url).origin; } catch { return null; }
+    const matches = [];
+    for (const name of (existsSync(mapsDir) ? readdirSync(mapsDir) : []).filter(item => item.endsWith('.json')).sort()) {
+      try {
+        // Cheap origin prefilter: an unmapped miss must not fully validate all
+        // installed maps. Full validation remains mandatory for a match.
+        const raw = JSON.parse(readFileSync(path.join(mapsDir, name), 'utf8'));
+        if (!Array.isArray(raw?.source?.origins) || !raw.source.origins.includes(origin)) continue;
+        const installed = loadInstalled(name.slice(0, -5));
+        if (!installed.map.origins.includes(origin)) continue;
+        const summary = siteMapSummary(installed.map, installed.sha256);
+        const learned = [];
+        const learnedRoot = path.join(stateDir, 'drafts', installed.map.site);
+        const learnedAccounts = installed.login ? [loginKey(installed.login)] : (existsSync(learnedRoot) ? readdirSync(learnedRoot) : []);
+        if (learnedAccounts.length > 0) for (const account of learnedAccounts) {
+          const accountDir = path.join(learnedRoot, account);
+          if (!existsSync(accountDir)) continue;
+          for (const { record: draft } of listRecords(accountDir)) {
+            try {
+              if (draft.state !== 'runnable' || draft.source?.site !== installed.map.site) continue;
+              for (const [name, operation] of Object.entries(draft.source.operations ?? {})) {
+                if (name === draft.source.session?.check) continue;
+                if (summary.operations.some(row => row.name === name) || learned.some(row => row.name === name)) continue;
+                learned.push({ name, learned: true, kind: 'read', description: operation.description ?? `Read ${operation.request?.method ?? 'GET'} ${operation.request?.url ?? ''}`, method: operation.request?.method ?? null,
+                  input: Object.fromEntries(Object.entries(operation.input ?? {}).map(([key, spec]) => [key, { type: spec.type, ...(spec.optional ? { optional: true } : {}) }])), result: operation.result?.as ?? 'json' });
+              }
+            } catch { /* malformed learned drafts are not offers */ }
+          }
+        }
+        matches.push({ site: installed.map.site, title: installed.map.title, operations: [...summary.operations, ...learned],
+          ...(typeof installed.login !== 'string' || installed.login === '' ? { loginRequired: true, loginOptions: installed.logins } : {}) });
+      } catch { /* an invalid map is not an offer */ }
+    }
+    if (matches.length === 0) {
+      const draftsRoot = path.join(stateDir, 'drafts');
+      if (existsSync(draftsRoot)) for (const siteName of readdirSync(draftsRoot)) {
+        const siteRoot = path.join(draftsRoot, siteName);
+        if (!existsSync(siteRoot)) continue;
+        const learned = [];
+        let title = siteName;
+        const accounts = readdirSync(siteRoot);
+        for (const account of accounts) for (const { record: draft } of listRecords(path.join(siteRoot, account))) {
+          try {
+            if (draft.state !== 'runnable' || !draft.source?.origins?.includes(origin)) continue;
+            for (const [name, operation] of Object.entries(draft.source.operations ?? {})) if (name !== draft.source.session?.check && !learned.some(row => row.name === name)) learned.push({ name, learned: true, kind: 'read', description: operation.description ?? `Read ${operation.request?.method ?? 'GET'} ${operation.request?.url ?? ''}`, method: operation.request?.method ?? null, input: operation.input ?? {}, result: operation.result?.as ?? 'json' });
+          } catch { /* malformed learned drafts are not offers */ }
+        }
+        if (learned.length) { matches.push({ site: siteName, title, operations: learned, learnedOnly: true,
+          ...(accounts.length > 1 ? { loginRequired: true, loginOptions: [] } : {}) }); break; }
+      }
+    }
+    return matches.length === 1 ? { ok: true, ...matches[0] } : null;
+  }
+  function show(site, { login = null } = {}) {
+    let installed;
+    try { installed = loadInstalled(site); }
+    catch (error) {
+      if (error?.code !== 'site_unknown') throw error;
+      installed = learnedFor(site, login);
+    }
+    return { ok: true, ...siteMapSummary(installed.map, installed.sha256), installedAt: installed.installedAt };
+  }
+  function resolveLogin(installed, login) {
+    const chosen = login ?? installed.login;
+    if (typeof chosen !== 'string' || !chosen) throw new SiteRuntimeError('login_required_argument', 'name the login (a vault reference) for this site');
+    // Only a login installed for this site: no caller can point a map's sign-in at another vault entry.
+    if (!installed.logins.includes(chosen)) throw new SiteRuntimeError('login_not_allowed', 'that login is not installed for this site (apc site add --login or apc site allow)');
+    return chosen;
+  }
+
+  /** A challenge latch left by the earlier rule is lifted where the record is next used, and the audit says so. */
+  function dropChallengeLatch(record) {
+    if (!record.latch || heldLatch(record)) return;
+    audit({ action: 'latch_dropped', site: record.site, login: loginKey(record.login), outcome: 'challenge', reason: 'a challenge does not latch' });
+    record.latch = null;
+  }
+
+  // ------------------------------------------------------------------------------------------- audit
+  function audit(line) {
+    try { ensureDirs(); appendFileSync(path.join(stateDir, 'audit.jsonl'), `${JSON.stringify({ time: new Date(now()).toISOString(), ...line })}\n`, { mode: 0o600 }); }
+    catch { /* the audit never blocks a result */ }
+  }
+
+  // ------------------------------------------------------------------------------------------- one request
+  function sessionUsable(record, installed) {
+    if (record.state !== 'signed_in' || record.mapSha256 !== installed.sha256) return false;
+    if (installed.learned && !installed.learnedJoinedInstalled) {
+      const accountKey = installed.learnedAccountKey ?? installed.drafts?.map(draft => draft.accountKey ?? draft.evidence?.accountKey).find(value => typeof value === 'string');
+      if (!accountKey || record.bindingSha !== accountKey) return false;
+    } else if ((record.bindingSha ?? null) !== bindingDigest(installed, record.login)) return false;
+    if (record.expiresAt !== null && record.expiresAt <= now() + 5_000) return false;
+    return true;
+  }
+  /** Bounds of a run: the caller's (a combined read) plus this operation's own; one shared request counter. */
+  function boundFor(parent, operation) {
+    const { maxRequests, deadlineSeconds } = operation.limits ?? {};
+    if (!parent && !maxRequests && !deadlineSeconds) return null;
+    const counter = parent?.counter ?? { used: 0 };
+    const levels = [...(parent?.levels ?? [])];
+    if (maxRequests || deadlineSeconds) levels.push({ start: counter.used, max: maxRequests ?? Infinity, deadlineAt: deadlineSeconds ? now() + deadlineSeconds * 1000 : Infinity });
+    return { counter, levels };
+  }
+  function boundStop(bound, upcoming = 1) {
+    for (const level of bound?.levels ?? []) {
+      if (bound.counter.used - level.start + upcoming > level.max) return 'max_requests';
+      if (now() >= level.deadlineAt) return 'deadline';
+    }
+    return null;
+  }
+  const boundRemainingMs = bound => Math.min(Infinity, ...(bound?.levels ?? []).map(level => level.deadlineAt - now()));
+  /** Build and send one request of the map, inside a run context. */
+  async function send(run, spec, options) {
+    try { return await sendChecked(run, spec, options); }
+    catch (error) { if (error instanceof Stop && error.by === null) error.by = 'apc'; throw error; }
+  }
+  async function sendChecked(run, spec, { follow, maxBytes, stepName = null }) {
+    const { map } = run.installed;
+    const used = new Set();
+    const resolve = segments => resolveValue(run, segments, stepName);
+    const urlText = spec.literal ? spec.url : renderString(spec.url, resolve, { used, defaultFilter: root => (root === 'input' ? 'url' : 'raw') });
+    let url;
+    try { url = new URL(urlText); } catch { throw new Stop('unexpected_page', { step: stepName, reason: 'url_invalid' }); }
+    url.hash = '';
+    if (!map.origins.includes(url.origin)) throw new Stop('refused', { step: stepName, reason: 'origin_not_in_map' });
+    if (spec.query) for (const [name, item] of Object.entries(spec.query)) url.searchParams.append(name, renderString(item, resolve, { used }));
+    // The vault's values go only to the map's credential origins, and are released for exactly that URL.
+    const credentialBearing = spec.roots.includes('login') || spec.roots.includes('otp');
+    if (credentialBearing && !map.credential?.origins.includes(url.origin)) throw new Stop('refused', { step: stepName, reason: 'credential_origin' });
+    run.requestUrl = url;
+    // The vault releases each value for exactly this URL, after the origin is known and checked.
+    for (const name of loginNamesOf(spec)) {
+      if (run.released.has(name)) continue;
+      const label = map.credential?.fields[name];
+      if (!label) throw new Stop('unexpected_page', { step: stepName, reason: `missing_login_${name}` });
+      if (!credentials) throw new Stop('refused', { step: stepName, reason: 'no_credential_source' });
+      let value;
+      try { value = await credentials.release(run.login, label, url.href); }
+      catch (error) { throw new Stop('refused', { step: stepName, reason: [error?.code, error?.error, error?.reason].find(name => typeof name === 'string' && /^[a-z][a-z_]{2,47}$/u.test(name)) ?? 'vault_refused' }); }
+      if (typeof value !== 'string' || !value) throw new Stop('refused', { step: stepName, reason: 'vault_value_empty' });
+      run.released.set(name, value);
+    }
+    // Header order is part of how a client looks to a site's firewall. Sent as: user-agent, accept-encoding (gzip unless
+    // the map says otherwise), the map's fixed headers, the body's content-type, the step's headers in the map's order;
+    // the cookie jar's cookie, content-length, host and connection follow the map's header order.
+    const headers = {};
+    // An adopted browser session continues as that browser (its own user agent, recorded at adoption); else the map's.
+    const agent = run.record.userAgent ?? map.userAgent;
+    if (agent) headers['user-agent'] = agent;
+    headers['accept-encoding'] = map.headers?.['accept-encoding'] ?? 'gzip';
+    for (const [name, value] of Object.entries(map.headers ?? {})) if (name !== 'accept-encoding') headers[name] = value;
+    let body = null;
+    let contentType = null;
+    if (spec.form) {
+      body = new URLSearchParams(Object.entries(spec.form).map(([name, item]) => [name, renderString(item, resolve, { used })])).toString();
+      contentType = spec.contentType ?? 'application/x-www-form-urlencoded; charset=UTF-8';
+    } else if (spec.json !== undefined) {
+      body = JSON.stringify(renderJson(spec.json, resolve, used));
+      contentType = spec.contentType ?? 'application/json';
+    } else if (spec.jsonFrom) {
+      const base = resolve(parsePath(spec.jsonFrom));
+      if (base === undefined || base === null || typeof base !== 'object') throw new Stop('unexpected_page', { step: stepName, reason: 'json_from_missing' });
+      const document = structuredClone(base);
+      for (const [where, item] of Object.entries(spec.jsonSet ?? {})) setPath(document, parsePath(where), renderJson(item, resolve, used));
+      body = JSON.stringify(document);
+      contentType = spec.contentType ?? 'application/json';
+    } else if (spec.body !== undefined) {
+      body = spec.literal ? spec.body : renderString(spec.body, resolve, { used });
+      contentType = spec.contentType ?? 'text/plain; charset=UTF-8';
+    }
+    if (contentType && !Object.hasOwn(spec.headers ?? {}, 'content-type')) headers['content-type'] = contentType;
+    for (const [name, item] of Object.entries(spec.headers ?? {})) {
+      const value = renderString(item, resolve, { used });
+      if (/[\r\n\0]/u.test(value)) throw new Stop('unexpected_page', { step: stepName, reason: `header_${name}_invalid` });
+      headers[name] = value;
+    }
+    const unsafe = unsafeEnvironment(environment);
+    if (unsafe) throw new Stop('refused', { step: stepName, reason: `environment_${unsafe}` });
+    const interval = map.limits.minRequestIntervalMs;
+    // A run's request and time bounds (maxRequests, deadlineSeconds): checked before the request is built to leave, and
+    // its timeout is cut to what is left, so the answer comes inside the caller's wait.
+    let timeoutMs = map.limits.timeoutMs;
+    let deadline = null;
+    if (run.bound) {
+      const over = boundStop(run.bound, 1);
+      if (over) throw new Stop('budget', { step: stepName, reason: over, by: 'apc' });
+      const left = boundRemainingMs(run.bound) - Math.max(0, run.record.lastRequestAt + interval - now());
+      if (left < 1000) throw new Stop('budget', { step: stepName, reason: 'deadline', by: 'apc' });
+      timeoutMs = Math.min(timeoutMs, left);
+      // One signal across every hop, pause and body read of this request.
+      if (Number.isFinite(left)) deadline = AbortSignal.timeout(Math.ceil(left));
+    }
+    const beforeSend = async () => {
+      const wait = run.record.lastRequestAt + interval - now();
+      if (wait > 0) await sleep(wait);
+      if (run.bound && boundStop(run.bound, 1)) throw new Stop('budget', { step: stepName, reason: boundStop(run.bound, 1), by: 'apc' });
+      // Checked again right before each request leaves (a pause may have cost this run its lock).
+      if (!stillHeld(run.record.site, run.record.login)) throw new Stop('budget', { step: stepName, reason: 'lock_lost', by: 'apc' });
+      run.record.lastRequestAt = now();
+    };
+    if (!stillHeld(run.record.site, run.record.login)) throw new Stop('budget', { step: stepName, reason: 'lock_lost', by: 'apc' });
+    if (credentialBearing) run.credentialSent = true;
+    let response;
+    try {
+      response = await exchange({ ...(fetchImpl ? { fetchImpl } : {}), jar: run.jar, request: { method: spec.method, url, headers, body },
+        origins: new Set(map.origins), follow, timeoutMs, maxBytes, beforeSend, now, ...(deadline ? { signal: deadline } : {}),
+        crossOriginHeaders: { ...(agent ? { 'user-agent': agent } : {}), 'accept-encoding': map.headers?.['accept-encoding'] ?? 'gzip',
+          ...Object.fromEntries(Object.entries(map.headers ?? {}).filter(([name]) => name !== 'accept-encoding')) } });
+    } catch (error) {
+      if (error instanceof SiteTransportError && run.bound) {
+        run.bound.counter.used += 1;
+        if (deadline?.aborted || boundRemainingMs(run.bound) <= 0) { run.requests += 1; throw new Stop('budget', { step: stepName, reason: 'deadline', sent: error.sent, by: 'apc' }); }
+      }
+      if (error instanceof SiteTransportError) { run.requests += 1; throw new Stop('unavailable', { step: stepName, reason: error.code === 'aborted' ? 'aborted' : 'network', sent: error.sent, by: 'network' }); }
+      throw error;
+    } finally { body = null; }
+    run.requests += response.requests;
+    run.bytes += response.bytes;
+    if (run.bound) run.bound.counter.used += response.requests;
+    return viewOf(run, response);
+  }
+  function viewOf(run, response) {
+    let text = null;
+    let json;
+    let parsed = false;
+    const contentType = response.headers.get('content-type') ?? '';
+    return {
+      status: response.status, contentType, url: response.url, location: response.location, body: response.body,
+      truncated: response.truncated, redirectBlocked: response.redirectBlocked,
+      header: name => response.headers.get(name),
+      text() { text ??= response.body.toString('utf8'); return text; },
+      json() {
+        if (!parsed) { parsed = true; try { json = JSON.parse(this.text()); } catch { json = undefined; } }
+        return json;
+      },
+      hasCookie: (name, host) => jarHas(run.jar, name, host, now()),
+      cookie: (name, host) => jarValue(run.jar, name, host, now()),
+    };
+  }
+  function resolveValue(run, segments, stepName) {
+    const [root, name] = segments;
+    const missing = what => new Stop('unexpected_page', { step: stepName, reason: `missing_${what}` });
+    switch (root) {
+      case 'login':
+        if (!run.released.has(name)) throw missing(`login_${name}`);
+        return run.released.get(name);
+      case 'otp':
+        if (name !== 'code' || typeof run.otp !== 'string') throw missing('otp');
+        return run.otp;
+      case 'input': {
+        const value = getPath(run.input ?? {}, segments.slice(1));
+        if (value === undefined) throw missing(`input_${name}`);
+        return value;
+      }
+      case 'binding': {
+        const value = run.installed.bindings?.[run.login]?.[name];
+        if (value === undefined) throw new Stop('refused', { step: stepName, reason: `binding_${name}_missing` });
+        return value;
+      }
+      case 'vars': {
+        const value = getPath(run.record.vars, segments.slice(1));
+        if (value === undefined) throw missing(`vars_${name}`);
+        return value;
+      }
+      case 'secret': {
+        const value = run.record.secrets[name];
+        if (typeof value !== 'string') throw missing(`secret_${name}`);
+        return value;
+      }
+      case 'pkce': {
+        run.record.pkce ??= (() => { const verifier = randomBytes(32).toString('base64url');
+          return { verifier, challenge: createHash('sha256').update(verifier).digest('base64url') }; })();
+        if (!['verifier', 'challenge'].includes(name)) throw missing(`pkce_${name}`);
+        return run.record.pkce[name];
+      }
+      case 'random': {
+        run.record.random ??= {};
+        const make = { uuid: () => randomUUID(), hex: () => randomBytes(16).toString('hex'), state: () => randomBytes(16).toString('base64url'),
+          nonce: () => randomBytes(16).toString('base64url') }[name];
+        if (!make) throw missing(`random_${name}`);
+        run.record.random[name] ??= make();
+        return run.record.random[name];
+      }
+      case 'page':
+        if (!run.page || !['number', 'size'].includes(name)) throw missing(`page_${name}`);
+        return run.page[name];
+      case 'now':
+        if (name === 'ms') return now();
+        if (name === 's') return Math.floor(now() / 1000);
+        if (name === 'iso') return new Date(now()).toISOString();
+        throw missing(`now_${name}`);
+      default: throw missing(root);
+    }
+  }
+  /** The engine's own tests on every response, after the map's fail rules: rate limits, server failures, bot walls. */
+  function defaultOutcome(map, view, { write = false } = {}) {
+    return engineRule(map, view, { write })?.outcome ?? null;
+  }
+  /** The engine's own rule that decided, with the marker that matched (a fixed pattern literal, never page text). */
+  function engineRule(map, view, { write = false } = {}) {
+    if (view.status === 429) return { outcome: 'rate_limited', reason: 'engine_rule:429' };
+    if (view.status >= 500) return { outcome: write ? 'unknown' : 'unavailable', reason: 'engine_rule:5xx' };
+    if (/^challenge$/iu.test(view.header('cf-mitigated') ?? '')) return { outcome: 'challenge', reason: 'engine_rule:cf-mitigated' };
+    if (map.detectChallenges && /text\/html/iu.test(view.contentType)) {
+      const match = new RegExp(map.detectChallenges, 'iu').exec(view.text());
+      if (match) {
+        const marker = match[0].toLowerCase().slice(0, 48);
+        return { outcome: 'challenge', reason: /^[a-z0-9 ./_:#-]+$/u.test(marker) ? `engine_rule:${marker}` : 'engine_rule' };
+      }
+    }
+    return null;
+  }
+  // Expectations may compare with the run's inputs, binding and captured values ({{binding.account}}).
+  const renderFor = (run, stepName = null) => value => (typeof value === 'string' && value.includes('{{')
+    ? renderString(value, segments => resolveValue(run, segments, stepName)) : value);
+  function firstRule(rules, view, render) { return (rules ?? []).find(rule => matches(rule.when, view, render)) ?? null; }
+  function extractAll(run, step, view) {
+    for (const [name, spec] of Object.entries(step.extract ?? {})) {
+      let value;
+      if (spec.from === 'body') {
+        const match = new RegExp(spec.regex, 'su').exec(view.text());
+        value = match ? match[spec.group ?? (match.length > 1 ? 1 : 0)] : undefined;
+      } else if (spec.from === 'json') value = getPath(view.json(), parsePath(spec.path));
+      else if (spec.from === 'html') value = hiddenInput(view.text(), spec.input);
+      else if (spec.from === 'header') value = view.header(spec.name) ?? undefined;
+      else if (spec.from === 'cookie') value = view.cookie(spec.name, view.url.hostname) ?? undefined;
+      else if (spec.from === 'url' || spec.from === 'location') {
+        const url = spec.from === 'url' ? view.url : view.location;
+        value = url ? (spec.query ? url.searchParams.get(spec.query) ?? undefined : url.href) : undefined;
+      } else if (spec.from === 'var') {
+        const segments = parsePath(spec.path);
+        value = getPath(segments[0] === 'secret' ? run.record.secrets : run.record.vars, segments[0] === 'secret' || segments[0] === 'vars' ? segments.slice(1) : segments);
+      }
+      if (value !== undefined && spec.parse === 'json' && typeof value === 'string') { try { value = JSON.parse(value); } catch { value = undefined; } }
+      if (value !== undefined && spec.parse === 'jwt') value = jwtClaims(value);
+      if (value !== undefined && spec.path !== undefined && !['json', 'var'].includes(spec.from)) value = getPath(value, parsePath(spec.path));
+      // optional covers absence only: a value that is there but not of the expected form always stops.
+      if (value !== undefined && value !== null && value !== '' && spec.pattern !== undefined
+        && (!['string', 'number'].includes(typeof value) || !new RegExp(spec.pattern, spec.ignoreCase ? 'iu' : 'u').test(String(value)))) {
+        throw new Stop('unexpected_page', { step: step.name, reason: `capture_${name}_invalid`, status: view.status });
+      }
+      if (value === undefined || value === null || value === '') {
+        if (spec.optional) continue;
+        throw new Stop('unexpected_page', { step: step.name, reason: `capture_${name}_missing`, status: view.status });
+      }
+      if (spec.secret) {
+        if (typeof value !== 'string' && typeof value !== 'number') throw new Stop('unexpected_page', { step: step.name, reason: `capture_${name}_not_text` });
+        run.record.secrets[name] = String(value);
+      } else run.record.vars[name] = value;
+    }
+  }
+
+  // ------------------------------------------------------------------------------------------- sign-in
+  function newRun(installed, record, login, extra = {}) {
+    return { installed, record, login, jar: createJar(record.jar), released: new Map(), requests: 0, bytes: 0, requestUrl: null, ...extra };
+  }
+  async function revisionOf(login) {
+    if (!credentials?.describe) return null;
+    try { return (await credentials.describe(login))?.revision ?? null; } catch { return null; }
+  }
+  /** Run the sign-in exchange inside a lock. Mutates the record; the caller saves it. */
+  async function signInLocked(installed, record, login, { otp = null, force = false, bound = null } = {}) {
+    const { map } = installed;
+    if (!map.signIn) {
+      record.state = 'signed_in'; record.mapSha256 = installed.sha256; record.signedInAt = now(); record.expiresAt = null;
+      return { outcome: 'signed_in', requests: 0, bytes: 0 };
+    }
+    // A browser-only sign-in is never attempted here: a browser signs in and the session is adopted (adopt()).
+    if (!map.signIn.steps.length) return { outcome: 'login_required', decidedBy: 'apc', reason: 'browser_sign_in', browserStart: map.signIn.browser.start, requests: 0, bytes: 0 };
+    const continuing = otp !== null && record.pending && record.pending.expiresAt > now() && record.pending.mapSha256 === installed.sha256;
+    dropChallengeLatch(record);
+    if (record.latch && !continuing) {
+      // A refused password latches until the vault entry changes (a person saved a new one) or a person clears it.
+      const revision = record.latch.outcome === 'credential_refused' ? await revisionOf(login) : null;
+      if (!(revision !== null && record.latch.revision !== null && revision !== record.latch.revision)) {
+        return { outcome: record.latch.outcome, decidedBy: 'apc', latched: true, reason: record.latch.reason ?? null, step: record.latch.step ?? null, requests: 0, bytes: 0 };
+      }
+      record.latch = null;
+    }
+    if (!continuing) {
+      // Every try of the last 24 hours is kept: the hour's ceiling counts the last hour's, the day's (signInsPerDay,
+      // where the map has one) all of them. A try counts whatever became of it.
+      record.signIns = record.signIns.filter(at => at > now() - DAY_MS);
+      const lastHour = record.signIns.filter(at => at > now() - HOUR_MS);
+      if (lastHour.length >= map.limits.signInsPerHour && !force) {
+        return { outcome: 'budget', decidedBy: 'apc', reason: 'sign_ins_per_hour', retryAfterSeconds: Math.ceil((lastHour[0] + HOUR_MS - now()) / 1000), requests: 0, bytes: 0 };
+      }
+      if (map.limits.signInsPerDay !== undefined && record.signIns.length >= map.limits.signInsPerDay && !force) {
+        return { outcome: 'budget', decidedBy: 'apc', reason: 'sign_ins_per_day', retryAfterSeconds: Math.ceil((record.signIns[0] + DAY_MS - now()) / 1000), requests: 0, bytes: 0 };
+      }
+      record.signIns.push(now());
+      record.jar = null; record.vars = {}; record.secrets = {}; record.pkce = null; record.random = null; record.pending = null; record.userAgent = null;
+      record.facts = {};
+      record.state = 'signed_out';
+      saveRecord(record); // the attempt counts even if this process dies mid-exchange
+    }
+    // Inside a bounded read the sign-in's requests count against its bounds too.
+    const run = newRun(installed, record, login, { otp, bound });
+    if (continuing) {
+      run.jar = createJar(record.pending.jar);
+      record.vars = record.pending.vars; record.secrets = record.pending.secrets; record.pkce = record.pending.pkce; record.random = record.pending.random;
+    }
+    const startAt = continuing ? record.pending.step : 0;
+    record.pending = null;
+    let lastStatus = null;
+    try {
+      for (let index = startAt; index < map.signIn.steps.length; index += 1) {
+        const step = map.signIn.steps[index];
+        if (step.needs === 'otp' && (typeof otp !== 'string' || !otp)) {
+          record.pending = { step: index, expiresAt: now() + PENDING_LIFETIME_MS, mapSha256: installed.sha256, jar: serializeJar(run.jar),
+            vars: record.vars, secrets: record.secrets, pkce: record.pkce ?? null, random: record.random ?? null };
+          throw new Stop('mfa', { step: step.name, reason: 'code_needed', by: 'site' });
+        }
+        if (step.set) {
+          for (const [name, template] of Object.entries(step.set)) record.vars[name] = renderString(template, segments => resolveValue(run, segments, step.name));
+          continue;
+        }
+        const view = await send(run, step.request, { follow: step.follow, maxBytes: map.limits.maxBytes, stepName: step.name });
+        lastStatus = view.status;
+        if (view.truncated) throw new Stop('unexpected_page', { step: step.name, reason: 'too_large', status: view.status, by: 'site' });
+        const render = renderFor(run, step.name);
+        const rule = firstRule(step.fail, view, render);
+        if (rule) throw new Stop(rule.outcome, { step: step.name, reason: rule.reason ?? 'rule', status: view.status, latch: rule.latch, by: 'site' });
+        const fallback = engineRule(map, view);
+        if (fallback) throw new Stop(fallback.outcome, { step: step.name, reason: fallback.reason, status: view.status, by: 'site' });
+        if (step.expect) {
+          const missing = unmet(step.expect, view, render);
+          if (missing) throw new Stop('unexpected_page', { step: step.name, reason: `expected_${missing.replace(/[^A-Za-z0-9_.]+/gu, '_')}`, status: view.status, by: 'site' });
+        }
+        try { extractAll(run, step, view); }
+        catch (error) { if (error instanceof Stop) error.by ??= 'site'; throw error; }
+      }
+    } catch (error) {
+      run.released.clear();
+      if (!(error instanceof Stop)) throw error;
+      record.jar = null;
+      record.state = error.outcome === 'mfa' ? 'pending' : 'signed_out';
+      if (error.outcome !== 'mfa') { record.vars = {}; record.secrets = {}; }
+      // Once a vault value has gone out, any stop but a transient one latches: the next attempt would send the
+      // password again into whatever the site answered.
+      // A challenge is not such a stop: the next try is held back by the sign-in ceiling, not a latch.
+      if (run.credentialSent && !['unavailable', 'rate_limited', 'budget', 'challenge'].includes(error.outcome)) error.latch = true;
+      if (error.latch) {
+        record.latch = latchOf(error.outcome, { step: error.step, reason: error.reason, at: now(),
+          revision: error.outcome === 'credential_refused' ? await revisionOf(login) : null });
+      }
+      return { outcome: error.outcome, decidedBy: error.by ?? 'apc', step: error.step, reason: error.reason, status: error.status ?? lastStatus,
+        latched: error.latch, requests: run.requests, bytes: run.bytes };
+    }
+    // Values other than the password (a user name, an account code) are kept, encrypted with the session, so later
+    // results can be masked for them; the password is never kept.
+    // Decided by the vault field, not the placeholder name: only the entry's UserName is kept.
+    record.maskValues = [...run.released.entries()].filter(([name]) => map.credential?.fields[name] === 'UserName').map(([, value]) => value);
+    run.released.clear();
+    record.jar = serializeJar(run.jar);
+    record.state = 'signed_in';
+    record.latch = null;
+    record.mapSha256 = installed.sha256;
+    record.bindingSha = bindingDigest(installed, login);
+    record.signedInAt = now();
+    record.expiresAt = sessionExpiry(map, record);
+    return { outcome: 'signed_in', requests: run.requests, bytes: run.bytes, expiresAt: record.expiresAt };
+  }
+  function sessionExpiry(map, record) {
+    if (map.session.expiresFrom) {
+      const [root, name] = parsePath(map.session.expiresFrom);
+      const value = root === 'secret' ? record.secrets[name] : record.vars[name];
+      const claims = typeof value === 'string' ? jwtClaims(value) : null;
+      if (Number.isSafeInteger(claims?.exp)) return claims.exp * 1000;
+    }
+    if (map.session.maxAgeMinutes) return now() + map.session.maxAgeMinutes * 60_000;
+    return null;
+  }
+
+  // ------------------------------------------------------------------------------------------- operations
+  const historyKey = (operation, input) => (operation.limits?.key
+    ? `${operation.name}#${createHash('sha256').update(JSON.stringify(operation.limits.key.map(name => input?.[name] ?? null))).digest('hex').slice(0, 16)}`
+    : operation.name);
+  function operationBudget(operation, record, input) {
+    const limits = operation.limits;
+    if (!limits) return null;
+    const history = record.operations[historyKey(operation, input)] ?? { times: [] };
+    const times = history.times.filter(at => at > now() - 25 * HOUR_MS);
+    if (limits.window && !insideWindow(limits.window, now())) return { reason: 'outside_window' };
+    // A gap between any two runs of the operation on this login, whatever the key.
+    const last = record.operations[operation.name]?.last ?? 0;
+    if (limits.minGapSeconds && now() - last < limits.minGapSeconds * 1000) {
+      return { reason: 'min_gap', retryAfterSeconds: Math.ceil((last + limits.minGapSeconds * 1000 - now()) / 1000) };
+    }
+    if (limits.minIntervalSeconds && times.length && now() - times.at(-1) < limits.minIntervalSeconds * 1000) {
+      return { reason: 'min_interval', retryAfterSeconds: Math.ceil((times.at(-1) + limits.minIntervalSeconds * 1000 - now()) / 1000) };
+    }
+    if (limits.perHour && times.filter(at => at > now() - HOUR_MS).length >= limits.perHour) return { reason: 'per_hour' };
+    if (limits.perDay) {
+      const zone = limits.window?.timeZone ?? 'UTC';
+      const today = localDay(zone, now());
+      if (times.filter(at => localDay(zone, at) === today).length >= limits.perDay) return { reason: 'per_day' };
+    }
+    return null;
+  }
+  function noteOperation(operation, record, input) {
+    const key = historyKey(operation, input);
+    const history = record.operations[key] ?? { times: [] };
+    history.times = [...history.times.filter(at => at > now() - 25 * HOUR_MS), now()].slice(-100_000);
+    record.operations[key] = history;
+    record.operations[operation.name] = { ...(record.operations[operation.name] ?? { times: [] }), ...(key === operation.name ? history : {}), last: now() };
+    // Keys not used for a day are dropped, so the record stays small.
+    for (const [name, item] of Object.entries(record.operations)) if (!(item.times ?? []).some(at => at > now() - 25 * HOUR_MS) && !(item.last > now() - 25 * HOUR_MS)) delete record.operations[name];
+  }
+  function maskForms(run) {
+    const forms = [];
+    for (const value of run.released.values()) forms.push(...secretForms(value));
+    for (const value of run.record.maskValues ?? []) if (typeof value === 'string' && value.length >= 3) forms.push(...secretForms(value));
+    for (const value of Object.values(run.record.secrets)) if (typeof value === 'string' && value.length >= 8) forms.push(...secretForms(value));
+    // Every cookie value of 8 or more characters, HttpOnly or not.
+    for (const value of cookieValues(run.jar, now())) forms.push(...secretForms(value));
+    return forms;
+  }
+  /** Turn an operation's response into its result. */
+  function resultOf(run, operation, view) {
+    const contentType = view.contentType.split(';')[0].trim().toLowerCase() || null;
+    if (operation.result.as === 'bytes') {
+      if (view.truncated) throw new Stop('unexpected_page', { reason: 'too_large', status: view.status });
+      const sha256 = createHash('sha256').update(view.body).digest('hex');
+      return { document: { bytes: view.body, sha256, size: view.body.length, contentType } };
+    }
+    const masked = maskSecrets(view.text(), maskForms(run));
+    if (operation.result.as === 'text') return { result: masked.text, contentType, truncated: view.truncated, credentialMasked: masked.masked };
+    if (view.truncated) throw new Stop('unexpected_page', { reason: 'too_large', status: view.status });
+    let value;
+    try { value = JSON.parse(masked.text); } catch { throw new Stop('unexpected_page', { reason: 'not_json', status: view.status }); }
+    if (operation.result.select) value = getPath(value, parsePath(operation.result.select));
+    if (value === undefined) throw new Stop('unexpected_page', { reason: 'select_missing', status: view.status });
+    return { result: value, contentType, credentialMasked: masked.masked };
+  }
+  async function runOperationLocked(installed, record, login, operation, input, { autoSignIn, persist = true, bound: parentBound = null }) {
+    const { map } = installed;
+    const totals = { requests: 0, bytes: 0, signedIn: false };
+    // A stop held from earlier: APC refuses before sending anything (the original decision is in latch.step/reason).
+    dropChallengeLatch(record);
+    if (record.latch) return { outcome: record.latch.outcome, decidedBy: 'apc', latched: true, step: record.latch.step ?? null, reason: record.latch.reason ?? null, ...totals };
+    const budget = operationBudget(operation, record, input);
+    if (budget) return { outcome: 'budget', decidedBy: 'apc', ...budget, ...totals };
+    const bound = boundFor(parentBound, operation);
+    if (operation.combine) return runCombinedLocked(installed, record, login, operation, input, { autoSignIn, persist, totals, bound });
+    let noted = false;
+    const factKey = (name, keyNames, values) => `${name}#${createHash('sha256').update(JSON.stringify(keyNames.map(item => values?.[item] ?? null))).digest('hex').slice(0, 16)}`;
+    const write = operation.kind === 'write';
+    const reuse = map.session.reuse;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (map.signIn && (!reuse || !sessionUsable(record, installed))) {
+        if (!autoSignIn) return { outcome: 'login_required', decidedBy: 'apc', reason: 'no_session', ...totals };
+          if (totals.signedIn) return { outcome: 'login_required', decidedBy: 'site', reason: 'session_not_kept', ...totals };
+          const signedIn = await signInLocked(installed, record, login, { bound });
+          totals.requests += signedIn.requests; totals.bytes += signedIn.bytes;
+          if (signedIn.outcome !== 'signed_in') { const { requests: _r, bytes: _b, ...rest } = signedIn; return { ...rest, signIn: true, ...totals }; }
+          totals.signedIn = true;
+          saveRecord(record);
+      }
+      record.facts ??= {};
+      // Allowed only after the named operation answered as stated, in this session, for the same key; used once.
+      const needed = operation.requires ? factKey(operation.name, operation.requires.key, input) : null;
+      if (needed && record.facts[needed] !== true) return { outcome: 'refused', decidedBy: 'apc', reason: `requires_${operation.requires.operation}`, ...totals };
+      if (operation.limits?.perSession) {
+        const counted = `count:${historyKey(operation, input)}`;
+        if ((record.facts[counted] ?? 0) >= operation.limits.perSession) return { outcome: 'budget', decidedBy: 'apc', reason: 'per_session', ...totals };
+        record.facts[counted] = (record.facts[counted] ?? 0) + 1;
+      }
+      if (needed) delete record.facts[needed];
+      // Once per call, even when a re-sign-in restarts it.
+      if (!noted) { noteOperation(operation, record, input); noted = true; }
+      // The use is on disk before anything is sent: a process that dies mid-write still counts it.
+      if (persist) saveRecord(record);
+      const run = newRun(installed, record, login, { input, bound });
+      const render = renderFor(run);
+      if (operation.pages) {
+        const retry = !(operation.once || !autoSignIn || totals.signedIn || attempt > 0);
+        const paged = await runPages(run, operation, render, { retry });
+        record.jar = serializeJar(run.jar);
+        totals.requests += run.requests; totals.bytes += run.bytes;
+        if (paged.relogin) continue;
+        return { ...paged.answer, ...totals };
+      }
+      let view;
+      try {
+        view = await send(run, operation.request, { follow: operation.follow, maxBytes: operation.maxBytes ?? map.limits.maxBytes, stepName: null });
+      } catch (error) {
+        record.jar = serializeJar(run.jar);
+        totals.requests += run.requests; totals.bytes += run.bytes;
+        if (!(error instanceof Stop)) throw error;
+        // A write that may have reached the site is never called failed: its result is unknown and it is not replayed.
+        const outcome = error.outcome === 'unavailable' && write && error.sent !== false ? 'unknown' : error.outcome;
+        return { outcome, decidedBy: error.by ?? 'apc', reason: error.reason, ...totals };
+      }
+      record.jar = serializeJar(run.jar);
+      totals.requests += run.requests; totals.bytes += run.bytes;
+      // The answer's status and media type (value-free) travel with every result, so a stop says what came back.
+      const base = { status: view.status, statusClass: statusClass(view.status), contentType: view.contentType.split(';')[0].trim().toLowerCase() || null };
+      const rule = firstRule(operation.fail, view, render);
+      if (rule) {
+        // A write that met a challenge after its request left is not known to have failed: unknown, and never sent again.
+        const challenged = write && rule.outcome === 'challenge';
+        const outcome = write && (rule.outcome === 'unavailable' || challenged) ? 'unknown' : rule.outcome;
+        const reason = rule.reason ?? (challenged ? 'challenge' : 'rule');
+        if (rule.latch) record.latch = latchOf(outcome, { step: operation.name, reason, at: now(), revision: null });
+        return { outcome, decidedBy: 'site', reason, latched: rule.latch, ...base, ...totals };
+      }
+      const ruled = engineRule(map, view, { write });
+      if (ruled) {
+        const fallback = write && ruled.outcome === 'challenge' ? 'unknown' : ruled.outcome;
+        if (LATCHED_OUTCOMES.includes(fallback)) record.latch = { outcome: fallback, step: operation.name, reason: ruled.reason, at: now(), revision: null };
+        return { outcome: fallback, decidedBy: 'site', reason: ruled.reason, latched: LATCHED_OUTCOMES.includes(fallback), ...base, ...totals };
+      }
+      if (map.signIn && map.session.loginRequired.some(matcher => matches(matcher, view, render))) {
+        record.state = 'signed_out';
+        // One automatic re-sign-in and one retry, for reads only; a write, or an operation sent once, never twice.
+        if (write || operation.once || !autoSignIn || totals.signedIn || attempt > 0) return { outcome: 'login_required', decidedBy: 'site', reason: 'session_ended', ...base, ...totals };
+        continue;
+      }
+      if (write && !operation.expect && (view.status < 200 || view.status > 299)) {
+        return { outcome: 'unknown', decidedBy: 'site', reason: 'write_not_2xx', ...base, ...totals };
+      }
+      if (operation.expect) {
+        const missing = unmet(operation.expect, view, render);
+        if (missing) return { outcome: write ? 'unknown' : 'unexpected_page', decidedBy: 'site', reason: `expected_${missing.replace(/[^A-Za-z0-9_.]+/gu, '_')}`, ...base, ...totals };
+      }
+      try {
+        const result = resultOf(run, operation, view);
+        // Facts for operations that require this one (a document after its view said AVAILABLE).
+        for (const dependent of Object.values(map.operations)) {
+          if (dependent.requires?.operation !== operation.name) continue;
+          const holds = dependent.requires.json === null || matches({ json: dependent.requires.json }, view, render);
+          record.facts[factKey(dependent.name, dependent.requires.key, input)] = holds;
+        }
+        return { outcome: 'ok', ...base, ...result, ...totals };
+      }
+      catch (error) {
+        if (!(error instanceof Stop)) throw error;
+        return { outcome: write ? 'unknown' : error.outcome, decidedBy: 'site', reason: error.reason, ...base, ...totals };
+      }
+    }
+    return { outcome: 'login_required', decidedBy: 'site', reason: 'session_ended', ...totals };
+  }
+
+  /**
+   * A paged read: count, then every page, judged like any operation response; rows only when the pages are complete
+   * (every page but the last full, the total equal to the count). A zero count sends no page request.
+   */
+  async function runPages(run, operation, render, { retry }) {
+    const { map } = run.installed;
+    const { pages } = operation;
+    const maxBytes = operation.maxBytes ?? map.limits.maxBytes;
+    let masked = false;
+    let lastStatus = null;
+    const unexpected = (reason, step, extra = {}) => ({ answer: { outcome: 'unexpected_page', decidedBy: 'site', reason, step, status: lastStatus, statusClass: statusClass(lastStatus), ...extra } });
+    const judge = (view, step) => {
+      lastStatus = view.status;
+      const base = { step, status: view.status, statusClass: statusClass(view.status) };
+      const rule = firstRule(operation.fail, view, render);
+      if (rule) {
+        if (rule.latch) run.record.latch = latchOf(rule.outcome, { step: operation.name, reason: rule.reason ?? 'rule', at: now(), revision: null });
+        return { answer: { outcome: rule.outcome, decidedBy: 'site', reason: rule.reason ?? 'rule', latched: rule.latch, ...base } };
+      }
+      const ruled = engineRule(map, view);
+      if (ruled) {
+        const latched = LATCHED_OUTCOMES.includes(ruled.outcome);
+        if (latched) run.record.latch = { outcome: ruled.outcome, step: operation.name, reason: ruled.reason, at: now(), revision: null };
+        return { answer: { outcome: ruled.outcome, decidedBy: 'site', reason: ruled.reason, latched, ...base } };
+      }
+      if (map.signIn && map.session.loginRequired.some(matcher => matches(matcher, view, render))) {
+        run.record.state = 'signed_out';
+        return retry ? { relogin: true } : { answer: { outcome: 'login_required', decidedBy: 'site', reason: 'session_ended', ...base } };
+      }
+      if (view.truncated) return unexpected('too_large', step);
+      return null;
+    };
+    const parsed = view => {
+      const text = maskSecrets(view.text(), maskForms(run));
+      masked ||= text.masked;
+      try { return JSON.parse(text.text); } catch { return undefined; }
+    };
+    try {
+      const counted = await send(run, pages.count.request, { follow: operation.follow, maxBytes, stepName: 'count' });
+      const stopped = judge(counted, 'count');
+      if (stopped) return stopped;
+      if (pages.count.expect) {
+        const missing = unmet(pages.count.expect, counted, render);
+        if (missing) return unexpected(`count_expected_${missing.replace(/[^A-Za-z0-9_.]+/gu, '_')}`, 'count');
+      }
+      const recordCount = getPath(parsed(counted), parsePath(pages.count.path));
+      if (!Number.isSafeInteger(recordCount) || recordCount < 0) return unexpected('count_invalid', 'count');
+      if (recordCount > pages.maxRows) return { answer: { outcome: 'budget', decidedBy: 'apc', reason: 'too_many_rows', recordCount } };
+      const rows = [];
+      const total = Math.ceil(recordCount / pages.size);
+      // Refused before any page when the pages (and the recount) would pass the run's request bound.
+      const extra = (pages.recount ? 1 : 0) + (pages.verify ? Math.max(0, total - 1) : 0);
+      const over = boundStop(run.bound, total + extra);
+      if (over === 'max_requests') return { answer: { outcome: 'budget', decidedBy: 'apc', reason: 'max_requests', recordCount } };
+      // And when the pacing alone would pass the deadline, fail closed before the request.
+      if ((total + extra) * map.limits.minRequestIntervalMs > boundRemainingMs(run.bound)) {
+        return { answer: { outcome: 'budget', decidedBy: 'apc', reason: 'deadline', recordCount } };
+      }
+      const fetchPage = async (number, step) => {
+        run.page = { number, size: pages.size };
+        const view = await send(run, operation.request, { follow: operation.follow, maxBytes, stepName: step });
+        const halted = judge(view, step);
+        if (halted) return halted;
+        if (operation.expect) {
+          const missing = unmet(operation.expect, view, render);
+          if (missing) return unexpected(`expected_${missing.replace(/[^A-Za-z0-9_.]+/gu, '_')}`, step);
+        }
+        const body = parsed(view);
+        if (body === undefined) return unexpected('not_json', step);
+        const list = pages.rows.map(item => (item === '$' ? body : getPath(body, parsePath(item)))).find(Array.isArray);
+        if (!list) return unexpected('rows_missing', step);
+        // Every page but the last is full, and none is larger: anything else means the set moved or the size was capped.
+        if (list.length > pages.size || (number < total && list.length !== pages.size)) return unexpected('incomplete_pages', step, { recordCount });
+        return { list };
+      };
+      for (let number = 1; number <= total; number += 1) {
+        const page = await fetchPage(number, `page_${number}`);
+        if (!page.list) return page;
+        rows.push(...page.list);
+      }
+      if (rows.length !== recordCount) return unexpected('incomplete_pages', `page_${total}`, { recordCount });
+      if (pages.key) {
+        const segments = parsePath(pages.key);
+        const keys = new Set();
+        for (const row of rows) {
+          const value = getPath(row, segments);
+          if (!((typeof value === 'string' && value) || Number.isFinite(value))) return unexpected('row_key_missing', `page_${total}`, { recordCount });
+          if (keys.has(String(value))) return unexpected('duplicate_rows', `page_${total}`, { recordCount });
+          keys.add(String(value));
+        }
+      }
+      if (pages.verify) {
+        const segments = parsePath(pages.key);
+        for (let number = 1; number < total; number += 1) {
+          const page = await fetchPage(number, `verify_${number}`);
+          if (!page.list) return page;
+          const first = rows.slice((number - 1) * pages.size, number * pages.size);
+          if (page.list.some((row, index) => String(getPath(row, segments)) !== String(getPath(first[index], segments)))) return unexpected('moved_set', `verify_${number}`, { recordCount });
+        }
+      }
+      if (pages.recount) {
+        const again = await send(run, pages.count.request, { follow: operation.follow, maxBytes, stepName: 'recount' });
+        const halted = judge(again, 'recount');
+        if (halted) return halted;
+        if (pages.count.expect) {
+          const missing = unmet(pages.count.expect, again, render);
+          if (missing) return unexpected(`count_expected_${missing.replace(/[^A-Za-z0-9_.]+/gu, '_')}`, 'recount');
+        }
+        if (getPath(parsed(again), parsePath(pages.count.path)) !== recordCount) return unexpected('count_moved', 'recount', { recordCount });
+      }
+      return { answer: { outcome: 'ok', status: lastStatus, statusClass: statusClass(lastStatus), result: { recordCount, rows }, contentType: 'application/json', credentialMasked: masked } };
+    } catch (error) {
+      if (!(error instanceof Stop)) throw error;
+      return { answer: { outcome: error.outcome, decidedBy: error.by ?? 'apc', reason: error.reason, ...(error.step ? { step: error.step } : {}) } };
+    } finally { run.page = null; }
+  }
+  /** A combined read: each part in turn on the same session; the first part that is not ok is the answer (no partial result). */
+  async function runCombinedLocked(installed, record, login, operation, input, { autoSignIn, persist, totals, bound }) {
+    const { map } = installed;
+    // Noted before anything is sent (a process that dies mid-read still counts it); given back when nothing was sent
+    // (no session, a part's own ceiling), so a refusal does not use up the caller's cycle.
+    const own = name => name === operation.name || name.startsWith(`${operation.name}#`);
+    const before = structuredClone(Object.fromEntries(Object.entries(record.operations).filter(([name]) => own(name))));
+    noteOperation(operation, record, input);
+    if (persist) saveRecord(record);
+    const giveBack = answer => {
+      if (totals.requests === 0) {
+        for (const name of Object.keys(record.operations)) if (own(name)) delete record.operations[name];
+        Object.assign(record.operations, before);
+      }
+      return answer;
+    };
+    const result = {};
+    let masked = false;
+    let status = null;
+    for (const [key, target] of Object.entries(operation.combine)) {
+      const part = map.operations[target];
+      let partInput;
+      try { partInput = checkOperationInput(part.input, Object.fromEntries(Object.keys(part.input).filter(name => input?.[name] !== undefined).map(name => [name, input[name]]))); }
+      catch { return giveBack({ outcome: 'refused', decidedBy: 'apc', reason: `input_invalid_${key}`, part: key, ...totals }); }
+      const answer = await runOperationLocked(installed, record, login, part, partInput, { autoSignIn, persist, bound });
+      totals.requests += answer.requests ?? 0; totals.bytes += answer.bytes ?? 0;
+      if (answer.signedIn) totals.signedIn = true;
+      if (answer.outcome !== 'ok') {
+        const { requests: _r, bytes: _b, signedIn: _s, ...rest } = answer;
+        return giveBack({ ...rest, part: key, ...totals });
+      }
+      masked ||= answer.credentialMasked === true;
+      result[key] = answer.result;
+      status = answer.status ?? status;
+    }
+    return { outcome: 'ok', status, statusClass: statusClass(status), result, contentType: 'application/json', credentialMasked: masked, ...totals };
+  }
+
+  // ------------------------------------------------------------------------------------------- public surface
+  function finish(action, site, login, operation, result) {
+    audit({ action, site, login: loginKey(login), ...(operation ? { operation } : {}), outcome: result.outcome,
+      requests: result.requests ?? 0, bytes: result.bytes ?? 0, ...(result.statusClass || result.status ? { statusClass: result.statusClass ?? statusClass(result.status) } : {}),
+      ...(result.reason ? { reason: result.reason } : {}), ...(result.reasonClass ? { reasonClass: result.reasonClass } : {}),
+      ...(typeof result.latched === 'boolean' ? { latched: result.latched } : {}) });
+    const { requests, bytes, ...rest } = result;
+    return { ok: result.outcome === 'ok' || result.outcome === 'signed_in', site, ...(operation ? { operation } : {}), ...rest, requests, bytes };
+  }
+  async function guarded(action, site, login, operation, work) {
+    try { return await work(); }
+    catch (error) {
+      if (error instanceof Stop) return finish(action, site, login, operation, { outcome: error.outcome, decidedBy: error.by ?? 'apc', reason: error.reason, requests: 0, bytes: 0 });
+      throw error;
+    }
+  }
+  async function signIn(site, { login = null, otp = null, force = false } = {}) {
+    const installed = loadInstalled(site);
+    const chosen = resolveLogin(installed, login);
+    return guarded('signin', site, chosen, null, () => withLock(site, chosen, async () => {
+      const record = loadRecord(site, chosen);
+      const result = await signInLocked(installed, record, chosen, { otp, force });
+      saveRecord(record);
+      return finish('signin', site, chosen, null, result);
+    }));
+  }
+  function preflight(site, operationName, input = {}, { login = null } = {}) {
+    const installed = loadForOperation(site, operationName, login);
+    const operation = installed.map.operations[operationName];
+    if (!operation || !Object.hasOwn(installed.map.operations, operationName)) throw new SiteRuntimeError('operation_unknown', `${site} has no operation ${operationName}`);
+    if (!learnedOperationAllowed(installed, operationName)) throw new SiteRuntimeError('learned_write_refused', 'learned drafts can run reads only');
+    try { checkOperationInput(operation.input, input); }
+    catch (error) { if (error instanceof SiteInputError) throw new SiteRuntimeError('input_invalid', error.message); throw error; }
+    const chosen = resolveLogin(installed, login);
+    let origin = null;
+    try { origin = new URL(operation.request?.url).origin; } catch {
+      if (typeof operation.request?.url === 'string') origin = installed.map.origins.find(candidate => operation.request.url.includes(candidate)) ?? null;
+    }
+    return { installed, operation, chosen, origin };
+  }
+  async function run(site, operationName, input = {}, { login = null, autoSignIn = true, again = false, guardWrites = false, guardToken = null } = {}) {
+    const installed = loadForOperation(site, operationName, login);
+    const operation = installed.map.operations[operationName];
+    if (!operation || !Object.hasOwn(installed.map.operations, operationName)) throw new SiteRuntimeError('operation_unknown', `${site} has no operation ${operationName}`);
+    if (!learnedOperationAllowed(installed, operationName)) throw new SiteRuntimeError('learned_write_refused', 'learned drafts can run reads only');
+    let checked;
+    try { checked = checkOperationInput(operation.input, input); }
+    catch (error) { if (error instanceof SiteInputError) throw new SiteRuntimeError('input_invalid', error.message); throw error; }
+    const chosen = resolveLogin(installed, login);
+    if (operation.kind === 'write' && again && !guardWrites) {
+      return finish('run', site, chosen, operationName, { outcome: 'refused', decidedBy: 'apc', reason: 'again_requires_agent_guard', sent: 'no', requests: 0, bytes: 0 });
+    }
+    if (operation.kind === 'write' && guardWrites && again && !agentWriteGuardOpen(site, chosen, operationName, checked, guardToken)) {
+      return finish('run', site, chosen, operationName, { outcome: 'refused', decidedBy: 'apc', reason: 'again_without_earlier_attempt', sent: 'no', requests: 0, bytes: 0 });
+    }
+    return guarded('run', site, chosen, operationName, async () => {
+      const bindingIssue = learnedJoinedBindingCheck(installed, chosen);
+      if (bindingIssue) return finish('run', site, chosen, operationName, { outcome: 'refused', decidedBy: 'apc', reason: bindingIssue.reason, requests: 0, bytes: 0 });
+      return withLock(site, chosen, async () => {
+      const record = loadRecord(site, chosen);
+      const result = learnedAnswerGuard(installed, operationName,
+        await runOperationLocked(boundToLearnedAccount(installed, chosen, record.learnedAccount), record, chosen, operation, checked, { autoSignIn }));
+      if (!installed.map.session.reuse) { record.state = 'signed_out'; record.jar = null; record.vars = {}; record.secrets = {}; }
+      saveRecord(record);
+      return finish('run', site, chosen, operationName, result);
+      });
+    });
+  }
+  /** A direct request on the signed-in session, where the map allows it: map origins and methods only. */
+  async function sendDirect(site, { method = 'GET', url, headers = {}, body = null } = {}, { login = null } = {}) {
+    const installed = loadInstalled(site);
+    if (!installed.map.send) throw new SiteRuntimeError('send_not_allowed', `the ${site} map does not allow direct requests`);
+    const upper = String(method).toUpperCase();
+    if (!installed.map.send.methods.includes(upper)) throw new SiteRuntimeError('send_not_allowed', `the ${site} map does not allow ${upper}`);
+    let parsed;
+    try { parsed = new URL(url); } catch { throw new SiteRuntimeError('usage', 'url is an absolute URL'); }
+    if (!installed.map.origins.includes(parsed.origin)) throw new SiteRuntimeError('send_not_allowed', 'url is not on one of the map\'s origins');
+    const headerTemplates = {};
+    for (const [name, value] of Object.entries(headers)) {
+      if (!/^[A-Za-z0-9-]{1,64}$/u.test(name) || ['cookie', 'host', 'content-length', 'connection', 'transfer-encoding'].includes(name.toLowerCase())) throw new SiteRuntimeError('usage', `header ${name} cannot be set`);
+      if (typeof value !== 'string' || /[\r\n\0]/u.test(value)) throw new SiteRuntimeError('usage', `header ${name} is one line of text`);
+      // Only a captured secret may be named in a header ({{secret.NAME}}); nothing else is a template here.
+      if (value.replace(/\{\{\s*secret\.[A-Za-z_][A-Za-z0-9_]*\s*\}\}/gu, '').includes('{{')) throw new SiteRuntimeError('usage', 'a header may name only {{secret.NAME}}');
+      headerTemplates[name.toLowerCase()] = value;
+    }
+    // The URL and body are sent as given (literal); only header values may name a captured secret.
+    const operation = { name: 'send', kind: ['GET', 'HEAD'].includes(upper) ? 'read' : 'write', input: {}, follow: 0, result: { as: 'text' },
+      request: { method: upper, url: parsed.href, literal: true, headers: headerTemplates, ...(body !== null ? { body: String(body) } : {}), roots: ['secret'] } };
+    const chosen = resolveLogin(installed, login);
+    return guarded('send', site, chosen, 'send', () => withLock(site, chosen, async () => {
+      const record = loadRecord(site, chosen);
+      const result = await runOperationLocked(installed, record, chosen, operation, {}, { autoSignIn: true });
+      saveRecord(record);
+      const { result: text, ...rest } = result;
+      return finish('send', site, chosen, 'send', { ...rest, ...(text !== undefined ? { body: text } : {}) });
+    }));
+  }
+  function status(site, { login = null } = {}) {
+    const installed = loadForLogin(site, login);
+    const chosen = resolveLogin(installed, login);
+    const record = loadRecord(site, chosen);
+    const usable = sessionUsable(record, installed);
+    // A view only: nothing is saved here. An earlier challenge latch is lifted, with its audit line, at the next sign-in or run.
+    record.latch = heldLatch(record);
+    return { ok: true, site, state: record.latch ? 'latched' : usable ? 'signed_in' : record.state === 'pending' ? 'pending' : 'signed_out',
+      ...(record.latch ? { latch: { outcome: record.latch.outcome, step: record.latch.step ?? null, reason: record.latch.reason ?? null, at: new Date(record.latch.at).toISOString() } } : {}),
+      signedInAt: record.signedInAt ? new Date(record.signedInAt).toISOString() : null,
+      expiresAt: record.expiresAt ? new Date(record.expiresAt).toISOString() : null,
+      signInsLastHour: record.signIns.filter(at => at > now() - HOUR_MS).length, signInsPerHour: installed.map.limits.signInsPerHour,
+      ...(installed.map.limits.signInsPerDay !== undefined ? { signInsLastDay: record.signIns.filter(at => at > now() - DAY_MS).length, signInsPerDay: installed.map.limits.signInsPerDay } : {}),
+      cookies: record.jar ? jarCookieCount(createJar(record.jar), now()) : 0, mapCurrent: record.mapSha256 === installed.sha256 };
+  }
+  async function signOut(site, { login = null } = {}) {
+    const installed = loadForLogin(site, login);
+    const chosen = resolveLogin(installed, login);
+    return withLock(site, chosen, async () => {
+      const record = loadRecord(site, chosen);
+      Object.assign(record, { state: 'signed_out', jar: null, vars: {}, secrets: {}, pending: null, signedInAt: null, expiresAt: null });
+      saveRecord(record);
+      return finish('signout', site, chosen, null, { outcome: 'ok', requests: 0, bytes: 0 });
+    });
+  }
+  /**
+   * Adopt a signed-in browser session: `cookies` as a browser context reports them ({name, value, domain, path, expires
+   * (seconds, -1 for a session cookie), httpOnly, secure}). Only cookies for the map's origins are kept; the session is
+   * proved with the map's session.check operation before it is used, and nothing of it is returned.
+   */
+  async function runProvisionalDraft(file, operationName, input = {}, { login = null, cookies = [], userAgent = null, rawResult = false } = {}) {
+    const installed = loadCandidateDraft(file, login);
+    if (installed.draftState !== 'proving') throw new SiteRuntimeError('draft_not_proving', 'only a provisional proof draft can run');
+    const proofInstalled = { ...installed, map: { ...installed.map, limits: { ...(installed.map.limits ?? {}), timeoutMs: Math.min(installed.map.limits?.timeoutMs ?? 30_000, 5_000) } } };
+    const operation = proofInstalled.map.operations[operationName];
+    if (!operation) throw new SiteRuntimeError('operation_unknown', `${installed.map.site} has no operation ${operationName}`);
+    if (!['GET', 'HEAD'].includes(`${operation.request?.method ?? ''}`.toUpperCase()) || operation.kind === 'write') throw new SiteRuntimeError('learned_write_refused', 'learned candidates can prove reads only');
+    let checked;
+    try { checked = checkOperationInput(operation.input, input); } catch (error) { if (error instanceof SiteInputError) throw new SiteRuntimeError('input_invalid', error.message); throw error; }
+    const chosen = resolveLogin(installed, login);
+    return guarded('prove', installed.map.site, chosen, operationName, () => withLock(installed.map.site, chosen, async () => {
+      const record = emptyRecord(installed.map.site, chosen);
+      let learnedAccount = null;
+      const candidate = { ...record, state: 'signed_in', mapSha256: installed.sha256, bindingSha: installed.learnedAccountKey, vars: {}, secrets: {}, facts: {}, userAgent, jar: serializeJar(candidateCookies(installed.map, cookies).jar) };
+      if (proofInstalled.map.signIn?.browser) {
+        const check = learnedCheckOperation(proofInstalled);
+        if (!check) return finish('prove', installed.map.site, chosen, operationName, { outcome: 'refused', decidedBy: 'apc', reason: 'binding_account_missing', requests: 0, bytes: 0 });
+        const checkInstalled = { ...proofInstalled, map: { ...proofInstalled.map, operations: { ...proofInstalled.map.operations, [check.name]: check.operation } } };
+        const checkedSession = await runOperationLocked(checkInstalled, candidate, chosen, check.operation, {}, { autoSignIn: false, persist: false });
+        if (checkedSession.outcome !== 'ok') return finish('prove', installed.map.site, chosen, operationName, { ...checkedSession, reason: checkedSession.outcome === 'login_required' ? 'adopted_session_not_signed_in' : checkedSession.reason });
+        const accountPath = learnedAccountPath(installed), account = accountPath ? getPath(checkedSession.result, parsePath(accountPath)) : undefined;
+        if (account === undefined || account === null || typeof account === 'object') return finish('prove', installed.map.site, chosen, operationName, { outcome: 'refused', decidedBy: 'apc', reason: `binding_account_missing_${account === undefined ? 'undefined' : typeof account}`, requests: checkedSession.requests, bytes: checkedSession.bytes });
+        if (learnedAccountDigest(account) !== installed.learnedAccountKey) return finish('prove', installed.map.site, chosen, operationName, { outcome: 'refused', decidedBy: 'site', reason: 'other_account', requests: checkedSession.requests, bytes: checkedSession.bytes });
+        learnedAccount = String(account);
+      }
+      const effectiveOperation = rawResult && operation.result?.as === 'json' ? { ...operation, result: { as: 'json' } } : operation;
+      const result = learnedAnswerGuard(installed, operationName, await runOperationLocked(boundToLearnedAccount(proofInstalled, chosen, learnedAccount), candidate, chosen, effectiveOperation, checked, { autoSignIn: false, persist: false }));
+      return finish('prove', installed.map.site, chosen, operationName, result);
+    }));
+  }
+  async function adopt(site, { login = null, cookies = [], userAgent = null } = {}) {
+    let installed;
+    try { installed = loadInstalled(site); }
+    catch (error) {
+      if (error?.code !== 'site_unknown') throw error;
+      installed = learnedFor(site, login, null, ['runnable', 'proving']);
+    }
+    const { map } = installed;
+    if (!map.signIn?.browser) throw new SiteRuntimeError('adopt_not_supported', `the ${site} map declares no browser sign-in`);
+    if (!map.session.check) throw new SiteRuntimeError('adopt_not_supported', `the ${site} map names no session.check operation`);
+    if (!Array.isArray(cookies) || cookies.length > 500) throw new SiteRuntimeError('usage', 'cookies is a list of at most 500');
+    if (userAgent !== null && (typeof userAgent !== 'string' || !/^[\x20-\x7e]{1,512}$/u.test(userAgent))) throw new SiteRuntimeError('usage', 'userAgent is printable text');
+    const chosen = resolveLogin(installed, login);
+    return guarded('adopt', site, chosen, null, () => withLock(site, chosen, async () => {
+      const record = loadRecord(site, chosen);
+      // A browser sign-in answers a robot check, nothing else: a locked, reset, refused or unexplained stop stays for a
+      // person.
+      if (record.latch && record.latch.outcome !== 'challenge') {
+        return finish('adopt', site, chosen, null, { outcome: record.latch.outcome, decidedBy: 'apc', latched: true, step: record.latch.step ?? null,
+          reason: record.latch.reason ?? null, requests: 0, bytes: 0 });
+      }
+      const jar = createJar(null);
+      const hosts = map.origins.map(origin => new URL(origin));
+      let kept = 0;
+      for (const item of cookies) {
+        if (!item || typeof item.name !== 'string' || typeof item.value !== 'string' || typeof item.domain !== 'string') continue;
+        const domain = item.domain.toLowerCase().replace(/^\./u, '');
+        const hostOnly = !item.domain.startsWith('.');
+        const target = hosts.find(url => (hostOnly ? url.hostname === domain : url.hostname === domain || url.hostname.endsWith(`.${domain}`)));
+        if (!target) continue; // a cookie of any other site is never taken
+        // A host-only cookie takes its host from the URL it is set for (a Domain on an address would be refused).
+        const cookie = new Cookie({ key: item.name, value: item.value, ...(hostOnly ? {} : { domain }), path: typeof item.path === 'string' && item.path.startsWith('/') ? item.path : '/',
+          secure: item.secure === true, httpOnly: item.httpOnly === true,
+          expires: Number.isFinite(item.expires) && item.expires > 0 ? new Date(item.expires * 1000) : 'Infinity' });
+        try { jar.setCookieSync(cookie, `${target.protocol}//${target.host}/`, { ignoreError: false, now: new Date(now()) }); kept += 1; } catch { /* refused by the jar */ }
+      }
+      const check = map.operations[map.session.check];
+      let checkInstalled = installed, learnedCheck = null, learnedAccountKey = null;
+      if (installed.learned) {
+        learnedCheck = learnedCheckOperation(installed);
+        learnedAccountKey = installed.drafts?.map(draft => draft.accountKey ?? draft.evidence?.accountKey).find(value => typeof value === 'string');
+        if (!learnedCheck || typeof learnedAccountKey !== 'string') {
+          return finish('adopt', site, chosen, null, { outcome: 'refused', decidedBy: 'apc', reason: 'binding_account_missing', cookies: kept, requests: 0, bytes: 0 });
+        }
+        checkInstalled = { ...installed, map: { ...map, operations: { ...map.operations, [learnedCheck.name]: learnedCheck.operation } }, bindings: {} };
+      }
+      let candidate = { ...record, jar: serializeJar(jar), state: 'signed_in', mapSha256: installed.sha256,
+        bindingSha: installed.learned ? learnedAccountKey : bindingDigest(checkInstalled, chosen), latch: null, vars: {}, secrets: {}, facts: {}, expiresAt: null, userAgent };
+      // The check runs on the adopted session only; it never signs in over HTTP.
+      let result = await runOperationLocked(checkInstalled, candidate, chosen, installed.learned ? checkInstalled.map.operations[learnedCheck.name] : check, {}, { autoSignIn: false, persist: false });
+      if (installed.learned && result.outcome === 'ok') {
+        const accountPath = learnedAccountPath(installed);
+        const account = accountPath ? getPath(result.result, parsePath(accountPath)) : undefined;
+        const bindingName = Object.values(map.operations[map.session.check]?.expect?.json ?? {}).map(value => typeof value === 'string' ? /\{\{\s*binding\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/u.exec(value)?.[1] : null).find(Boolean) ?? 'account';
+        if (account === undefined || account === null || typeof account === 'object') result = { outcome: 'refused', reason: 'binding_account_missing', requests: result.requests, bytes: result.bytes };
+        else if (learnedAccountDigest(account) !== learnedAccountKey) result = { outcome: 'refused', reason: 'other_account', requests: result.requests, bytes: result.bytes };
+        else {
+          checkInstalled = { ...installed, bindings: { [chosen]: { [bindingName]: String(account) } }, map: { ...map, operations: { ...map.operations, [learnedCheck.name]: learnedCheck.operation } } };
+          candidate.bindingSha = learnedAccountKey; candidate.learnedAccount = String(account);
+        }
+      }
+      if (result.outcome !== 'ok') {
+        const reason = result.outcome === 'login_required' ? 'adopted_session_not_signed_in' : result.reason ?? null;
+        return finish('adopt', site, chosen, null, { outcome: result.outcome === 'login_required' ? 'login_required' : result.outcome,
+          reason, ...(adoptionReasonClass(result.outcome, reason) ? { reasonClass: adoptionReasonClass(result.outcome, reason) } : {}), cookies: kept,
+          ...(result.status ? { status: result.status, statusClass: result.statusClass ?? statusClass(result.status) } : {}),
+          ...(result.contentType ? { contentType: result.contentType } : {}), requests: result.requests, bytes: result.bytes });
+      }
+      Object.assign(record, candidate, { jar: candidate.jar, signedInAt: now(), expiresAt: map.session.maxAgeMinutes ? now() + map.session.maxAgeMinutes * 60_000 : null,
+        latch: null, pending: null, operations: candidate.operations });
+      saveRecord(record);
+      return finish('adopt', site, chosen, null, { outcome: 'signed_in', cookies: kept, requests: result.requests, bytes: result.bytes });
+    }));
+  }
+  /** Clear a latched stop. Person-only: the CLI asks for an interactive terminal before calling this. */
+  async function clearLatch(site, { login = null } = {}) {
+    const installed = loadInstalled(site);
+    const chosen = resolveLogin(installed, login);
+    return withLock(site, chosen, async () => {
+      const record = loadRecord(site, chosen);
+      const had = record.latch?.outcome ?? null;
+      record.latch = null; record.pending = null;
+      if (record.state === 'pending') record.state = 'signed_out';
+      saveRecord(record);
+      return finish('clear', site, chosen, null, { outcome: 'ok', cleared: had, requests: 0, bytes: 0 });
+    });
+  }
+  return Object.freeze({ install, allow, bind, remove, list, offer, show, preflight, signIn, run, runProvisionalDraft, send: sendDirect, status, signOut, clearLatch, adopt,
+    beginAgentWrite: (site, login, operation, input, options) => beginAgentWriteGuard(site, login, operation, input, options),
+    settleAgentWrite: settleAgentWriteGuard });
+}
+
+function loginNamesOf(spec) {
+  return [...new Set([...JSON.stringify(spec).matchAll(/\{\{\s*login\.([A-Za-z_][A-Za-z0-9_]*)/gu)].map(match => match[1]))];
+}
+function hiddenInput(html, name) {
+  for (const tag of html.matchAll(/<input\b[^>]*>/giu)) {
+    const text = tag[0];
+    const nameMatch = /\bname\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/iu.exec(text);
+    const found = nameMatch?.[1] ?? nameMatch?.[2] ?? nameMatch?.[3];
+    if (found !== name) continue;
+    const valueMatch = /\bvalue\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/iu.exec(text);
+    const raw = valueMatch?.[1] ?? valueMatch?.[2] ?? valueMatch?.[3];
+    return raw === undefined ? undefined : raw.replace(/&quot;/gu, '"').replace(/&#39;/gu, '\'').replace(/&lt;/gu, '<').replace(/&gt;/gu, '>').replace(/&amp;/gu, '&');
+  }
+  return undefined;
+}
+function jwtClaims(token) {
+  const parts = String(token).split('.');
+  if (parts.length !== 3) return null;
+  try { const claims = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')); return claims && typeof claims === 'object' ? claims : null; }
+  catch { return null; }
+}
+export { SiteMapError };

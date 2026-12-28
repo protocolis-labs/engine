@@ -970,6 +970,16 @@ export function createIdentityBrokerBridge({ getVault, confirmTransfer, sharedFi
     return op === 'observe' ? completeSelection(identity, result) : result;
   };
 
+  async function pin(command) {
+    if (!command.identityId && !command.accountId && !command.provider) {
+      fail('identity_account_required', 'choose the account to pin');
+    }
+    const identity = await choose(command);
+    if (identity.ok === false) return identity;
+    return kernelRequest({ op: 'pin', identityId: identity.id ?? identity.identityId,
+      ...(Object.hasOwn(command, 'idle') ? { idle: command.idle } : {}) }, { timeoutMs: answerWithin(command) });
+  }
+
   // The account's page, driven like any other page (2026-09-24): the account
   // is chosen exactly as a read chooses it, then the kernel acts on that
   // account's page. No vault value is read: fills are plain, non-secret text.
@@ -1167,5 +1177,5 @@ export function createIdentityBrokerBridge({ getVault, confirmTransfer, sharedFi
 
   return { setup, oauthRef, resolveOAuthRef, read, login, connect, respondToChallenge, page, tab, navigate, taskRead,
     observe: scoped('observe'), close: scoped('close'),
-    forget: scoped('forget'), status, offerStatus, rememberedAccounts };
+    forget: scoped('forget'), pin, status, offerStatus, rememberedAccounts };
 }

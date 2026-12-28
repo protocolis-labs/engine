@@ -17,10 +17,10 @@ export const FAILURE_OPS = Object.freeze(['settings','session','taskContract','h
   'brokerByTitle','brokerConfirm','brokerOAuthSetup','brokerOAuthRef','sessionAuth','brokerMarkVerified','brokerHeadlessLogin',
   'brokerLock','brokerList','brokerFind','brokerPasskey','handoff','brokerCreateEntry','brokerAddField','brokerSaveAddress','brokerProposeEntryTidy','siteMap','identityStatus','identitySetup',
   'identityRead','identityLogin','identityConnect','identityRespondChallenge','identityObserve','identityPage','identityNavigate',
-  'identityClose','identityForget','identityShutdown','navigate','observe','read','dismissConsent','settle','dispatch','localStorage',
+  'identityClose','identityForget','identityPin','identityShutdown','navigate','observe','read','dismissConsent','settle','dispatch','localStorage',
   'runFlow','eval','ariaRegion','frameworkState','journal','capability','artifacts','help','network','screenshot','image','responses','readData',
   'download','upload','embeddedState','describe','scan','extract','find','document','refine','clickPhrase','primeOrigin','holdChallenge',
-  'check','fill','submit','press','back','forward','search','hover','explore','scroll','verify','finish','dismiss','drag','waitFor','advance','readDocument',...aliases.opAliases]);
+  'check','fill','submit','press','back','forward','search','hover','explore','scroll','verify','finish','dismiss','drag','waitFor','advance','readDocument','siteAdopt',...aliases.opAliases]);
 export const FAILURE_READ_OPS = Object.freeze(['read','describe','scan','extract','find','observe','network','responses','readData',
   'document','localStorage','frameworkState','embeddedState','ariaRegion','identityRead','identityObserve','firefoxRead','waitFor','text','readDocument']);
 export const FAILURE_TARGET_TYPES = Object.freeze(['link','button','control','text','textbox','searchbox','combobox','listbox','radio',

@@ -13,6 +13,9 @@ import { normalizeComplexity, normalizeDriveMode } from './apc-capability-profil
 import { gearStep, gearSignal, gearSummary, validDriveState } from './pure/gearbox.mjs';
 import { POSITION_NOT_BESIDE, positionGiven, positionOf } from './pure/position-input.mjs';
 import { validAgentName } from './apc-host-context.mjs';
+import { existsSync } from 'node:fs';
+import { loadSiteRouterSettings } from './apc-site-router-settings.mjs';
+import { isHosted } from './apc-hosted.mjs';
 
 // Public socket parameters, shared by validation and op help. Validate at
 // ingress, before leases, account routing or page actions; owner-internal
@@ -27,6 +30,8 @@ export const AGENT_OP_PARAMETERS = Object.freeze({
   taskContract: 'contract, claims?', hello: 'replayCapable?', ping: '', sessions: '', status: '', compact: 'status?', close: '', taskReport: '',
   // ENTRYHINTS1112: a site's map for a task (its entry pages and subdomains); needs no page.
   siteMap: 'site, for?, waitMs?',
+  // Explicitly run one person-installed mapped-site operation without a browser.
+  site: 'site, operation, input?, login?, autoSignIn?, again?',
   // POPUP0104: close one kept pop-up by its id ("w1"); the working page returns to the page that opened it.
   closePopup: 'popup, identityId?',
   recipe: 'id?, requestId?, slots?, from?, lookFirst?, run?, complete?, allow?', replay: 'id?, slots?, from?, lookFirst?, allow?',
@@ -69,7 +74,7 @@ export const AGENT_OP_PARAMETERS = Object.freeze({
   identityObserve: `${account}, timeoutMs?, expectedAuthenticated?`, identityPage: page,
   identityTab: 'identityId, action, url?, tabId?, label?, value?, phrase?, group?, checked?, limit?, timeoutMs?, pick?, key?, within?, text?, query?, full?, ms?, gone?',
   identityNavigate: `${account}, url, timeoutMs?, wallPatienceMs?, then?`,
-  identityClose: `${account}, timeoutMs?`, identityForget: `${account}, timeoutMs?, device?`, identityShutdown: '',
+  identityClose: `${account}, timeoutMs?`, identityForget: `${account}, timeoutMs?, device?`, identityPin: `${account}, idle?`, identityShutdown: '',
   navigate: 'url?, back?, forward?, record?, task?, taskBy?, budget?, today?, then?, identityId?', observe: 'gateBudgetMs?', read: 'limit?, frame?, show?, identityId?',
   dismissConsent: 'then?, identityId?', settle: 'ms?, then?, identityId?',
   dispatch: 'dispatchClass, values?, activate?, fillEmptyOnly?, forceFills?, transferSession?',
@@ -98,6 +103,8 @@ export const AGENT_OP_PARAMETERS = Object.freeze({
   waitFor: 'text?, gone?, timeoutMs?, ms?, then?, identityId?', advance: 'then?, identityId?',
   // DOCREAD0105: a document's text (tier 1: digital PDFs) by its address, a link's words or the one held; on demand.
   readDocument: 'url?, link?, pages?',
+  // Hand this session's signed-in browser to an installed mapped site (a sign-in a browser must pass).
+  siteAdopt: 'site, login?',
 });
 
 const deleteNames = new Set(['brokerDeleteEntry', 'deleteEntry', 'brokerDelete']);
@@ -126,7 +133,7 @@ const QUIET_KEYS = Object.freeze({ describe: ['within'], read: ['within'], find:
   readDocument: ['from', 'limit', 'boxes', 'doc', 'pageImage', 'path', 'held', 'ocr', 'render', 'refetch'], // (EDGE-NAV K5: refetch)
   // EDGE-NAV K1b: navigate's `brokerAuth` ({entryId}: answer the site's sign-in box from that vault entry), quiet so
   // navigate's help and refusal bytes stay; the refusals that need it (http_auth_required, http_auth_in_address) name it.
-  navigate: ['brokerAuth'],
+  navigate: ['brokerAuth', 'page'],
   // EDGEFRAMES F6 (2 Dec 2026): signIn and brokerFill can be pointed at one frame (`within`: its name as describe and fill
   // candidates print it), quiet so their help and refusal bytes stay.
   // PROVIDERKEEP1112 Part A: signIn also accepts provider, identityId, accountId quietly to select an account profile.
@@ -167,14 +174,14 @@ const LANE_EQUALS = Object.freeze({
 // The ops that touch no page (the owner's own: owner.mjs takes this set).
 // Every other op acts on or reads the page, and a dialog the page opens
 // while it runs is answered as its `dialog` asks.
-export const AGENT_PAGE_FREE_OPS = Object.freeze(new Set(['settings', 'session', 'taskContract', 'hello', 'recipe', 'replay', 'ping', 'taskReport', 'help', 'sessions', 'claim', 'release', 'status', 'compact', 'journal', 'siteMap',
+export const AGENT_PAGE_FREE_OPS = Object.freeze(new Set(['settings', 'session', 'taskContract', 'hello', 'recipe', 'replay', 'ping', 'taskReport', 'help', 'sessions', 'claim', 'release', 'status', 'compact', 'journal', 'siteMap', 'site',
   'brokerTransferOpen', 'brokerTransferClose', 'brokerTransferRelease', 'brokerTransferComplete', 'brokerPrivateStore',
   'profile', 'challengeTools', 'artifacts', 'firefoxRead', 'close', 'brokerAttach', 'brokerUnlock',
   'brokerSignup', 'brokerCompleteSignup', 'brokerRemoveEntry', 'brokerUpdateEntry', 'brokerUpdateField',
   'brokerAudit', 'brokerByTitle', 'brokerConfirm', 'brokerOAuthSetup', 'brokerOAuthRef', 'brokerPersonalRef', 'brokerMarkVerified',
   'brokerHeadlessLogin', 'brokerLock', 'brokerList', 'brokerFind', 'brokerCreateEntry', 'brokerAddField', 'brokerSaveAddress', 'brokerProposeEntryTidy', 'responses',
   'identityStatus', 'identitySetup', 'identityRead', 'identityLogin', 'identityConnect', 'identityRespondChallenge', 'identityObserve',
-  'identityPage', 'identityTab', 'identityNavigate', 'identityClose', 'identityForget', 'identityShutdown']));
+  'identityPage', 'identityTab', 'identityNavigate', 'identityClose', 'identityForget', 'identityPin', 'identityShutdown']));
 const pageOp = op => !AGENT_PAGE_FREE_OPS.has(op);
 // The page ops whose required parameters are checked here, before the op
 // runs: an op missing its words answers with what it takes, never a
@@ -315,8 +322,11 @@ function cleanThen(spec, warnings) {
   return out;
 }
 
+const siteRouterAvailable = () => !isHosted()
+  && existsSync(new URL('./apc-site-router.mjs', import.meta.url)) && loadSiteRouterSettings().enabled === 'on';
 export function agentCommandHelp(op, { replay = true } = {}) {
   if (deleteNames.has(op)) op = 'brokerRemoveEntry';
+  if (op === 'site' && !siteRouterAvailable()) return null;
   if (typeof op !== 'string' || !Object.hasOwn(AGENT_OP_PARAMETERS, op)) return null;
   if (op === 'taskContract') return 'taskContract takes contract, claims?; no binding or common envelope fields.';
   if (!replay && ['recipe', 'replay'].includes(op)) return null;
@@ -351,7 +361,7 @@ export function agentHelp(referenceText, topic, { full = false, replay = true } 
   const lead = topic === 'broker' ? (page || full ? '' : `${BROKER_JOBS_TABLE}\n\n${card}`)
     : [parameters, card].filter(Boolean).join('\n\n');
   if (card && !page && !full) return { text: `${lead}\n\n(extended help: ${JSON.stringify({ op: 'help', topic, full: true })})` };
-  const projected = projectReferenceFeatures(referenceText, { replay });
+  const projected = projectReferenceFeatures(referenceText, { replay, siteOperations: siteRouterAvailable() });
   // An explicit section lookup also reaches headings with their own special answers (options, verify, ...).
   if (typeof topic === 'string' && topic.startsWith('section:')) {
     const found = referenceSections(projected).find(section => section.title === topic.slice(8).trim());
@@ -485,7 +495,8 @@ export function prepareAgentCommand(input, { replay = true, replies = 'full' } =
       next: removeEntryExample(entryId) } };
   }
   if (input === null || typeof input !== 'object' || Array.isArray(input)
-    || typeof input.op !== 'string' || !Object.hasOwn(AGENT_OP_PARAMETERS, input.op)) {
+    || typeof input.op !== 'string' || !Object.hasOwn(AGENT_OP_PARAMETERS, input.op)
+    || input.op === 'site' && !siteRouterAvailable()) {
     const nearest = record(input) ? opNearest(input.op) : [];
     const guidance = record(input) ? opNearestGuidance(input.op) : '';
     const suggestion = nearest.length ? `; nearest: ${nearest.map(candidate => {

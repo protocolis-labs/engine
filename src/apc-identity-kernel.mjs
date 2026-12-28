@@ -115,6 +115,7 @@ import { SOLVER_POLICY } from './pure/challenge-solver.mjs';
 export const APC_IDENTITY_KERNEL_SCHEMA = 'apc-identity-kernel.v1';
 import { SHUTDOWN_SCHEMA, writePrivateFile, removeFile, readCheckpoint, cookiesToRestore, checkpointText, withCarried } from './apc-identity-profile.mjs';
 import { rememberDeviceSetting, tickDeviceTrust } from './apc-identity-device-trust.mjs';
+import { createIdentityLife } from './pure/identity-life.mjs';
 
 const sha256 = value => createHash('sha256').update(value).digest('hex');
 const delay = ms => new Promise(resolve => setTimeout(resolve, Math.max(0, ms)));
@@ -695,6 +696,7 @@ export function createIdentityKernel(options = {}) {
   let pendingTabClaims = 0;
   const tabs = createAccountTabs({ fail, log, closeTimeoutMs: CLOSE_TIMEOUT_MS,
     idleMs: () => loadEngineSettings(engineSettingsOptions).engine.claimIdleMs ?? 300_000,
+    onActivity: id => entries.get(profileId(id))?.life?.touch(),
     // Conservative fence for a cookie change outside the broker's own login
     // and control events. No cookie material or fingerprint leaves this process.
     sessionKey: async (entry, id, origin) => {
@@ -810,6 +812,7 @@ export function createIdentityKernel(options = {}) {
       label: typeof row.label === 'string' ? row.label : null,
       ...(['browser', 'api'].includes(row.profileKind) ? { profileKind: row.profileKind } : {}),
       state: KNOWN_STATES.has(row.state) ? row.state : 'registered',
+      ...(row.idle === 'keep' || (Number.isSafeInteger(row.idle) && row.idle > 0) ? { idle: row.idle } : {}),
       pendingAction: typeof row.pendingAction === 'string' ? row.pendingAction : null,
       lastVerifiedAt: typeof row.lastVerifiedAt === 'string' ? row.lastVerifiedAt : null,
       lastOrigin: typeof row.lastOrigin === 'string' ? row.lastOrigin : null,
@@ -840,8 +843,13 @@ export function createIdentityKernel(options = {}) {
     const pendingCode = step && entry && !step.consumed && step.expiresAt > Date.now()
       && step.kind === 'enter_code' && step.canSubmitCode && activePage(entry) === step.page;
     // (GOOGLESIGNIN1212: the account name kept for a release's re-read stays inside the kernel; no reply carries it.)
-    const { signInAccount: _kept, ...shown } = row ?? {};
+    const { signInAccount: _kept, idle: _idle, ...shown } = row ?? {};
     const accountTabs = tabs.list(entry, id);
+    const life = entry?.life?.status() ?? {
+      opened: null, lastActivityAt: null,
+      idle: { limit: 'not running', source: row?.idle === 'keep' ? 'this identity (keep)' : 'the default', timeLeft: 'not running', milliseconds: row?.idle === 'keep' ? null : null },
+      deadline: { at: 'unknown', source: 'not running', timeLeft: 'not running' },
+    };
     return Object.freeze({ ...shown,
       ...(accountTabs.length ? { accountTabs } : {}),
       ...(pendingCode ? { humanStep: { id: step.id, kind: step.kind, status: 'waiting',
@@ -854,6 +862,8 @@ export function createIdentityKernel(options = {}) {
       // tell): "unverified" and "signed out" stay apart.
       setUp: row?.state === 'authenticated' ? 'signed_in' : (row?.state === 'challenge' || row?.state === 'blocked' || pendingCode) ? 'needs_you'
         : typeof row?.signedOutAt === 'string' ? 'signed_out' : 'not_verified',
+      idle: life.idle, deadline: life.deadline, idleTime: life.lastActivityAt ? Math.max(0, Date.now() - life.lastActivityAt) : null,
+      pinned: row?.idle === 'keep',
       ...accountViews.row(id) }); // LIVEVIEW1112 fix 4: its view, and how its last release went
   }
 
@@ -947,14 +957,17 @@ export function createIdentityKernel(options = {}) {
     const result = (group?.start ?? prior).then(() => {
       if (held !== null && !held.begin()) return held.answer;
       if (login) tabs.revoke(entries.get(id));
-      since = Date.now(); return work();
+      since = Date.now();
+      if (!free) touchIdentity(entries.get(id));
+      return work();
     }).then(
       async value => {
         // A sign-in that went through is the session now: what an earlier start could not restore is no longer carried.
         if (login && value?.authenticated === true) { const live = entries.get(id); if (live) live.carried = []; }
+        if (!free) touchIdentity(entries.get(id));
         return withSessionSaved(value, await save());
       },
-      async error => { await save(); throw error; });
+      async error => { if (!free) touchIdentity(entries.get(id)); await save(); throw error; });
     const done = result.then(() => {}, () => {});
     // The operation's own count ends with the operation (what "a sign-in is still running" asks about).
     done.then(() => {
@@ -1075,8 +1088,18 @@ export function createIdentityKernel(options = {}) {
     const contextOptions = fixtures ? { ignoreHTTPSErrors: true } : undefined;
     let context = null;
     for (let pass = 1; pass <= 2; pass += 1) {
-      context = await launchWithin(firefoxPersistentLaunchSpec(device, { hostProfile: host, proxyServer: proxy.url,
-        userDataDir: files.profileDir, contextOptions }));
+      const spec = firefoxPersistentLaunchSpec(device, { hostProfile: host, proxyServer: proxy.url,
+        userDataDir: files.profileDir, contextOptions });
+      for (let attempt = 0; ; attempt += 1) {
+        try { context = await launchWithin(spec); break; }
+        catch (error) {
+          // Camoufox can return just after a clean close, while Firefox is still
+          // releasing the profile lock. Reopen waits briefly for that close
+          // boundary; it never removes a lock or starts a second context.
+          if (attempt >= 2 || !/already running|profile.*(?:lock|in use)/iu.test(`${error?.message ?? error}`)) throw error;
+          await delay(250 * (attempt + 1));
+        }
+      }
       if (!context || typeof context.newPage !== 'function') {
         fail('identity_launch_failed', 'the launcher returned no persistent browser context');
       }
@@ -1125,7 +1148,8 @@ export function createIdentityKernel(options = {}) {
         }
       }
     }
-    const entry = { id, context, device, files, signIn: null, closing: false, checkpointSha: null, carried };
+    const entry = { id, context, device, files, signIn: null, closing: false, checkpointSha: null, carried,
+      openedAt: Date.now(), life: null, closePromise: null };
     context.on?.('page', page => { adoptPopup(entry, page); watchCommits(page); });
     for (const existing of context.pages?.() ?? []) watchCommits(existing);
     // Firefox can display a PDF without emitting a download. Watch the
@@ -1166,6 +1190,26 @@ export function createIdentityKernel(options = {}) {
       fail('identity_kernel_closing', 'the identity kernel is shutting down');
     }
     entries.set(id, entry);
+    entry.life = createIdentityLife({
+      readEngine: () => loadEngineSettings(engineSettingsOptions).engine,
+      openedAt: entry.openedAt,
+      override: identities.get(id)?.idle,
+      readBusy: () => identityBusy(entry),
+      clock: options.identityLifeClock,
+      // Identity cleanup is deliberately coarse: settings changes take effect on the next tick,
+      // without opening a per-browser settings-file read every second.
+      pollMs: options.identityLifePollMs ?? 30_000,
+      onClose: async () => {
+        if (entries.get(entry.id) !== entry || identityBusy(entry)) {
+          entry.life.closeFailed();
+          return;
+        }
+        const closed = await closeEntry(entry, { lifecycle: false });
+        if (closed) entry.life.closeSucceeded();
+        else entry.life.closeFailed();
+      },
+      onError: error => log(`IDENTITY ${entry.id} idle monitor ${error.code ?? 'failed'}`),
+    });
     const row = identities.get(id);
     // A pending second factor lived on a page of the previous browser: it went
     // with it, and nothing is pending on this one yet.
@@ -1185,8 +1229,10 @@ export function createIdentityKernel(options = {}) {
   async function open(id) {
     refuseWhileClosing();
     refuseProfileLease(id);
-    const live = entries.get(profileId(id));
-    const entry = live ?? await launchIdentity(profileId(id));
+    const root = profileId(id);
+    const live = entries.get(root);
+    if (live?.closing) await live.closePromise?.catch(() => {});
+    const entry = entries.get(root) ?? await launchIdentity(root);
     await verifyLinkedAccount(id, entry);
     return entry;
   }
@@ -1249,7 +1295,14 @@ export function createIdentityKernel(options = {}) {
 
   // A clean close: checkpoint the session cookies Firefox will not keep, close
   // the profile (which flushes it), and only then record the stop as clean.
-  async function closeEntry(entry, { checkpoint = true, requireCheckpoint = false } = {}) {
+  async function closeEntry(entry, options = {}) {
+    if (entry.closePromise) return entry.closePromise;
+    const work = closeEntryNow(entry, options);
+    entry.closePromise = work;
+    try { return await work; } finally { if (entry.closePromise === work) entry.closePromise = null; }
+  }
+  async function closeEntryNow(entry, { checkpoint = true, requireCheckpoint = false, lifecycle = true } = {}) {
+    if (lifecycle) entry.life?.stop();
     entry.closing = true;
     let text = null;
     if (checkpoint) {
@@ -1445,12 +1498,36 @@ export function createIdentityKernel(options = {}) {
     // state; then the session's checkpoint (PROVIDERKEEP1112 part B), committed before the lease is released.
     // Invalidate at the grant, even if the person closes the root and no
     // page remains for the release's best-effort authentication reread.
-    onControl: group => tabs.revoke(entries.get(group)),
+    onControl: group => {
+      entries.get(group)?.life?.touch();
+      tabs.revoke(entries.get(group));
+    },
+    onView: id => entries.get(profileId(id))?.life?.touch(),
     reread: (group, page) => rereadAfterControl(group, page),
     save: async group => { const entry = entries.get(group); return entry === undefined ? 'none' : checkpointEntry(entry, 'view-release'); },
     journal: (op, fields) => log(`IDENTITY ${op} ${JSON.stringify(fields)}`),
     hooks: options.viewHooks ?? {},
     ...(options.liveViewFactory ? { liveViewFactory: options.liveViewFactory } : {}) });
+
+  // A person watching, a live operation, a claimed account tab, profile custody,
+  // or a download still in flight keeps the identity browser open. A passive
+  // watch does not count as activity, so abandoned views can still close later.
+  function identityBusy(entry) {
+    if (!entry || entries.get(entry.id) !== entry) return false;
+    if ((loads.get(entry.id)?.total ?? 0) > 0) return true;
+    if (tabs.has(entry)) return true;
+    if (hasProfileLease(entry.id)) return true;
+    if (accountViews.row(entry.id).view === 'control') return true;
+    return downloadSlots.get(entry)?.busy?.() === true;
+  }
+
+  function touchIdentity(entry) {
+    entry?.life?.touch();
+    try {
+      const origin = originOf(activePage(entry)?.url?.() ?? '');
+      if (origin) entry?.life?.visit(origin);
+    } catch { /* page may close while activity is being recorded */ }
+  }
   // Passkeys (D-526): each account browser's WebAuthn environment, driven by
   // the owner's `passkey` commands (src/apc-identity-passkeys.mjs).
   const identityPasskeys = createIdentityPasskeys({
@@ -3815,6 +3892,21 @@ export function createIdentityKernel(options = {}) {
     });
   }
 
+  async function pinIdentity(command) {
+    const id = registered(identityId(command.identityId));
+    if (command.idle !== undefined && !['keep', 'default', null].includes(command.idle)) {
+      fail('identity_idle_invalid', 'idle must be keep, default or null');
+    }
+    const root = profileId(id);
+    return run(root, { free: true }, async () => {
+      const pinned = command.idle === undefined || command.idle === 'keep';
+      updateRow(root, pinned ? { idle: 'keep' } : { idle: undefined });
+      const entry = entries.get(root);
+      if (entry?.life) entry.life.setIdle(pinned ? null : undefined);
+      return { ok: true, identity: publicRow(id), pinned };
+    });
+  }
+
   // Forget one account's browser session — explicitly, and only that one: its
   // profile, its checkpoint and its verdicts go; the vault is not touched. The
   // device stays (a known device signing in again) unless `device: true`.
@@ -3951,6 +4043,7 @@ export function createIdentityKernel(options = {}) {
       case 'releaseProfile': return releaseProfile(command);
       case 'close': return closeIdentity(command);
       case 'forget': return forget(command);
+      case 'pin': return pinIdentity(command);
       case 'shutdown':
         if (pendingTabClaims) fail('identity_tabs_busy', 'an account tab is being claimed');
         for (const entry of entries.values()) tabs.guard(entry);

@@ -6,6 +6,9 @@ export { loadBinding, saveBinding } from './apc-broker-binding.mjs';
 import { IDLE_CHOICES, TRANSFER_MODE_CHOICES, REPLAY_CHOICES, SOBRIETY_CHOICES, PERSON_CHOICES, idleLimitLabel, settingsSectionRows, verificationSummary } from './apc-settings-model.mjs';
 import { loadLogsSettings } from './apc-logs-settings.mjs';
 import { loadHistorySettings } from './apc-history-settings.mjs';
+import { loadSiteRouterSettings, setSiteRouterSettings } from './apc-site-router-settings.mjs';
+import { loadAutoMapSettings, setAutoMapSettings } from './apc-auto-map-settings.mjs';
+import { isHosted } from './apc-hosted.mjs';
 export { idleLimitLabel } from './apc-settings-model.mjs';
 import { createSessionsTabBackend, sessionDetails, sessionWords, sessionClock, sessionHost, sessionStatus, sessionIdle, sessionCloses, sessionSummary, siteContextLines, sessionDate, OLDER_OWNER_TIMERS } from './apc-sessions-tab.mjs';
 import { readAgentChanges } from './apc-agent-settings.mjs';
@@ -3020,7 +3023,7 @@ function SessionsTab({ c, layout, backend, sheet, openSheet, closeSheet, toast, 
   header(accountColumns);
   if (!accounts.length) note(0, 'No account pages reported.');
   for (const item of accounts) add(item, accountColumns, { label: item.label, provider: item.provider,
-    site: sessionHost(item.origin), state: item.statusLabel?.split(' · ')[0] }, item.browser === 'running' ? ['c'] : []);
+    site: sessionHost(item.origin), state: item.pinned ? 'pinned' : item.statusLabel?.split(' · ')[0] }, item.browser === 'running' ? ['p', 'c'] : []);
   note(0, '');
   note(0, 'Recently closed', true);
   const closedColumns = [
@@ -3043,6 +3046,7 @@ function SessionsTab({ c, layout, backend, sheet, openSheet, closeSheet, toast, 
     note(1, `${row.label} · ${sessionHost(row.origin)}${row.page?.title ? ` · ${row.page.title}` : ''}`, true);
     if (row.kind === 'account') {
       for (const text of accountStateLines) note(1, text); note(1, `Browser ${row.browser}`);
+      if (row.pinned) note(1, 'Pinned; stays open until you unpin it');
     } else {
       note(1, 'Activity · a · h full history', true);
       const activity = snapshot.activities?.[row.id] ?? [];
@@ -3065,7 +3069,12 @@ function SessionsTab({ c, layout, backend, sheet, openSheet, closeSheet, toast, 
   }, [row?.id, position?.line, position?.pane, visible, wide]);
   const confirm = (item, action, value, sentence) => openSheet({ kind: 'sessionconfirm', sentence, onConfirm: async () => {
     if (acting.current) return; acting.current = true; closeSheet();
-    try { await backend.act(item, action, value); toast(action === 'close' ? '✓ close requested; saved sign-ins stay' : '✓ saved', 'ok'); await refresh(); }
+    try {
+      await backend.act(item, action, value);
+      const result = action === 'close' ? '✓ close requested; saved sign-ins stay' : action === 'pin' ? '✓ pinned; it will stay open'
+        : action === 'unpin' ? '✓ unpinned; idle close is enabled' : '✓ saved';
+      toast(result, 'ok'); await refresh();
+    }
     catch (failure) { toast(sessionWords(failure.message), 'warn'); }
     finally { acting.current = false; }
   } });
@@ -3076,6 +3085,12 @@ function SessionsTab({ c, layout, backend, sheet, openSheet, closeSheet, toast, 
     if (key === 'enter') { details(row); return; }
     if (!['session', 'account'].includes(row.kind) && key !== 's') { toast('Choose a running session or account page.', 'info'); return; }
     if (key === 'c') { confirm(row, 'close', undefined, `Close ${row.label} now? Its saved sign-ins stay.`); return; }
+    if (key === 'p') {
+      if (row.kind !== 'account' || row.browser !== 'running') { toast('Choose a running account page.', 'info'); return; }
+      const action = row.pinned ? 'unpin' : 'pin';
+      confirm(row, action, undefined, row.pinned ? `Unpin ${row.label}? It will close when it reaches the idle limit.` : `Pin ${row.label} open? It will stay open until you unpin it.`);
+      return;
+    }
     if (key === 's') {
       if (!row.origin) { toast('This row has no known web origin.', 'warn'); return; }
       openSheet({ kind: 'sessioninput', title: `Always for ${hostOf(row.origin)}`, note: 'idle=keep / idle=5h / closeAfter=3h / closeAfter=never',
@@ -3107,7 +3122,7 @@ function SessionsTab({ c, layout, backend, sheet, openSheet, closeSheet, toast, 
     if (view !== 'running') return;
     if (input === 'd') { editDefaults(); return; }
     if (input === 'm') { toggleClosed(); return; }
-    if (['a', 'c', 'h', 'k', 't', 's'].includes(input)) { act(input); return; }
+    if (['a', 'c', 'h', 'k', 'p', 't', 's'].includes(input)) { act(input); return; }
     if (key.return) { act('enter'); return; }
     let next = null;
     if (input === 'j' || key.downArrow) next = at + 1;
@@ -4383,7 +4398,17 @@ function BrokerTui({ initialVaultPath, initialSection, bus, sessionsBackend, his
     void moveOrder({ ...from, group: target.group, index: fromIndex }, fromIndex > target.index ? { before: target.identityId }
       : { after: target.identityId });
   }, [moveOrder, toast]);
-  const sectionRows = useMemo(() => settingsSectionRows(settings, { keySlots, facts: null, proxyAuthSet, cloud: readCloudSettings(), oauthAccounts, logs: loadLogsSettings(), history: loadHistorySettings() }), [settings, keySlots, proxyAuthSet, oauthAccounts]);
+  const sectionRows = useMemo(() => [...settingsSectionRows(settings, { keySlots, facts: null, proxyAuthSet, cloud: readCloudSettings(), oauthAccounts, logs: loadLogsSettings(), history: loadHistorySettings() }),
+    ...(!isHosted() && existsSync(new URL('./apc-site-router.mjs', import.meta.url)) ? [
+      { id: 'site-router', group: 'APC engine', kind: 'choice', setting: 'siteRouter', field: 'enabled', key: 'engine.siteRouter.enabled',
+        label: 'Run mapped sites without browser', current: loadSiteRouterSettings().enabled, effective: loadSiteRouterSettings().enabled,
+        defaultChoice: 'off', choices: [['off', 'Off'], ['on', 'On']], value: loadSiteRouterSettings().enabled === 'on' ? 'On' : 'Off (default)',
+        explanation: 'Runs the operations of a site you installed (apc site add) without opening a browser. A site that needs a browser to sign in opens one briefly for that. Off: agents use the browser as before.' },
+      { id: 'auto-map', group: 'APC engine', kind: 'choice', setting: 'autoMap', field: 'enabled', key: 'engine.autoMap.enabled',
+        label: 'Learn site reads from visits', current: loadAutoMapSettings().enabled, effective: loadAutoMapSettings().enabled,
+        defaultChoice: 'off', choices: [['off', 'Off'], ['on', 'On']], value: loadAutoMapSettings().enabled === 'on' ? 'On' : 'Off (default)',
+        explanation: 'APC remembers which reads a site answers while you or an agent use it, and sends the site a few requests of its own to check them. It keeps your sign-in for those sites, encrypted on this computer, to run them later without a browser. See or delete what it learned: apc site list, apc site remove.' },
+    ] : [])], [settings, keySlots, proxyAuthSet, oauthAccounts]);
   // The cursor walks the settings rows, then the failure-log switch, then the failure classes; ⏎ on the switch
   // turns the log on or off (off asks first and says what it does), ⏎ on a class shows or hides its detail.
   // The pane lists a bounded few; the CLI (apc failures top) lists the rest.
@@ -4465,6 +4490,15 @@ function BrokerTui({ initialVaultPath, initialSection, bus, sessionsBackend, his
     // UF24 (25 Oct): the Fast mode group and the two person switches — a choice cycles, a text opens an input, the key
     // is pasted into a sheet and written to its file (never shown again).
     if (row.kind === 'choice') {
+      if (row.id === 'site-router' || row.id === 'auto-map') {
+        const next = row.current === 'on' ? 'off' : 'on';
+        try {
+          if (row.id === 'site-router') setSiteRouterSettings({ enabled: next });
+          else setAutoMapSettings({ enabled: next });
+          reloadSettings(); toast(`✓ ${row.label}: ${next === 'on' ? 'On' : 'Off'}`, 'ok');
+        } catch (error) { saveFailed(error); }
+        return;
+      }
       if (row.enabled === false) { toast(row.note ?? 'not available yet', 'warn'); return; }
       if (row.select) {
         openSheet({ kind: 'sessioninput', title: row.label, allowEmpty: true, note: row.explanation, onSubmit: text => {
@@ -5515,7 +5549,7 @@ function BrokerTui({ initialVaultPath, initialSection, bus, sessionsBackend, his
     hints = [{ k: 'Esc', label: 'close', run: closeSheet }];
   } else if (section === 'sessions') {
     const actions = {
-      running: [['c', 'close'], ['k', 'keep open'], ['t', 'close in…'], ['s', 'site rule'], ['a', 'activity'], ['h', 'full history'], ['⏎', 'details']],
+      running: [['c', 'close'], ['p', 'pin/unpin'], ['k', 'keep open'], ['t', 'close in…'], ['s', 'site rule'], ['a', 'activity'], ['h', 'full history'], ['⏎', 'details']],
       procedures: [['x', 'delete'], ['D', 'delete all'], ['r', 'replay'], ['⏎', 'details']],
       memory: [['x', 'forget'], ['D', 'delete all'], ['s', 'site rule'], ['⏎', 'details']],
       adapters: [['f', 'filter'], ['⏎', 'details']],

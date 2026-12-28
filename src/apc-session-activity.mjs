@@ -38,7 +38,7 @@ const actions = Object.freeze({ navigate: 'Opened page', click: 'Clicked', click
   brokerFind: 'Found saved entry', brokerPasskey: 'Used passkey', brokerCreateEntry: 'Created saved entry', brokerSaveAddress: 'Saved address', brokerProposeEntryTidy: 'Proposed saved entry change', brokerAddField: 'Added saved field',
   identitySetup: 'Set up account', identityRead: 'Read account page', identityLogin: 'Signed in to account', identityConnect: 'Connected account',
   identityRespondChallenge: 'Answered verification', identityObserve: 'Observed account page', identityPage: 'Acted on account page',
-  identityNavigate: 'Opened account page', identityClose: 'Closed account page', identityForget: 'Forgot account connection', identityShutdown: 'Closed account browser',
+  identityNavigate: 'Opened account page', identityClose: 'Closed account page', identityForget: 'Forgot account connection', identityPin: 'Changed account idle pin', identityShutdown: 'Closed account browser',
   challenge: 'Handled verification', signIn: 'Signed in', signOut: 'Signed out',
   // PASSKEYCAPTURE0108 (B8)
   'passkey.added': 'Added a passkey',

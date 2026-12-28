@@ -924,6 +924,8 @@ export async function runApcCli(argv = process.argv.slice(2)) {
   }
   // TERMDELIV28: terminal and CLI delivery from the bound vault (the retired KeeVault agent-broker's verbs).
   if (argv[0] === 'credentials') return await (await import('./apc-credentials-cli.mjs')).runCredentials(argv.slice(1));
+  // Mapped sites without a browser (sign-in and named operations by its own requests, vault custody).
+  if (argv[0] === 'site') return await (await import('./apc-mapped-site-cli.mjs')).runSiteCli(argv.slice(1));
   // MODELS0108: the engine's model sets, installed offline as one bundle (apc models install | verify | status).
   if (argv[0] === 'models') return await (await import('./apc-models.mjs')).runModelsCli(argv.slice(1));
   if (argv[0] === 'relay') {

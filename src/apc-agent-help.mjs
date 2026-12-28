@@ -7,12 +7,14 @@
 // op, and the answer stays in its context for the rest of the task. Any other word is answered with
 // the sections whose titles say it, else the first whose text does; no topic, with the titles.
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
+import { loadSiteRouterSettings } from './apc-site-router-settings.mjs';
 
 // Gear 3 consumes the existing agent card verbatim. Read only when requested;
 // ordinary help and the disabled drive gain no file read or asynchronous hop.
 export function readAgentCard() {
-  return readFileSync(new URL('../research/experiments/exp239-warm-session-owner/AGENT-GUIDE.md', import.meta.url), 'utf8');
+  const text = readFileSync(new URL('../research/experiments/exp239-warm-session-owner/AGENT-GUIDE.md', import.meta.url), 'utf8');
+  return projectReferenceFeatures(text, { siteOperations: existsSync(new URL('./apc-site-router.mjs', import.meta.url)) && loadSiteRouterSettings().enabled === 'on' });
 }
 
 const BOUND = 6_000;
@@ -51,8 +53,10 @@ const PASSKEY_TOPICS = new Set(['passkey', 'passkeys', 'webauthn']);
 // features preserve the original help bytes without a duplicate reference file.
 // Supports both whole sections and inline signature/sentence additions.
 export function projectReferenceFeatures(text, features = {}) {
+  const active = { 'site-operations': false, ...features,
+    ...(Object.hasOwn(features, 'siteOperations') ? { 'site-operations': features.siteOperations } : {}) };
   return String(text ?? '').replace(/<!-- apc-feature:([a-z][a-z0-9-]*) -->(?:\r?\n)?([\s\S]*?)<!-- \/apc-feature:\1 -->(?:\r?\n)?/gu,
-    (_, feature, content) => features[feature] === false ? '' : content);
+    (_, feature, content) => active[feature] === false ? '' : content);
 }
 
 export function referenceSections(text) {

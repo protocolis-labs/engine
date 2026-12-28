@@ -24,6 +24,8 @@ export { browserCliPaths, browserSessionStatus, runningBrowserSessions, browserC
 import { agentHelp, fastHelpLine } from './apc-agent-command.mjs';
 import { loadApcSettings, loadEngineSettings, readFastSettings, readStealth, resolveReplayMode } from './apc-settings.mjs';
 import { ownerEnvWithStealth } from './pure/stealth.mjs';
+import { loadSiteRouterSettings } from './apc-site-router-settings.mjs';
+import { isHosted } from './apc-hosted.mjs';
 import { loadBinding, loadLockRecordsNote } from './apc-broker-binding.mjs';
 import { loadBrokerReviewStartupConfig } from './apc-broker-review-config.mjs';
 // CLIFAST (0.10.3): the identity kernel (and the page modules behind it) is loaded only by the status path that reads it;
@@ -454,7 +456,7 @@ export function replaceWithClient(clientArgv, { env = process.env, execPath = pr
   }
 }
 
-export async function runBrowserCli(argv) {
+export async function runBrowserCli(argv, { siteRuntimeFactory = null, stdout = process.stdout } = {}) {
   let continuation = takeReadinessContinuation();
   const args = [...argv];
   const index = args.indexOf('--session');
@@ -594,6 +596,132 @@ export async function runBrowserCli(argv) {
     try { answer = await runAgentRequest(commands[0]); } catch (error) { answer = { ok: false, code: typeof error?.code === 'string' ? error.code : 'request_failed', message: 'The request did not start.' }; }
     process.stdout.write(`${JSON.stringify(answer)}\n`);
     return answer.ok ? 0 : 2;
+  }
+  // S1: mapped-site operations are handled at the front door, before
+  // readiness/session startup. A browserless hit starts no session, Chrome or
+  // account browser.
+  if (!isHosted() && loadSiteRouterSettings({ env: process.env }).enabled === 'on' && commands.some(command => command.op === 'site')) {
+    if (cloud) {
+      stdout.write(`${JSON.stringify({ ok: false, code: 'site_unavailable_cloud', error: 'mapped-site operations run on this computer, not APC Cloud' })}\n`);
+      return 2;
+    }
+    if (commands.length !== 1) {
+      stdout.write(`${JSON.stringify({ ok: false, code: 'invalid_parameters', error: 'site operations run alone; send one site command' })}\n`);
+      return 2;
+    }
+    if (commands[0].op !== 'site') throw new Error('site operation position');
+    const prepared = prepareAgentCommand(commands[0]);
+    if (prepared.error) { stdout.write(`${JSON.stringify(prepared.error)}\n`); return 2; }
+    try {
+      const router = await import('./apc-site-router.mjs');
+      const siteOptions = { env: process.env, ...(siteRuntimeFactory ? { runtimeFactory: siteRuntimeFactory } : {}) };
+      let answer = await router.runSiteOperation(prepared.command, siteOptions);
+      const canHandOff = answer?.ok === false && answer.outcome === 'login_required' && answer.reason === 'browser_sign_in'
+        && typeof answer.browserStart === 'string' && answer.browserStart.length > 0 && answer.requests === 0;
+      if (canHandOff) {
+        // S2 is deliberately a dynamic import: the off path and every ordinary
+        // browser command keep the S1 router's load and behavior unchanged.
+        const { BROWSER_HANDOFF_IDLE_MS, mappedSiteOperationKind, mappedSiteSessionState, runMappedSiteAfterHandoff, runMappedSiteBrowserHandoff, withMappedSiteBrowserHandoffLock } = await import('./apc-site-browser-handoff.mjs');
+        const firstFailure = { outcome: answer.outcome, reason: answer.reason, requests: answer.requests };
+        let operationKind;
+        try { operationKind = mappedSiteOperationKind(prepared.command, { env: process.env }); }
+        catch { answer = { ok: false, outcome: 'refused', reason: 'operation_kind_unavailable', requests: 0, initial: firstFailure }; }
+        if (['read', 'write'].includes(operationKind)) {
+          const handoffLabel = `site-signin-${process.pid}-${Date.now().toString(36)}`;
+          const handoffPaths = browserCliPaths({ label: handoffLabel });
+          let signInLogin = prepared.command.login ?? null;
+          const continuation = () => ({
+            session: handoffLabel,
+            commands: [
+              { op: 'signIn', ...(signInLogin ? { login: signInLogin } : {}) },
+              { op: 'siteAdopt', site: prepared.command.site, ...(prepared.command.login ? { login: prepared.command.login } : {}) },
+              { ...prepared.command, autoSignIn: false },
+            ],
+          });
+          answer = await withMappedSiteBrowserHandoffLock({ site: prepared.command.site, login: prepared.command.login ?? null, env: process.env,
+            work: async () => {
+              const current = mappedSiteSessionState(prepared.command, { env: process.env });
+              if (current === 'signed_in') {
+                if (operationKind === 'read') return router.runSiteOperation({ ...prepared.command, autoSignIn: false }, siteOptions);
+                return { ok: true, outcome: 'signed_in', site: prepared.command.site, operation: prepared.command.operation,
+                  sent: 'no', signIn: { browser: true, reused: true, openForMs: 0 },
+                  next: { ...prepared.command, autoSignIn: false } };
+              }
+              return runMappedSiteAfterHandoff({
+                command: prepared.command, initial: answer, operationKind,
+                runSiteOperation: command => router.runSiteOperation(command, siteOptions),
+                runHandoff: () => runMappedSiteBrowserHandoff({
+              site: prepared.command.site, login: prepared.command.login ?? null, signInLogin: () => signInLogin,
+              adoptLogin: prepared.command.login ?? null, browserStart: answer.browserStart,
+              label: handoffLabel, continuation, openForMs: BROWSER_HANDOFF_IDLE_MS,
+              start: async () => {
+                await ensureBrowserSession(handoffPaths);
+                const limited = await probe(handoffPaths.socketPath, 30_000, { op: 'session', idle: BROWSER_HANDOFF_IDLE_MS });
+                if (limited.state !== 'answered' || limited.response?.ok !== true) throw Error('browser lifetime could not be limited');
+                const match = /^keevault:\/\/([A-Za-z0-9_-]{22})$/u.exec(`${prepared.command.login ?? ''}`);
+                if (match) {
+                  const id = `${match[1].replace(/-/gu, '+').replace(/_/gu, '/')}==`;
+                  const listed = await probe(handoffPaths.socketPath, 30_000, { op: 'brokerList', limit: 64 });
+                  const title = listed.state === 'answered' && listed.response?.ok === true
+                    ? listed.response.entries?.find(entry => entry?.id === id)?.title : null;
+                  if (typeof title === 'string' && title) signInLogin = title;
+                }
+              },
+              request: async command => {
+                const result = await probe(handoffPaths.socketPath, 60_000, command);
+                return result.state === 'answered' ? result.response
+                  : { ok: false, outcome: 'unavailable', reason: ['stopped', 'unreachable'].includes(result.state) ? 'browser_crash' : 'browser_unavailable' };
+              },
+              close: async () => {
+                const result = await probe(handoffPaths.socketPath, 30_000, { op: 'close' });
+                if (result.state !== 'answered' || result.response?.ok !== true) throw Error('browser close failed');
+                const deadline = Date.now() + 30_000;
+                while (Date.now() < deadline) {
+                  if ((await browserSessionStatus(handoffPaths)).state === 'stopped') return;
+                  await delay(100);
+                }
+                throw Error('browser close was not observed');
+                },
+              }),
+              });
+            },
+          });
+        } else if (answer.outcome === 'login_required' && answer.reason === 'browser_sign_in') {
+          answer = { ok: false, outcome: 'refused', reason: 'operation_kind_unavailable', requests: 0, initial: firstFailure };
+        }
+      }
+      stdout.write(`${JSON.stringify(answer)}\n`);
+      return answer.ok === true ? 0 : 2;
+    } catch (error) {
+      if (error?.code === 'ERR_MODULE_NOT_FOUND') {
+        stdout.write(`${JSON.stringify({ ok: false, code: 'invalid_command', error: 'site operations are not available in this package' })}\n`);
+        return 2;
+      }
+      try { const { recordSiteRouterFailure } = await import('./apc-site-router-settings.mjs'); recordSiteRouterFailure(error, { env: process.env }); } catch { /* preserve original failure */ }
+      throw error;
+    }
+  }
+  // S1: with no owner for this label, offer installed operations before the
+  // normal ensureBrowserSession path. The offer is local and value-free.
+  if (!isHosted() && loadSiteRouterSettings({ env: process.env }).enabled === 'on' && commands[0]?.op === 'navigate'
+    && commands[0].page !== true && commands[0].identityId === undefined && typeof commands[0].url === 'string' && !cloud
+    && !isHosted()) {
+    try {
+      const router = await import('./apc-site-router.mjs');
+      const offer = router.siteOperationOffer(commands[0].url, { env: process.env, enabled: true });
+      if (offer?.operations?.length && (await browserSessionStatus(paths)).state !== 'ready') {
+        process.stdout.write(`${JSON.stringify({ ok: true, opened: false, site: offer.site,
+          operations: offer.operations, browserless: true, ...(offer.loginRequired ? { loginRequired: true, loginOptions: offer.loginOptions } : {}),
+          next: { op: 'navigate', url: commands[0].url, ...(commands[0].task !== undefined ? { task: commands[0].task } : {}), page: true },
+          ...(commands.length > 1 ? { notRun: commands.slice(1).map(command => command.op ?? null) } : {}) })}\n`);
+        return 0;
+      }
+    } catch (error) {
+      if (error?.code !== 'ERR_MODULE_NOT_FOUND') {
+        try { const { recordSiteRouterFailure } = await import('./apc-site-router-settings.mjs'); recordSiteRouterFailure(error, { env: process.env }); } catch { /* diagnostics are best effort */ }
+        // A broken optional offer must not prevent the normal browser path.
+      }
+    }
   }
   // Settings ops stay with this computer's settings; everything else goes to APC Cloud when it is the route.
   if (cloud && !commands.every(command => command.op === 'settings')) return runCloudCommands({ route: cloud, label, commands, flags });

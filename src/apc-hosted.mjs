@@ -24,6 +24,16 @@ export const HOSTED_SWITCH_SITES = Object.freeze([
   { file: 'src/apc-owner-env.mjs', reason: "the session program's first import: the holder is evaluated before anything removes the switch (C4), and the owner's own removal lives there" },
   { file: 'research/experiments/exp239-warm-session-owner/owner.mjs', reason: 'the start refusal, status and hello, the op table, listed pages, one task, no window (§1.3, §3, 10.5-10.7, 10.2)' },
   { file: 'src/apc-settings.mjs', reason: 'the two loaders answer from the record and the table; key files, replay and the writers (10.17.1, 10.16.2, F1, C5)' },
+  { file: 'src/apc-site-router-settings.mjs', reason: 'the browserless operation switch is a separate person file; hosted it must never read local settings' },
+  { file: 'src/apc-auto-map-settings.mjs', reason: 'automatic site learning is a separate person file; hosted it must never read local settings' },
+  { file: 'src/apc-agent-command.mjs', reason: 'agent command catalogue hides the person-only mapped-site switch while hosted' },
+  { file: 'src/apc-broker-tui.mjs', reason: 'person settings UI omits the mapped-site switch while hosted' },
+  { file: 'src/apc-browser-cli.mjs', reason: 'browser front door bypasses mapped-site routing while hosted' },
+  { file: 'src/apc-viewer-api.mjs', reason: 'person settings API omits the mapped-site switch while hosted' },
+  { file: 'src/apc-broker-graphical-settings.mjs', reason: 'graphical settings closure reaches the hosted guard through the person-only settings surface' },
+  { file: 'src/apc-history-settings.mjs', reason: 'history settings closure reaches the hosted guard without opening local settings' },
+  { file: 'src/apc-logs-settings.mjs', reason: 'logs settings closure reaches the hosted guard without opening local settings' },
+  { file: 'src/apc-reviewed-navigation.mjs', reason: 'reviewed navigation closure asks the hosted holder before local navigation state' },
   { file: 'src/apc-window-consent.mjs', reason: 'census K: reads the settings file itself; hosted, the settings in effect and no window (C3, §3.5)' },
   { file: 'src/task-done-settings.mjs', reason: "census L: reads the settings file itself; hosted, its receipt digests the settings in effect (C3)" },
   { file: 'src/apc-agent-settings.mjs', reason: "the settings op's own reader and its change log: refused hosted (§3.1, C3)" },
@@ -69,7 +79,7 @@ const HONOURED_BY_OWNER = Object.freeze([
   'APC_AGENT_MODE', 'APC_AGENT_NAME', 'AI_AGENT', 'APC_BROKER_STATE_ROOT', 'APC_DRIVER_IMPL', 'APC_DRIVE_CLIENT', 'APC_DRIVE_MODE',
   'APC_FAILURE_LOG_DIR', 'APC_HOSTED_RECORD', 'APC_HOSTED_TENANT', 'APC_HOSTFACTS_DIR', 'APC_IDENTITY_STATE_ROOT',
   'APC_KNOWLEDGE_ROOT', 'APC_PROXY_LOOPBACK_BYPASS', 'APC_PROXY_PUBLIC_ONLY', 'APC_RECIPE_CAPTURE_DIR',
-  'APC_RECIPE_RECORDING_DISABLED', 'APC_REPLAY', 'APC_SESSION_LABEL', 'APC_SETTINGS_ROOT', 'EXP239_EXECUTABLE',
+  'APC_RECIPE_RECORDING_DISABLED', 'APC_REPLAY', 'APC_SESSION_LABEL', 'APC_SETTINGS_ROOT', 'APC_SITE_ROUTER_SETTINGS_FILE', 'EXP239_EXECUTABLE',
   'EXP239_RESTART_REASON', 'EXP239_SESSIONS_ROOT', 'EXP239_STATE_ROOT', 'EXP239_SUPERVISOR_PID',
   'EXP239_SUPERVISOR_STARTED_AT_MS', 'EXP239_TRUST_SPKI_SHA256',
 ]);
@@ -88,6 +98,9 @@ const HONOURED_BY_DRIVE = Object.freeze([
   'APC_READINESS_CONTINUATION', 'APC_REQUEST_CALL_SITES', 'APC_REQUEST_OPEN_ARTIFACTS', 'APC_WINDOW_GROW',
 ]);
 const IGNORED_HOSTED = Object.freeze([
+  // AUTO-MAP 1.0.25: mapped-site state, proxy, and browser-handoff idle controls are local-session inputs;
+  // a hosted start does not receive or honor them.
+  'APC_MAPPED_SITES_DIR', 'APC_MAPPED_SITES_PROXY', 'APC_S2_BROWSER_HANDOFF_IDLE_MS',
   // AGENTPAYS01431: the person's desktop notification switch; the notifier sends nothing hosted whatever it says.
   'APC_PERSON_NOTIFY',
   // (CARDPOPUP1017, two more than the count above: a host on a person's machine asks its own person before a saved card is

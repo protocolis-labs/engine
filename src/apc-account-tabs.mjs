@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 // Content reads answer with what the document shows, so a document change while one is pending withholds its
 // answer. An action's receipt (a gesture, a navigation, a settle) may land a new document within the origin.
 const STRICT_READS = new Set(['text', 'find', 'describe', 'waitFor', 'status']);
-export function createAccountTabs({ now = Date.now, idleMs, fail, sessionKey, log = () => {}, closeTimeoutMs = 30_000 }) {
+export function createAccountTabs({ now = Date.now, idleMs, fail, sessionKey, log = () => {}, onActivity = () => {}, closeTimeoutMs = 30_000 }) {
   const slots = new Set(), pages = new WeakSet(), unclosed = new Map(), finished = new Map(); // token → a retired slot whose page is not closed yet / a tab whose page is confirmed closed
   const here = page => { try { return new URL(page.url()).origin; } catch { return null; } };
   // A tab's first page is blank; it carries no document, so it is not a foreign commit.
@@ -150,6 +150,7 @@ export function createAccountTabs({ now = Date.now, idleMs, fail, sessionKey, lo
       // Reserve synchronously, before even the first await of newPage().
       slot = { entry, id, origin, owner, token: randomUUID(), busy: true };
       slots.add(slot);
+      onActivity(id);
     } else {
       slot = held.find(s => !s.idle && s.id === id && s.owner === owner && s.token === tabId);
       if (!slot) {
@@ -180,6 +181,7 @@ export function createAccountTabs({ now = Date.now, idleMs, fail, sessionKey, lo
       if (!claim && sessionKey && await sessionKey(entry, id, slot.origin) !== slot.key) revoke(entry);
       if (slot.reason) return interrupted(slot);
       if (action === 'status') return { ok: true, identityId: id, tabId, ...summary({ ...slot, busy: false }) };
+      onActivity(id);
       const answer = await work(slot.page);
       if (slot.reason) return interrupted(slot);
       const key = await sessionKey?.(entry, id, slot.origin);

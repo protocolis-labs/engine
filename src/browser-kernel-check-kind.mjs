@@ -97,8 +97,7 @@ export function createCheckKindReader({
   let latchedGeneration = null;
   const latch = new Map(); // key -> verdict
   const waitFirstSeen = new Map(); // key -> firstSeenMs (for Z12 / K1.18 wait deadline)
-  let warmPromise = null;
-  let coldTypedWaitUsed = false; // K1.29: at most ONE cold 2 s wait per session, and ONLY for a typed claim.
+  let coldTypedWaitUsed = false; // K1.29: at most ONE cold 2 s wait per loaded-model cycle, and ONLY for a typed claim.
 
   const ensureGeneration = generation => {
     if (generation !== latchedGeneration) {
@@ -122,9 +121,11 @@ export function createCheckKindReader({
 
   function warmAppearance() {
     const adapter = ensureClipAdapter();
-    if (!stateRoot || !adapter || warmPromise !== null) return warmPromise;
-    warmPromise = adapter.warm(stateRoot);
-    return warmPromise;
+    if (!stateRoot || !adapter) return null;
+    // The adapter deduplicates a concurrent load and keeps the model for its
+    // idle window. Do not retain a resolved promise: after unload, the next
+    // first sign of a check must warm CLIP again.
+    return adapter.warm(stateRoot);
   }
 
   /**
@@ -236,6 +237,9 @@ export function createCheckKindReader({
         const adapter = ensureClipAdapter();
         // K1.28/K1.29: if the scorer is registered and not yet warm, trigger background warm now.
         const isWarm = typeof appearanceScorer === 'function' ? true : adapter?.isWarm?.(stateRoot) === true;
+        // A model that has survived its idle window starts a new cold cycle;
+        // warm cycles never spend the cold typed allowance.
+        if (isWarm) coldTypedWaitUsed = false;
         if (adapter && !isWarm) warmAppearance();
         // K1.29 (Advisor ruling): ONLY a `typed` claim waits up to 2 s once per session while cold; warm stays at 300 ms!
         let callTimeout = timeoutMs;

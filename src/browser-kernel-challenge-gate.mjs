@@ -1302,6 +1302,11 @@ export function createChallengeGate(ports) {
   // class.
   async function runCaptchaSolve(context, { budgetCapMs = null, capSource = 'caller', carryDeadline = false } = {}) {
     const { gate } = context;
+    // Model warm-up is deliberately before the bounded attempt clock. A cold
+    // grid model must never consume the solver's 18-second attempt budget.
+    if (typeof ports.warmCaptchaModels === 'function') {
+      await ports.warmCaptchaModels({ observation: context.observation }).catch(() => {});
+    }
     // The solve window: the attempt budgets plus the settles and looks
     // between them. The escalated case keeps the wall's own deadline
     // (its wait already spent it); a first-sight arrival caps the window

@@ -23,7 +23,7 @@ const otherActions = new Set([
   'search', 'back', 'forward', 'scroll', 'hover', 'dismiss', 'dismissConsent', 'advance', 'explore',
   'closePopup', 'upload', 'download', 'dispatch', 'runFlow', 'recipe', 'replay', 'challengeResolve',
   'holdChallenge', 'primeOrigin', 'recipe', 'replay', 'signIn', 'identityNavigate', 'identityLogin', 'identityConnect',
-  'identityRespondChallenge', 'identityPage', 'identityClose', 'identityForget', 'identityShutdown',
+  'identityRespondChallenge', 'identityPage', 'identityClose', 'identityForget', 'identityPin', 'identityShutdown',
   'brokerFill', 'brokerPersonalFill', 'brokerPrivatePaste', 'brokerPrivateFill', 'brokerHeadlessLogin',
   'brokerSignup', 'brokerCompleteSignup', 'brokerPasskey', 'brokerUpdateEntry', 'brokerUpdateField',
   'brokerCreateEntry', 'brokerRemoveEntry', 'brokerAddField', 'brokerPrivateStore', 'brokerSaveAddress', 'brokerProposeEntryTidy',

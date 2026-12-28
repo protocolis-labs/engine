@@ -5,6 +5,9 @@ Help: `{"op":"help","topic":"OP"}`.
 
 ## The loop
 1. `{"op":"navigate","url":"…","task":"<task, word for word>","then":"describe"}`.
+<!-- apc-feature:site-operations -->
+   If APC offers named operations for the site, run one with `{"op":"site","site":"…","operation":"…","input":{…}}`; a miss or uncertain write is never repeated.
+<!-- /apc-feature:site-operations -->
 2. Use page words, every step you can name in ONE call: fill, check, clickPhrase,
    search, refine act where they land; others need a look:
    `apc '{"op":"search","text":"…"}' '{"op":"extract"}'`;

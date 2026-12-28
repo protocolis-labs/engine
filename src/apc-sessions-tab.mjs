@@ -7,7 +7,7 @@ import path from 'node:path';
 import { engineHome } from './engine-home.mjs';
 import { browserCliPaths, browserProcessAlive, runningBrowserSessions, probe } from './apc-browser-session-status.mjs';
 import { viewRequest, viewSocketPathOf } from './apc-view-endpoint.mjs'; // LIVEVIEW1112
-import { readIdentityKernelStatus, closeIdentityPage, shutdownExistingIdentityKernel, identityKernelPaths } from './apc-identity-kernel.mjs';
+import { readIdentityKernelStatus, closeIdentityPage, shutdownExistingIdentityKernel, identityKernelPaths, identityKernelRequest } from './apc-identity-kernel.mjs';
 import { identityStatusLabel } from './apc-broker-identities.mjs';
 import { apcSettingsPath, loadApcSettings, setEngineSettings, canonicalSiteOrigin, resolveReplayMode } from './apc-settings.mjs';
 import { siteAdapters } from './pure/site-adapters.mjs';
@@ -35,16 +35,29 @@ export function sessionStatus(row) {
   return row.queueDepth > 0 || row.busyMs > 0 || row.holder || row.plan?.leased
     ? { symbol: '>', tone: 'focus' } : { symbol: '○', tone: 'mute' };
 }
-export function sessionIdle(row, now) {
-  if (!row.answering || !Number.isFinite(row.idle?.lastActivityAt)) return '—';
-  const minutes = Math.floor(Math.max(0, now - row.idle.lastActivityAt) / 60000);
+function compactDuration(ms) {
+  if (!Number.isFinite(ms)) return '—';
+  const minutes = Math.floor(Math.max(0, ms) / 60000);
   if (minutes < 1) return 'now';
   if (minutes < 60) return `${minutes}m`;
   const hours = Math.floor(minutes / 60);
   return hours < 24 ? `${hours}h${minutes % 60 ? ` ${minutes % 60}m` : ''}`
     : `${Math.floor(hours / 24)}d${hours % 24 ? ` ${hours % 24}h` : ''}`;
 }
+export function sessionIdle(row, now) {
+  if (row.kind === 'account') return compactDuration(row.idleTime);
+  if (!row.answering || !Number.isFinite(row.idle?.lastActivityAt)) return '—';
+  return compactDuration(now - row.idle.lastActivityAt);
+}
 export function sessionCloses(row) {
+  if (row.kind === 'account') {
+    if (row.pinned) return 'stays open';
+    const left = row.idle?.timeLeft;
+    if (typeof left === 'string' && left !== 'unknown' && left !== 'never') return `in ${left}`;
+    const deadline = row.deadline?.timeLeft;
+    if (typeof deadline === 'string' && deadline !== 'unknown' && deadline !== 'never') return `in ${deadline}`;
+    return left === 'never' && deadline === 'never' ? 'never' : '—';
+  }
   if (!row.answering) return '—';
   const deadline = row.plan?.deadline, setAt = Date.parse(deadline?.at);
   const limit = Object.hasOwn(row.plan?.idle ?? {}, 'milliseconds') ? row.plan.idle.milliseconds : row.idle?.idleTimeoutMs;
@@ -120,7 +133,7 @@ export const ACCOUNT_CLOSE_WITH_VIEW_MS = 30_000;
 
 export function createSessionsTabBackend({ env = process.env, now = Date.now, discover = runningBrowserSessions,
   transport = probe, viewTransport = viewRequest, readAccounts = readIdentityKernelStatus, closeAccount = closeIdentityPage,
-  readClosed = recentlyClosedSessions, readProcedures = listRecordedProcedures,
+  identityRequest = identityKernelRequest, readClosed = recentlyClosedSessions, readProcedures = listRecordedProcedures,
   readPortalAdapters = () => [], adapterChecklists = [] } = {}) {
   const paths = label => browserCliPaths({ env, label });
   const settingsOptions = { env };
@@ -260,11 +273,20 @@ export function createSessionsTabBackend({ env = process.env, now = Date.now, di
       }
       let response;
       if (row.kind === 'account') {
-        if (action !== 'close') throw Error('Account pages offer close; session timers belong to sessions.');
-        // LIVEVIEW1112 fix 4 (A12; Close as it was): a view of this account ends first. Its window is told why, and what
-        // the person did by hand is saved while the browser is still there; the kernel answers after that, so with a
-        // view on the row this call waits that long. With none it waits what it always did.
-        response = await closeAccount(row.identityId, row.view ? { ...identityOptions(), timeoutMs: ACCOUNT_CLOSE_WITH_VIEW_MS } : identityOptions());
+        if (action === 'pin' || action === 'unpin') {
+          if (row.browser !== 'running') throw Error('Choose a running account page.');
+          const current = await readAccounts(identityOptions());
+          const live = current?.online === true ? (current.identities ?? []).find(item => item.id === row.identityId) : null;
+          if (!live || live.browser !== 'running' || live.kernelPid !== row.kernelPid)
+            throw Error('This account changed. Refresh before acting.');
+          response = await identityRequest({ op: 'pin', identityId: row.identityId, idle: action === 'pin' ? 'keep' : 'default' }, identityOptions());
+        } else {
+          if (action !== 'close') throw Error('Account pages offer close, pin and unpin; timers apply to sessions.');
+          // A view of this account ends first. Its window is told why, and what
+          // the person did by hand is saved while the browser is still there; the kernel answers after that, so with a
+          // view on the row this call waits that long. With none it waits what it always did.
+          response = await closeAccount(row.identityId, row.view ? { ...identityOptions(), timeoutMs: ACCOUNT_CLOSE_WITH_VIEW_MS } : identityOptions());
+        }
       } else if (row.kind === 'session') {
         const command = action === 'close' ? { op: 'close' } : action === 'keep' ? { op: 'session', idle: 'keep' }
           : action === 'deadline' ? { op: 'session', closeIn: value } : null;
@@ -278,7 +300,8 @@ export function createSessionsTabBackend({ env = process.env, now = Date.now, di
         response = result.response;
       } else throw Error('Choose a running session or account page.');
       if (response?.ok !== true) throw Error(sessionWords(response?.error ?? response?.code ?? 'The action was refused.'));
-      if (action === 'close') logTuiAction(row.label, row.kind === 'account' ? 'identityClose' : 'close', { env, now });
+      if (row.kind === 'account' && (action === 'pin' || action === 'unpin')) logTuiAction(row.label, 'identityPin', { env, now });
+      else if (action === 'close') logTuiAction(row.label, row.kind === 'account' ? 'identityClose' : 'close', { env, now });
       return response;
     },
   };
@@ -289,7 +312,9 @@ export function sessionDetails(row, now = Date.now()) {
     // REPLAYDESIGN27: said plainly where a replay asks the agent's permission (the page writes on its own).
     ...row.steps.map((step, index) => `${index + 1}. ${step.kind}${step.target ? ` · ${step.target}` : ''}${step.landingWrites ? ' · its page writes on its own; replay asks permission' : ''}`)];
   if (row.kind === 'closed') return [row.label, row.origin ?? 'Origin unknown', `${row.estimatedTime ? 'Last seen about ' : 'Closed at '}${sessionClock(row.closedAt)} · ${row.reason}`];
-  if (row.kind === 'account') return [row.label, `${row.provider} · account page · Firefox · ${row.browser}`, row.statusLabel, row.origin ?? 'Origin unknown',
+  if (row.kind === 'account') return [row.label, `${row.provider} · account page · Firefox · ${row.browser}`, row.statusLabel,
+    ...(row.idle ? [`Idle ${sessionIdle(row, now)} · limit ${row.idle.limit ?? 'unknown'}`, `Closes: ${sessionCloses(row)}`] : []),
+    ...(row.pinned ? ['Pinned; stays open until you unpin it'] : []), row.origin ?? 'Origin unknown',
     ...(row.accountTabs ?? []).map(tab => `Tab: ${sessionHost(tab.origin)} · ${tab.state}${tab.expiresAt ? ` until ${sessionClock(tab.expiresAt)}` : ''}`)];
   const opened = row.plan?.opened ?? row.session?.startedAt;
   return [row.label, `${row.origin ?? 'Page unknown'}${row.page?.title ? ` · ${sessionWords(row.page.title)}` : ''}`,

@@ -35,6 +35,7 @@ import { surfaceOptionsFromPolicy, surfaceOptionsForCommand } from './browser-pa
 import { createRecipeActCapture } from './apc-recipe-act.mjs';
 import { dispatchRecipeInput, pasteFenced, recipeInputView } from './apc-recipe-input.mjs';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createAutoMapRecorder } from './apc-auto-map-recorder.mjs';
 import { resolveFrameIdentity } from './browser-page-surface-actions.mjs';
 import { localFrameIdentity } from './browser-kernel-local-frame-identity.mjs';
 import { searchTaskAnswer } from './task-answer-search.mjs';
@@ -3729,6 +3730,9 @@ export class BrowserKernelPlaywrightRuntime {
   #windowOpens = [];
   #heldLog = [];
   #networkJournal = [];
+  // S3: optional, session-local request identity recorder. Inert unless enabled.
+  #autoMapRecorder = null;
+  #autoMapRequestKeys = new WeakMap();
   // IMAGE27: the shown document's image responses — a store per committed
   // document (the driver's own newDocument says when one commits; a restore
   // or a followed popup starts an empty one, a pushState keeps it): the final
@@ -3967,8 +3971,11 @@ export class BrowserKernelPlaywrightRuntime {
     replayMode = 'off',
     windowGrow = null,
     windowGrowOp = null,
+    autoMapRecorder = null,
   } = {}) {
     this.#surfaceOptions = surfaceOptions;
+    this.#autoMapRecorder = autoMapRecorder === true ? createAutoMapRecorder({ enabled: true })
+      : autoMapRecorder && typeof autoMapRecorder.start === 'function' ? autoMapRecorder : null;
     if (typeof windowGrow === 'function') this.#windowGrowMode = windowGrow;
     if (typeof windowGrowOp === 'function') this.#windowGrowOp = windowGrowOp;
     if (!['off', 'on-request', 'always'].includes(replayMode)) {
@@ -5345,6 +5352,7 @@ export class BrowserKernelPlaywrightRuntime {
     });
     if (typeof page.mainFrame === 'function') page.mainFrame()?._channel?.on?.('navigated', event => {
       if (current() && event.newDocument && !event.error) {
+        this.#autoMapRecorder?.document?.();
         this.#committedDocumentId = ++this.#documentCommitSequence;
         const observed = navigationRequests.get(event.newDocument.request);
         this.#committedNavigation = committedNavigationEvidence(observed?.request, observed?.epoch);
@@ -5382,6 +5390,24 @@ export class BrowserKernelPlaywrightRuntime {
     });
     page.on('response', async response => {
       if (!current()) return;
+      try {
+        const request = response.request();
+        const autoKey = this.#autoMapRequestKeys.get(request);
+        if (autoKey) {
+          const recordHeaders = values => this.#autoMapRecorder?.headers(autoKey, Object.keys(values ?? {}), { values: values ?? {} });
+          try {
+            const allHeaders = typeof request.allHeaders === 'function' ? request.allHeaders() : request.headers?.() ?? {};
+            if (allHeaders && typeof allHeaders.then === 'function') allHeaders.then(recordHeaders).catch(() => {});
+            else recordHeaders(allHeaders);
+          } catch { /* header provenance is best effort and never affects the page */ }
+          const status = response.status(), contentType = response.headers()['content-type']?.split(';')[0] ?? null;
+          this.#autoMapRecorder?.body(autoKey, { status, contentType });
+          void response.text().then(text => {
+            if (!/json/iu.test(contentType)) return;
+            try { this.#autoMapRecorder?.body(autoKey, { status, contentType, jsonShape: JSON.parse(text) }); } catch { /* shape remains unknown */ }
+          }).catch(() => {});
+        }
+      } catch { /* optional recorder never affects browser behavior */ }
       try {
         const request = response.request();
         const status = response.status();
@@ -5491,9 +5517,30 @@ export class BrowserKernelPlaywrightRuntime {
     });
     // Readiness tracking: each request's start time, type, and whether it
     // is this page's own main-frame navigation; its end, while recent.
-    page.on('request', request => { if (current()) this.#requestStarted(request); });
-    page.on('requestfinished', request => this.#requestEnded(request));
-    page.on('requestfailed', request => this.#requestEnded(request));
+    page.on('request', request => {
+      if (current()) {
+        this.#requestStarted(request);
+        try {
+          let initiator = 'page';
+          try {
+            const frame = request.frame?.();
+            if (!frame) initiator = 'engine';
+            else if (request.isNavigationRequest?.() === true && frame === this.#page.mainFrame()) initiator = 'page_load';
+            else if (frame !== this.#page.mainFrame()) initiator = 'frame';
+          } catch { /* retain the conservative page class */ }
+          const started = this.#autoMapRecorder?.start({ method: request.method(), url: request.url(), resourceType: request.resourceType(), initiator });
+          if (started?.key) this.#autoMapRequestKeys.set(request, started.key);
+        } catch { /* optional recorder never affects browser behavior */ }
+      }
+    });
+    page.on('requestfinished', request => {
+      const key = this.#autoMapRequestKeys.get(request); if (key) this.#autoMapRecorder?.finish(key);
+      this.#requestEnded(request);
+    });
+    page.on('requestfailed', request => {
+      const key = this.#autoMapRequestKeys.get(request); if (key) this.#autoMapRecorder?.finish(key);
+      this.#requestEnded(request);
+    });
     // A WebSocket the page opens: when it opened and closed (a wait on words
     // takes an open one for work: a reply pushed to a chat, an order's status).
     page.on('websocket', socket => { if (current()) this.#socketOpened(socket); });
@@ -19272,6 +19319,9 @@ export class BrowserKernelPlaywrightRuntime {
   // Select the exact section and answer box for the person's view in APC's world.
   async challengeViewTyped(options = {}) {
     this.#requireLivePage();
+    // Start appearance warming before frame inventory and DOM inspection use
+    // the cold allowance. The reader deduplicates concurrent warm calls.
+    this.#checkKindReader();
     const page = this.#page, view = this.#apcPage();
     options = { ...options, exclude: [...this.#retiredTypedChecks], engage: options.engage && this.#retiredTypedChecks.size > 0 };
     // The field inventory in describe can include a child document.
@@ -20000,9 +20050,44 @@ export class BrowserKernelPlaywrightRuntime {
       timeoutMs: Math.max(1_000, deadlineAtMs - this.#clock()), cookiesFor: async address => context.cookies(address), ...(userAgent ? { userAgent } : {}) });
   }
 
+  // The open context's cookies for a mapped site's own addresses, and the page's user agent, for an
+  // in-process handover to the mapped-sites runtime (src/apc-mapped-site-runtime.mjs adopt). The owner's siteAdopt op
+  // passes them on and answers counts only: never journaled, never returned to an agent.
+  async siteSessionCookies(input = {}) {
+    if (!this.#context) fail('browser_kernel_playwright_context_unavailable', 'siteAdopt requires an open context');
+    const urls = (Array.isArray(input.urls) ? input.urls : []).filter(item => typeof item === 'string' && /^https?:\/\/[^/\s]+\/$/u.test(item)).slice(0, 20);
+    if (urls.length === 0) return { cookies: [], userAgent: null };
+    const cookies = await this.#context.cookies(urls);
+    // The browser's own user agent, read in an isolated world (page script cannot redefine it there); on an
+    // engine without one, none (the map's own is used).
+    let userAgent = null, session = null;
+    try {
+      if (this.#page && typeof this.#context.newCDPSession === 'function') {
+        session = await this.#context.newCDPSession(this.#page);
+        const { frameTree } = await session.send('Page.getFrameTree');
+        const { executionContextId } = await session.send('Page.createIsolatedWorld', { frameId: frameTree.frame.id, worldName: 'apc-site-adopt' });
+        const read = await session.send('Runtime.evaluate', { contextId: executionContextId, expression: 'navigator.userAgent', returnByValue: true });
+        userAgent = typeof read?.result?.value === 'string' ? read.result.value : null;
+      }
+    } catch { userAgent = null; } finally { await session?.detach().catch(() => {}); }
+    return { cookies, userAgent };
+  }
+
   // Network journal readback: the recent data-bearing responses the page
   // itself exchanged. Facts for the caller's diagnosis; bounded and redacted
   // to URLs, methods, statuses, and JSON bodies.
+  // S3: command layer calls this immediately before an act. Values remain in
+  // the recorder's custody-local provenance table.
+  autoMapAct(input = {}) { return this.#autoMapRecorder?.act(input) ?? null; }
+  autoMapEngineProbe(url) { return this.#autoMapRecorder?.engineProbe(url) ?? null; }
+  autoMapShown(key, valuesFound = []) { return this.#autoMapRecorder?.shown(key, valuesFound) ?? null; }
+  autoMapShownSince(atMs, valuesFound = [], text = null) { return this.#autoMapRecorder?.shownSince(atMs, valuesFound, text) ?? 0; }
+  autoMapRecorderSnapshot() { return this.#autoMapRecorder?.snapshot() ?? []; }
+  async autoMapJoin({ mapper, site, login, sessionId = null, input = {}, sessionCheck = null, secretSources = [], signedIn = false, accountKey = null } = {}) {
+    const { collectAutoMapRun } = await import('./apc-auto-map-session.mjs');
+    return collectAutoMapRun({ mapper, recorder: this.#autoMapRecorder, site, login, sessionId, input, sessionCheck, secretSources, signedIn, accountKey });
+  }
+
   readNetworkJournal(input = {}) {
     if (!this.#page || !this.#context) {
       fail('browser_kernel_playwright_context_unavailable', 'network journal requires an open context');

@@ -86,6 +86,21 @@ import { createTaskDonePorts } from '../../../src/task-done-ports.mjs';
 import { TASK_PROOF_REGISTRY } from '../../../src/task-proof-registry.mjs';
 import { createTaskProofHost } from '../../../src/task-proof-host.mjs';
 import { startHostBindingEndpoint } from './host-bind.mjs';
+// S1 is off by default. Read the separate compatibility-safe switch before importing the mapped-site runtime.
+let siteOperationOffer = null;
+let siteRouterOn = false;
+if (!ownerHosted) try {
+  const settings = await import('../../../src/apc-site-router-settings.mjs');
+  siteRouterOn = settings.loadSiteRouterSettings({ env: process.env }).enabled === 'on';
+} catch (error) { if (error?.code !== 'ERR_MODULE_NOT_FOUND') throw error; }
+if (siteRouterOn) {
+  try { ({ siteOperationOffer } = await import('../../../src/apc-site-router.mjs')); } catch (error) {
+    if (error?.code !== 'ERR_MODULE_NOT_FOUND') {
+      try { const settings = await import('../../../src/apc-site-router-settings.mjs'); settings.recordSiteRouterFailure(error, { env: process.env }); } catch { /* diagnostics are best effort */ }
+      siteOperationOffer = null;
+    }
+  }
+}
 // Benchmark owners must reject the shared user settings root before startup.
 function assertBenchmarkSettingsIsolation(env = process.env) {
   if (env.H2H_DECLARE_AGENT_MODEL !== undefined
@@ -336,6 +351,8 @@ import { readFile } from 'node:fs/promises';
 import { createConnection, createServer } from 'node:net';
 import path from 'node:path';
 import { engineHome } from '../../../src/engine-home.mjs';
+import { loadAutoMapSettings } from '../../../src/apc-auto-map-settings.mjs';
+import { autoMapStateDirectory } from '../../../src/apc-auto-map-paths.mjs';
 // Host-rule absolute-path test under its own name: several op blocks shadow
 // `path` with a local of the same name.
 import { isAbsolute as isAbsolutePath } from 'node:path';
@@ -349,8 +366,8 @@ import {
 import { createChallengeGate, gateExplanation, newGateLedger } from '../../../src/browser-kernel-challenge-gate.mjs';
 // CAPTCHASOLVER: the engine's own complex-challenge machinery — the lazy
 // offline model adapter and the pure decision module it feeds.
-import { solverModelStatus, classifyCells, detectObjects, templateMatchPiece } from '../../../src/challenge-solver-models.mjs';
-import { warmBundledClip } from '../../../src/browser-kernel-check-kind-clip.mjs'; // CAPTCHAKIND1112 K1.28: registers picture scorer & warms local CLIP off op path at engine start
+import { solverModelStatus, warmSolverModel, classifyCells, detectObjects, templateMatchPiece } from '../../../src/challenge-solver-models.mjs';
+import '../../../src/browser-kernel-check-kind-clip.mjs'; // CAPTCHAKIND1112 K1.28: registers the lazy picture scorer without loading models at startup
 import { solverRoute, instructionKeyword, clipPrompts, cellCrops, pieceYBand, solverPlan, SOLVER_POLICY } from '../../../src/pure/challenge-solver.mjs'; // CAPTCHASOLVE1112 part 4: SOLVER_POLICY (the meeting's attempt floor)
 import { challengePolicy } from '../../../src/pure/challenge-view.mjs';
 import { ACT_ARRIVAL, actArrivalPlan, actArrivalMet, actArrivalWaitsForMeeting, actArrivalWall, actArrivalWatchPlan, arrivalStandHeld, arrivalSaidNow } from '../../../src/pure/act-arrival.mjs'; // ACTGATE1812: a wall met on detection
@@ -748,8 +765,19 @@ if (typeof installOwnerSettingsReader === 'function') installOwnerSettingsReader
 // the resident owner's earned state.
 const stateRoot = path.resolve(process.env.EXP239_STATE_ROOT
   ?? loadEngineSettings().engine.stateRoot ?? engineHome());
+const autoMapRecordingEnabled = loadAutoMapSettings({ env: process.env }).enabled === 'on';
+let autoMapMapper = null;
+const autoMapInputs = Object.create(null);
+if (autoMapRecordingEnabled) {
+  try {
+    const { createAutoMapper } = await import('../../../src/apc-auto-map.mjs');
+    autoMapMapper = createAutoMapper({ stateDir: autoMapStateDirectory({ env: process.env }) });
+  } catch { autoMapMapper = null; }
+}
 // CAPTCHAKIND1112 K1.28: warm bundled CLIP in background at engine start so the first typed check meets K1.29.
 if (typeof warmBundledClip === 'function') warmBundledClip(stateRoot);
+// The bundled CLIP adapter is registered above, but its model starts loading
+// only when the page first shows a check worth scoring.
 // 1.0.5: the default models (solver and scan set) come with the engine; a start that finds one missing installs it in the background.
 if (!(typeof ownerHosted === 'boolean' && ownerHosted)) startDefaultModelsBackground({ stateRoot }).catch(() => {});
 // What a session earns belongs to that session: its cookie jar, the
@@ -912,7 +940,7 @@ const entryHints = createEntryHints({ store: siteMapStore, sources: siteMapSourc
       task,
       signedIn: siteMapPrivacy.hasSignedIn(url),
       ...(hasRuntime && typeof runtime.siteFileFetch === 'function'
-        ? { fetch: (address, options) => runtime.siteFileFetch(address, options) } : {}),
+        ? { fetch: (address, options) => { runtime.autoMapEngineProbe?.(address); return runtime.siteFileFetch(address, options); } } : {}),
       ...(hasRuntime && typeof runtime.readNetworkJournal === 'function'
         ? { readNetworkJournal: () => { try { return runtime.readNetworkJournal({ sinceMs: 0 }); } catch { return { entries: [] }; } } } : {}),
       ...(hasRuntime && typeof runtime.readEmbeddedState === 'function'
@@ -1148,6 +1176,9 @@ let flowEffects = null;
 // it by the caller.
 const runtimeOptions = () => ({
   replayMode,
+  // S3 recorder is opt-in and session-local. Off keeps the runtime entirely
+  // unchanged; on builds the recorder inside the browser runtime.
+  autoMapRecorder: autoMapRecordingEnabled,
   surfaceOptions: () => ({
     foregroundControls: leverEnabled('TU-OBS1'), findNear: leverEnabled('TU-OBS2'),
     gridRowPositions: leverEnabled('TU-OBS3'), frameIdentity: leverEnabled('TU-OBS4'),
@@ -2420,6 +2451,7 @@ const IDENTITY_OPS = Object.freeze({
   identityNavigate: command => identityBridge.navigate(command),
   identityClose: command => identityBridge.close(command),
   identityForget: command => identityBridge.forget(command),
+  identityPin: command => identityBridge.pin(command),
   // Stopping the daemon is explicit (it checkpoints and closes every account's
   // browser cleanly); a daemon that is not running is not started to be stopped.
   async identityShutdown() {
@@ -2955,6 +2987,12 @@ const solverModelsStatus = () => {
 };
 // CAPTCHAAUTOSOLVE1612: a replacing grid's match level, kept between attempts on the same puzzle (see performReplacing).
 let gridReplacing = null;
+const warmCaptchaModels = async () => {
+  // The gate calls this before it starts the 18-second attempt clock. Keep
+  // each native model independent; a grid does not make appearance CLIP or
+  // point detection pay for its load unless their own checks need them.
+  await warmSolverModel({ stateRoot, model: 'grid' });
+};
 const gateSolveCaptchaPort = async ({ deadlineAtMs }) => {
   if (typeof challengeView === 'object' && challengeView?.busy?.() === true) return { performed: false, reason: 'person_view' };
   if (!solverModelsStatus().available) return { performed: false, reason: 'unavailable' };
@@ -3193,7 +3231,7 @@ const challengeGate = createChallengeGate({
   // refuses to solve in passive mode whatever the flag says.
   // CAPTCHASOLVE1112 part 3 (T3a): whether a puzzle is already on view (a verification region the solver's own discovery
   // finds), so the gate ticks the wall's box first only when none is: one discovery read, what the solver's port does first.
-  ...(solverArmed ? { captchaSolving: true, solveCaptcha: gateSolveCaptchaPort, challengeShowing: challengeShowingNow } : {}),
+  ...(solverArmed ? { captchaSolving: true, solveCaptcha: gateSolveCaptchaPort, warmCaptchaModels, challengeShowing: challengeShowingNow } : {}),
   profiles: {
     load: loadWallProfile, store: storeWallProfile,
     machineClearTimes, recordClear: recordClearTime,
@@ -10267,6 +10305,9 @@ function respond(socket, payload, correlationId = null, presentation = null) {
   // B2 R2: the signed-in bit is read from the agent's and the drive's own looks (never from a route's private step).
   if (typeof warmRoute === 'object' && warmRoute && !privateStep && presentation?.command?.op === 'describe' && payload?.ok === true)
     noteWarmSignedIn(payload.model ?? payload.result?.model);
+  if (['read', 'describe', 'extract', 'find'].includes(presentation?.command?.op) && payload?.ok === true) {
+    try { runtime?.autoMapShownSince?.(0, [], payload.text ?? payload.words ?? payload.line ?? null); } catch { /* mapper visibility is non-fatal */ }
+  }
   if (warmContext && !presentation.gateRefused && !presentation.ingressRefused) {
     const delivery = warmContext.lookPart === 'read'
       ? new Promise(resolve => { observeReadDelivery = resolve; }) : undefined;
@@ -12503,6 +12544,7 @@ async function handle(command, { brokerPermit = null, searchTyping = false } = {
     case 'identityNavigate':
     case 'identityClose':
     case 'identityForget':
+    case 'identityPin':
     case 'identityShutdown':
       // The identity kernel's accounts (see identityBridge): a read or sign-in
       // runs in the named account's own profile, in the daemon; the Chrome
@@ -12889,6 +12931,19 @@ async function handle(command, { brokerPermit = null, searchTyping = false } = {
       }
       const taskIgnored = command.task !== undefined && taskLedger !== null && command.task !== taskLedger.text;
       if (typeof scanAfterIgnored !== 'undefined') scanAfterIgnored = taskIgnored; // STARTUPLOOK
+      // S1: once the browser page is already in, carry the same local
+      // operation offer alongside the normal navigate reply. This never
+      // changes navigation or selects an operation.
+      let siteOperationOfferReply = null;
+      if (typeof siteOperationOffer === 'function' && typeof landed === 'string') {
+        try {
+          const offer = siteOperationOffer(landed);
+          if (offer?.operations?.length) siteOperationOfferReply = { site: offer.site, operations: offer.operations };
+        } catch (error) {
+          try { const settings = await import('../../../src/apc-site-router-settings.mjs'); settings.recordSiteRouterFailure(error, { env: process.env }); } catch { /* diagnostics are best effort */ }
+          siteOperationOfferReply = null;
+        }
+      }
       const lifts = wallLifts(surface, { passive: process.env.APC_GATE_MODE === 'passive' });
       // An "ad blocker detected" wall APC's own refusal raised: the page again,
       // its ad hosts let through for its origin only (said).
@@ -12925,7 +12980,8 @@ async function handle(command, { brokerPermit = null, searchTyping = false } = {
         ...(directLandPlan ? { landed: directLandPlan.landed, homeUrl: directLandPlan.homeUrl } : {}),
         ...(directLandFallback ? { fallbackFrom: directLandFallback.from, missReason: directLandFallback.reason } : {}),
         ...(entryOffer?.missedEntry === true ? { missedEntry: true, missReason: entryOffer.missReason } : {}),
-        ...(entryOffer?.entries ? { entries: entryOffer.entries } : {}), ...(entryOffer?.next ? { next: entryOffer.next } : {}) };
+        ...(entryOffer?.entries ? { entries: entryOffer.entries } : {}), ...(entryOffer?.next ? { next: entryOffer.next } : {}),
+        ...(siteOperationOfferReply ? { siteOperations: siteOperationOfferReply } : {}) };
     }
     case 'observe': {
       // An application shell that has not rendered yet is not a page to
@@ -15077,6 +15133,31 @@ async function handle(command, { brokerPermit = null, searchTyping = false } = {
         // An ended op and the browser's own health are the owner's to handle, as for every other op.
         if (error instanceof OpEndedError || (typeof error?.code === 'string' && error.code.startsWith('browser_kernel_'))) throw error;
         return { ok: false, error: `readDocument could not finish: ${`${error?.message ?? error}`.slice(0, 200)}` };
+      }
+    }
+    case 'siteAdopt': {
+      // Hand this session's signed-in browser to an installed mapped site (src/apc-mapped-site-runtime.mjs),
+      // for a site whose sign-in a browser must pass (a robot check). The context's cookies for the map's own addresses
+      // and the page's user agent go in-process to the mapped-sites runtime, which keeps only the map's hosts, proves them
+      // with the map's session.check, without a browser, and keeps them encrypted beside the other mapped-site sessions.
+      // Nothing of the session is returned or journaled: the reply is the outcome and a count. Ordinary sessions only.
+      if (command.identityId !== undefined) return { ok: false, error: 'siteAdopt runs on an ordinary session, not an account' };
+      if (typeof command.site !== 'string' || !/^[a-z][a-z0-9-]{0,39}$/u.test(command.site)) return { ok: false, error: 'siteAdopt requires an installed site name' };
+      if (command.login !== undefined && (typeof command.login !== 'string' || command.login.length > 200)) return { ok: false, error: 'siteAdopt login is a vault reference' };
+      try {
+        const { adoptSiteRuntime } = await import('../../../src/apc-mapped-site-cli.mjs');
+        const sites = await adoptSiteRuntime();
+        const shown = sites.show(command.site);
+        const taken = await runtime.siteSessionCookies({ urls: shown.origins.map(origin => `${origin}/`), deadlineAtMs: opUntil(5_000) });
+        let answer;
+        try { answer = await sites.adopt(command.site, { login: command.login ?? null, cookies: taken.cookies, userAgent: taken.userAgent }); }
+        finally { taken.cookies.length = 0; }
+        return { ok: answer.ok === true, site: command.site, outcome: answer.outcome, cookies: answer.cookies ?? 0,
+          ...(answer.reason ? { reason: answer.reason } : {}), ...(answer.latched ? { latched: true } : {}),
+          ...(answer.status ? { status: answer.status, statusClass: answer.statusClass } : {}), ...(answer.contentType ? { contentType: answer.contentType } : {}) };
+      } catch (error) {
+        if (error instanceof OpEndedError || (typeof error?.code === 'string' && error.code.startsWith('browser_kernel_'))) throw error;
+        return { ok: false, error: `siteAdopt could not finish${typeof error?.code === 'string' ? `: ${error.code}` : ''}` };
       }
     }
     case 'readData': {
@@ -18651,6 +18732,7 @@ async function handle(command, { brokerPermit = null, searchTyping = false } = {
     await Promise.race([identityBridge[Symbol.for('apc.oauth16.identityHandoff')].dispose().catch(() => {}),
       new Promise(resolve => { setTimeout(resolve, 15_000).unref?.(); })]);
   }
+      await Promise.race([joinAutoMapAtClose(), new Promise(resolve => { setTimeout(resolve, 1_000).unref?.(); })]);
       closing = true;
       await saveCookieState({ durable: true });
       // A closed session has no page to reopen (a later start is a fresh one),
@@ -18926,6 +19008,8 @@ function appendJournalEntry(op, response, timing, admission = null) {
     ...(op === 'entry.signedOut' && typeof response?.site === 'string' && response.site.length <= 253 && /^[a-z0-9.-]+$/u.test(response.site) ? { site: response.site } : {}),
     // ROW36C: a direct landing the agent left without acting on it. A site and nothing else: which address was left is the map's, not the journal's.
     ...(op === 'entry.landing.left' && typeof response?.site === 'string' && response.site.length <= 253 && /^[a-z0-9.-]+$/u.test(response.site) ? { site: response.site } : {}),
+    ...(op === 'autoMap.observe' && Array.isArray(response?.requests) ? { autoMapObserve: response.requests.slice(0, 16) } : {}),
+    ...(op === 'autoMap.join' && Array.isArray(response?.rejected) ? { rejected: response.rejected.filter(item => typeof item === 'string' && /^[a-z_]{1,64}$/u.test(item)).slice(0, 8) } : {}),
     ...(op === 'broker.lockRecords' && Number.isSafeInteger(response?.unreadable) && response.unreadable >= 0 ? { unreadable: response.unreadable } : {}),
     // CAPTCHASOLVE1112 1.6: the sign-in's own verification tick, as two booleans and nothing else.
     ...(op === 'signIn.formConfirmation' ? { performed: response?.performed === true, confirmed: response?.confirmed === true } : {}),
@@ -19688,6 +19772,7 @@ function learnedTyped(command) {
     const urls = command.op === 'primeOrigin' && typeof command.url === 'string' ? [command.url] : [];
     if (budget.lost && typeof confirmMemory.typedLost === 'function') confirmMemory.typedLost();
     const op = command.op === 'identityPage' ? command.action : command.op;
+    if (typeof command.value === 'string' && typeof command.label === 'string' && learnedWordsClean([command.value])) autoMapInputs[command.label] = command.value;
     confirmMemory.noteTyped({ op, values, ...(urls.length > 0 ? { urls } : {}), key: command.key, consumer: learnedConsumer() });
   } catch { if (typeof confirmMemory.typedLost === 'function') confirmMemory.typedLost(); }
 }
@@ -21381,6 +21466,7 @@ async function readPages(command, firstAnswer) {
       const baseline = !onAccount && typeof runtime?.pendingSignals === 'function'
         && opSpare(1_000) !== null ? await runtime.pendingSignals({ deadlineAtMs: opSpare(1_000) }).catch(() => null) : null;
       const clickedAt = Date.now();
+      runtime?.autoMapAct?.({ kind: 'page_turn', inputs: [] });
       const moved = await supervised(click(current.next.phrase));
       if (moved?.ok !== true || moved.activated !== true) {
         observedFinal = PAGER_POST_STATES.get(moved) ?? null;
@@ -22558,6 +22644,17 @@ const server = createServer(socket => {
             });
             // Preflight can itself take time; its polls predate this act.
             pendingActAt = Date.now();
+            // S3 recorder: record the engine's own act class before the driver
+            // starts it. Only submit is a send here; search, paging, tabs and
+            // ordinary presses remain eligible reads. Values are held only in
+            // the recorder's private provenance map.
+            if (typeof runtime?.autoMapAct === 'function' && pageOp
+              && ['clickPhrase', 'check', 'fill', 'submit', 'press', 'drag', 'search', 'upload', 'refine', 'scroll', 'back', 'forward', 'dismiss', 'dismissConsent', 'advance', 'settle', 'closePopup'].includes(command.op)) {
+              const inputs = [];
+              if (typeof command.value === 'string') inputs.push({ value: command.value, kind: 'input', name: command.label ?? null });
+              if (typeof command.text === 'string') inputs.push({ value: command.text, kind: 'input', name: 'search' });
+              runtime.autoMapAct({ kind: command.op === 'submit' ? 'send' : command.op, inputs });
+            }
             // A write's first row is in the history record's file before the write is pressed.
             if (typeof historyRecord === 'function') { try { historyRecord().before(effectiveCommand, currentTaskStamp()?.url ?? null); } catch { /* never holds the act up */ } }
             // TOOLASK: a statement the caller's op carries is held before the op runs (its own describe then shows it).
@@ -22977,6 +23074,7 @@ const server = createServer(socket => {
               const { timing: _timing, session: _session, kernelEpoch: _epoch, ...rest } = seen ?? {};
               response = { ...response, view: { op: view.op === 'identityPage' ? view.action : view.op,
                 ...(unsettled || pending !== null ? { unsettled: true } : {}), ...(pending !== null ? { pending } : {}), ...rest } };
+              runtime?.autoMapShownSince?.(timing.t0, [], JSON.stringify(response.view ?? response));
             } catch (error) {
               // An op that ended stops here; one whose own act answered but has
               // no time left for its view says so in the view, its act's answer
@@ -23876,6 +23974,44 @@ async function disposePasskeysBriefly() {
     .then(() => passkeySteps.disposeAll()).catch(() => {}),
   new Promise(resolve => { setTimeout(resolve, 1_500).unref?.(); })]);
 }
+async function joinAutoMapAtClose() {
+  if (!autoMapMapper || !runtime?.autoMapJoin) return null;
+  try {
+    const visible = await runtime.readVisibleText?.({ deadlineAtMs: Date.now() + 900, frames: false }).catch?.(() => null);
+    runtime.autoMapShownSince?.(0, [], visible?.text ?? null);
+    const address = runtime.currentAddress?.() ?? null;
+    if (typeof address !== 'string' || !/^https?:\/\//iu.test(address)) return null;
+    const site = typeof siteOfAddress === 'function' ? siteOfAddress(address) : null;
+    const principal = readWarmSitePrincipal?.() ?? null;
+    const login = typeof passkeyCapture?.loginForOrigin === 'function' ? passkeyCapture.loginForOrigin(address, 'page') : null;
+    const learnedSite = typeof site === 'string' && /^[a-z0-9][a-z0-9-]{0,62}$/u.test(site) ? site : `learned-${sha256(new URL(address).origin).slice(0, 16)}`;
+    const joined = await runtime.autoMapJoin({ mapper: autoMapMapper, site: learnedSite, login, sessionId: sessionLabel, input: { ...autoMapInputs },
+      signedIn: principal?.signedIn === true, ...(principal?.account ? { accountKey: principal.account } : {}) });
+    let result = joined;
+    if (joined?.ok === true && joined.run) {
+      try {
+        const { proveAutoMapCandidates } = await import('../../../src/apc-auto-map-proof.mjs');
+        const { createSiteRuntime } = await import('../../../src/apc-mapped-site-runtime.mjs');
+        const browserCookies = typeof runtime.readContextCookies === 'function'
+          ? (await runtime.readContextCookies({ deadlineAtMs: Date.now() + 2_000 })).cookies ?? [] : [];
+        const proofRuntime = createSiteRuntime({ stateDir: autoMapStateDirectory({ env: process.env }), environment });
+        const proof = await proveAutoMapCandidates({ mapper: autoMapMapper, runtime: proofRuntime, site: learnedSite, login, run: joined.run, cookies: browserCookies, limit: 4 });
+        const proofReasons = Array.isArray(proof?.results) ? proof.results.map(item => item.reason).filter(Boolean).slice(0, 8) : [];
+        appendJournalEntry('autoMap.proof', { ok: proof?.ok === true, attempted: proof?.attempted ?? 0, runnable: proof?.runnable ?? 0, reasons: proofReasons });
+      } catch (error) {
+        appendJournalEntry('autoMap.proof', { ok: false, reason: 'proof_failed', error: `${error?.name ?? 'Error'}:${error?.message ?? ''}`.slice(0, 160) });
+      }
+      if (typeof autoMapMapper.learn === 'function') result = { ...joined, ...autoMapMapper.learn(joined.run) };
+    }
+    const rejected = Array.isArray(result?.rejected) ? result.rejected.slice(0, 8) : null;
+    appendJournalEntry('autoMap.join', { ok: result?.ok === true, reason: result?.reason ?? null, state: result?.state ?? null, files: Array.isArray(result?.files) ? result.files.length : 0, readsSeen: result?.readsSeen ?? null, rejected });
+    process.stderr.write(`autoMap.join ${JSON.stringify({ ok: result?.ok === true, reason: result?.reason ?? null, state: result?.state ?? null, files: result?.files?.length ?? 0, readsSeen: result?.readsSeen ?? null, rejected })}\n`);
+    return result;
+  } catch (error) {
+    appendJournalEntry('autoMap.join', { ok: false, reason: 'join_failed', error: `${error?.name ?? 'Error'}:${error?.message ?? ''}`.slice(0, 160) });
+    return null;
+  }
+}
 async function closeProxyBriefly() {
   await Promise.race([Promise.all([Promise.resolve().then(() => proxy.close()).catch(() => {}),
     Promise.resolve().then(() => firefoxTunnel.proxy.close()).catch(() => {})]),
@@ -23889,6 +24025,10 @@ const shutdown = async (code = 0) => {
   if (typeof windowConsentStore === 'object' && windowConsentStore.replacing !== true) windowConsentStore.clear(); // CONSENT27
   if (closing) return;
   closing = true;
+  await Promise.race([
+    Promise.resolve().then(() => joinAutoMapAtClose()).catch(() => {}),
+    new Promise(resolve => setTimeout(resolve, 5_000)),
+  ]);
   if (typeof historyRecord === 'function') { try { historyRecord().closed('session_closed'); } catch { /* never holds the end up */ } }
   if (typeof pageFreshness !== 'undefined') pageFreshness.clearOwner();
   if (typeof challengeView === 'object' && challengeView) await challengeView.close(); // CHALLENGEVIEW20 (typeof: seam sandboxes)

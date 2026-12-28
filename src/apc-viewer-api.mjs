@@ -27,6 +27,9 @@ import { listHandbackModels, cachedHandbackModels } from './apc-handback-models.
 import { gearsStatusLine, ENGINE_SETTINGS_TABLE } from './apc-settings-model.mjs';
 import { loadLogsSettings } from './apc-logs-settings.mjs';
 import { loadHistorySettings } from './apc-history-settings.mjs';
+import { loadSiteRouterSettings, setSiteRouterSettings } from './apc-site-router-settings.mjs';
+import { loadAutoMapSettings, setAutoMapSettings } from './apc-auto-map-settings.mjs';
+import { isHosted } from './apc-hosted.mjs';
 import { TYPESAFE_SYSTEM_ONE_URL, APC_CLOUD_URL, OAUTH_DEFAULT_PROVIDERS } from './pure/apc-settings-schema.mjs';
 import { identityKernelRequest, readIdentityKernelStatus } from './apc-identity-kernel.mjs';
 import { IDLE_CHOICES, TRANSFER_MODE_CHOICES, REPLAY_CHOICES, REPLAY_AUTOMATIC_TEXT, SOBRIETY_CHOICES, PERSON_CHOICES, settingsSectionRows, FAST_MODE_CHOICES, ON_OFF_CHOICES, SETTLE_CHOICES, REPLIES_CHOICES, COOKIE_BANNER_CHOICES, WINDOW_GROW_CHOICES, CARD_FILL_CHOICES, cloudKeyBindingRow } from './apc-settings-model.mjs';
@@ -76,7 +79,7 @@ const alive = pid => {
 
 // LIVEVIEW1112 fix 4: what a view request for an account row must repeat of the row it was shown (all on the row).
 export function accountViewExpectation(row) {
-  return { identityId: row.identityId ?? null, kernelPid: row.kernelPid ?? null, browser: row.browser ?? null };
+  return { identityId: row.identityId ?? null, kernelPid: row.kernelPid ?? null, browser: row.browser ?? null, pinned: row.pinned === true };
 }
 
 export function sessionExpectation(row) {
@@ -114,9 +117,14 @@ function rowActions(row, snapshot) {
     actions.push({ action: 'close', label: 'Close', confirm: `Close ${row.label} now? Its saved sign-ins stay.` });
   // LIVEVIEW1112 fix 4 (A1, A13): a running account's page can be watched from its row. The confirmation is the
   // person's yes for the window (ruling 190: no new prompt beside it). After Close, which stays the row's first action.
-  if (row.kind === 'account' && row.browser === 'running')
+  if (row.kind === 'account' && row.browser === 'running') {
+    actions.push({ action: row.pinned ? 'unpin' : 'pin', label: row.pinned ? 'Unpin' : 'Pin', confirm: row.pinned
+      ? `Unpin ${row.label}? It will close when it reaches the idle limit.`
+      : `Pin ${row.label} open? It will stay open until you unpin it.`,
+      done: row.pinned ? '✓ unpinned; idle close is enabled' : '✓ pinned; it will stay open' });
     actions.push({ action: 'watch', label: 'Watch', confirm: `Open a window to watch ${row.label}? You can take control there; the agent waits while you have it.`,
       done: '✓ watching in its own window' }); // what the viewer says once it has opened: nothing was saved
+  }
   if (row.kind === 'session' && row.answering && !row.olderOwner) actions.push(
     { action: 'keep', label: 'Keep open', confirm: `Keep ${row.label} open when idle? Its close time still applies.` },
     { action: 'deadline', label: SESSION_UI.deadline.label, confirm: `Set to {value} the close time for ${row.label}?`, clearConfirm: `Clear the close time for ${row.label}?` });
@@ -335,7 +343,7 @@ export function settingsView(options = {}) {
   };
   const keys = { transfer: 'broker.transferMode', 'site-binding': 'broker.siteBinding', pin: 'broker.pinSet',
     sobrietyPolicy: 'broker.sobrietyPolicy', sobrietyEscalation: 'broker.sobrietyEscalation' };
-  const rows = settingsSectionRows(settings, { ...options, fastKeySet, keySlots, facts, handbackModels: cachedHandbackModels(), proxyAuthSet, logs: loadLogsSettings(options), history: loadHistorySettings(options) }).map(row => {
+  const rows = settingsSectionRows(settings, { ...options, fastKeySet, keySlots, facts, handbackModels: cachedHandbackModels(), proxyAuthSet, logs: loadLogsSettings(options), history: loadHistorySettings(options), siteRouter: loadSiteRouterSettings(options), autoMap: loadAutoMapSettings(options) }).map(row => {
     const key = row.key ?? keys[row.id];
     let current = key?.split('.').reduce((value, field) => value?.[field], settings);
     if (row.kind === 'readonly') return { ...row, key, choices: null };
@@ -343,7 +351,7 @@ export function settingsView(options = {}) {
     // Other choice rows retain the landed raw GET value, including absence.
     if (row.id === 'fast-mode' && current === 'ultrafast') current = 'fast';
     if (row.kind === 'secret-key') return { ...row, choices: null };
-    if (row.id === 'proxy-enabled' || (row.id === 'replies' && row.enabled === false)) current = row.current;
+    if (row.id === 'proxy-enabled' || (row.id === 'replies' && row.enabled === false) || row.id === 'site-router') current = row.current;
     if (row.kind === 'payment-gate' || row.logs === true) current = row.current;
     if (row.kind === 'pin') current = pinSet;
     else if (row.kind === 'fast-key') current = row.current;
@@ -356,6 +364,17 @@ export function settingsView(options = {}) {
     else if (row.kind !== 'choice' && row.kind !== 'text') current ??= row.value;   // UF24 rows keep the raw value (unset = absent)
     return { ...row, key, current, choices: row.choices ?? choices[key] ?? null };
   });
+  if (!isHosted() && existsSync(new URL('./apc-site-router.mjs', import.meta.url))) rows.push(
+    { id: 'site-router', group: 'APC engine', kind: 'choice', setting: 'siteRouter', field: 'enabled', key: 'engine.siteRouter.enabled',
+      label: 'Run mapped sites without browser', current: loadSiteRouterSettings(options).enabled, effective: loadSiteRouterSettings(options).enabled,
+      chosen: loadSiteRouterSettings(options).enabled === 'off' ? null : 'on', defaultChoice: 'off',
+      value: loadSiteRouterSettings(options).enabled === 'on' ? 'On' : 'Off (default)', choices: [['off', 'Off'], ['on', 'On']],
+      explanation: 'Runs the operations of a site you installed (apc site add) without opening a browser. A site that needs a browser to sign in opens one briefly for that. Off: agents use the browser as before.' },
+    { id: 'auto-map', group: 'APC engine', kind: 'choice', setting: 'autoMap', field: 'enabled', key: 'engine.autoMap.enabled',
+      label: 'Learn site reads from visits', current: loadAutoMapSettings(options).enabled, effective: loadAutoMapSettings(options).enabled,
+      chosen: loadAutoMapSettings(options).enabled === 'off' ? null : 'on', defaultChoice: 'off',
+      value: loadAutoMapSettings(options).enabled === 'on' ? 'On' : 'Off (default)', choices: [['off', 'Off'], ['on', 'On']],
+      explanation: 'APC remembers which reads a site answers while you or an agent use it, and sends the site a few requests of its own to check them. It keeps your sign-in for those sites, encrypted on this computer, to run them later without a browser. See or delete what it learned: apc site list, apc site remove.' });
   rows.push(
     { id: 'idle', group: 'Session defaults', key: 'engine.idleTimeoutMs', label: 'Close idle sessions after',
       current: settings.engine.idleTimeoutMs, value: durationWords(settings.engine.idleTimeoutMs), choices: IDLE_CHOICES },
@@ -1073,8 +1092,20 @@ export async function startViewerApi({ env = process.env, backend = createSessio
           throw failure(400, 'invalid_request', 'Settings body accepts engine, broker and replay.');
         if (object(input.engine?.fast) && Object.hasOwn(input.engine.fast, 'mode') && !['standard', 'fast', 'lean'].includes(input.engine.fast.mode))
           throw failure(400, 'invalid_request', 'Drive accepts standard, fast (Adaptive) or lean (Lean, fast and unverified).');
-        // These are intentionally the same setters, in order, without a second validator or transaction.
-        if (Object.hasOwn(input, 'engine')) setEngineSettings(input.engine, settingsOptions);
+        // The router switch is kept out of settings.json for rollback compatibility.
+        if (Object.hasOwn(input, 'engine') && object(input.engine?.siteRouter)) {
+          if (Object.keys(input.engine.siteRouter).length !== 1 || !['on', 'off'].includes(input.engine.siteRouter.enabled))
+            throw failure(400, 'invalid_request', 'Browserless site operations accepts on or off.');
+          setSiteRouterSettings({ enabled: input.engine.siteRouter.enabled }, settingsOptions);
+          const { siteRouter: _siteRouter, ...engine } = input.engine;
+          if (Object.keys(engine).length) setEngineSettings(engine, settingsOptions);
+        } else if (Object.hasOwn(input, 'engine') && object(input.engine?.autoMap)) {
+          if (Object.keys(input.engine.autoMap).length !== 1 || !['on', 'off'].includes(input.engine.autoMap.enabled))
+            throw failure(400, 'invalid_request', 'Automatic site learning accepts on or off.');
+          setAutoMapSettings({ enabled: input.engine.autoMap.enabled }, settingsOptions);
+          const { autoMap: _autoMap, ...engine } = input.engine;
+          if (Object.keys(engine).length) setEngineSettings(engine, settingsOptions);
+        } else if (Object.hasOwn(input, 'engine')) setEngineSettings(input.engine, settingsOptions);
         if (Object.hasOwn(input, 'broker')) setBrokerSettings(input.broker, settingsOptions);
         if (Object.hasOwn(input, 'replay')) setReplaySettings(input.replay, settingsOptions);
         return reply(res, 200, await settingsReply());
@@ -1196,16 +1227,19 @@ export async function startViewerApi({ env = process.env, backend = createSessio
         if (answer?.code === 'session_changed') throw failure(409, 'session_changed', CHANGED);
         throw failure(503, typeof answer?.code === 'string' ? answer.code : 'view_unreachable', typeof answer?.error === 'string' ? answer.error : 'The view could not be opened.');
       }
-      if (!['close', 'keep', 'deadline', 'site'].includes(input.action))
+      if (!['close', 'keep', 'deadline', 'site', 'pin', 'unpin'].includes(input.action))
         throw failure(400, 'invalid_action', 'Unknown session action.');
       const row = [...snapshot.running, ...snapshot.accounts, ...snapshot.closed, ...(snapshot.siteMemory ?? [])]
         .find(row => row.id === input.id);
       if (!row) throw failure(409, 'session_changed', CHANGED);
-      const expected = sessionExpectation(row);
+      if (['pin', 'unpin'].includes(input.action) && (row.kind !== 'account' || row.browser !== 'running'))
+        throw failure(409, 'session_changed', CHANGED);
+      const expected = row.kind === 'account' && ['pin', 'unpin'].includes(input.action)
+        ? displayedExpectation(row) : sessionExpectation(row);
       if (!object(input.expect) || Object.entries(expected).some(([key, value]) => input.expect[key] !== value))
         throw failure(409, 'session_changed', CHANGED);
       await backend.act(row, input.action, input.value);
-      // A site action returns the settings store internally, including PIN material. Never serialize it.
+      // A site/pin action returns the settings store internally, including PIN material. Never serialize it.
       return reply(res, 200, { ok: true });
     } catch (error) {
       if (!res.headersSent) reply(res, errorStatus(error), { ok: false,

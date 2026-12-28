@@ -105,14 +105,14 @@ const REFUSED = ['settings', 'session', 'taskContract', 'sessions', 'close', 're
   'brokerPrivateCopy', 'brokerPrivatePaste', 'brokerPrivateFill', 'brokerPrivateStore', 'brokerTransferComplete', 'brokerUpdateEntry',
   'brokerUpdateField', 'brokerAudit', 'brokerByTitle', 'brokerConfirm', 'brokerOAuthSetup', 'brokerOAuthRef', 'sessionAuth',
   'brokerMarkVerified', 'brokerHeadlessLogin', 'brokerLock', 'brokerList', 'brokerPasskey', 'brokerCreateEntry',
-  'brokerAddField', 'brokerSaveAddress', 'brokerProposeEntryTidy',
+  'brokerAddField', 'brokerSaveAddress', 'brokerProposeEntryTidy', 'siteAdopt',
   'compact', // release A (0.10.14.1): publishes automatic recordings; recording and replay are off hosted (F1)
   'identityStatus', 'identitySetup', 'identityRead', 'identityLogin', 'identityConnect',
-  'identityRespondChallenge', 'identityObserve', 'identityPage', 'identityTab', 'identityNavigate', 'identityClose', 'identityForget',
+  'identityRespondChallenge', 'identityObserve', 'identityPage', 'identityTab', 'identityNavigate', 'identityClose', 'identityForget', 'identityPin',
   'identityShutdown', 'dispatch', 'runFlow', 'journal', 'capability', 'artifacts', 'download', 'upload',
   // ENTRYHINTS1112: the adapter does not serve this op yet (this table allows no more than the adapter serves). A hosted
   // run still gets `entries` on its navigate replies; the op is allowed here when the adapter serves it.
-  'siteMap'];
+  'siteMap', 'site'];
 export const HOSTED_OPS = Object.freeze(Object.fromEntries([...ALLOWED.map(op => [op, 'allowed']), ...REFUSED.map(op => [op, 'refused'])]));
 
 // M2 (a reviewer 1 Dec, after the verify): an allowed op that has window-capable forms is allowed ONLY in the forms listed

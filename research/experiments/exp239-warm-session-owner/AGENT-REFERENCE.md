@@ -88,6 +88,13 @@ An argument normalization that drops a parameter or cuts a fields list says so i
 using parameter names and positions only. Ambiguous argument forms refuse before any page action
 with `invalid_parameters` and a precise correction followed by the operation's help.
 
+<!-- apc-feature:site-operations -->
+## site operations without a browser
+
+`site {site, operation, input?, login?, autoSignIn?, again?}` → the typed result from the installed mapped-site operation. APC chooses an operation only from a person-installed map for that exact site and an unambiguous installed login; it never chooses a login for you. A `navigate` to such a site offers each operation's name, description, kind and input fields before a session starts. Use one offered operation by name. Reads return their mapped result; a write whose answer may have been lost returns `unknown` and is never resent. The same agent `site` write stays fenced after an unresolved attempt: inspect the site, then use `again:true` only for a deliberate retry; without it APC refuses with `earlier_attempt_unknown` and `sent:"no"`. `again:true` is agent-guard-only; the ordinary mapped-site runtime and write host reject it as a wrong argument and retain their request-id ledger behavior. If no operation fits, use the returned `next` command with `page:true` to open the ordinary browser path. The person-controlled setting is `engine.siteRouter.enabled` in the separate `site-router.json` file and is off by default; an agent cannot change it.
+
+When an offer is returned, it is not an arrival (`opened:false`). Its `next` command is `navigate` with `page:true`; that explicit member opens the page instead of offering again.
+<!-- /apc-feature:site-operations -->
 ## navigate and describe
 
 `navigate {url, task?, budget?, today?, then?<!-- apc-feature:replay -->, record?<!-- /apc-feature:replay -->}` → `{ok, page:{url}, task?, loading?, stalled?, walled?, blocked?, lifts?}`. <!-- apc-feature:replay -->`record:true` requests a fresh recorded episode in `on-request` or `always` mode, arms the `recorded`/`notRecorded` receipt, and holds finish for the seal (up to one second); it cannot enable recording in `off` mode. <!-- /apc-feature:replay -->Returns once the document

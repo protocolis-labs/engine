@@ -250,7 +250,7 @@ function fastRowsById(settings, options) {
     'gears-status': anyKeySet ? { kind: 'readonly', label: 'Gears', value: gearsStatusLine(settings, facts),
       explanation: 'What the saved keys unlock. Derived from the keys; nothing to set.' } : null,
     'fast-url': { kind: 'text', setting: 'fast', field: 'url', key: 'engine.fast.url', label: 'Chooser endpoint',
-      current: fast.url ?? null, value: fast.url ?? `${!typesafeKeySet && openRouterKeySet ? OPENROUTER_SYSTEM_ONE_URL : TYPESAFE_SYSTEM_ONE_URL} (default)`,
+      current: fast.url ?? null, value: fast.url ? 'Custom proxy' : `${!typesafeKeySet && openRouterKeySet ? 'OpenRouter' : 'TypeSafe'} (default)`,
       explanation: 'Set only to route through a proxy.' },
     'fast-mode': { kind: 'choice', setting: 'fast', field: 'mode', key: 'engine.fast.mode', label: 'Drive',
       current: mode, effective: mode, chosen, enabled: anyKeySet, defaultChoice: 'fast',

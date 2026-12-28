@@ -6,6 +6,8 @@ import { validatedSettings } from './pure/apc-settings-schema.mjs';
 import { applyAgentChange, settingsCatalogue } from './pure/agent-settings.mjs';
 // HOSTEDSWITCH §3.1 / C3: the settings op and its change log are not on the hosted service; nothing here is read there.
 import { isHosted } from './apc-hosted.mjs';
+import { loadSiteRouterSettings } from './apc-site-router-settings.mjs';
+import { loadAutoMapSettings } from './apc-auto-map-settings.mjs';
 const HOSTED_SETTINGS_REFUSAL = Object.freeze({ ok: false, code: 'hosted_refused', error: 'Settings are not available on the hosted service.' });
 export function readAgentChanges(options = {}, limit = 5) {
   if (isHosted()) return [];
@@ -29,7 +31,7 @@ export function agentSettingsOp(command = {}, { session = 'default', now = Date.
       const visible = { ...effective, broker: { ...current.broker, ...effective.broker }, engine: { ...effective.engine,
         ...(current.engine.taskDone ? { taskDone: { ...current.engine.taskDone, ...effective.engine.taskDone } } : {}),
       } };
-      return { ok: true, catalogue: settingsCatalogue({ ...visible, replay: loadReplaySettings(options) }) };
+      return { ok: true, catalogue: settingsCatalogue({ ...visible, replay: loadReplaySettings(options) }, { siteRouter: loadSiteRouterSettings(options), autoMap: loadAutoMapSettings(options) }) };
     }
     let result;
     const transaction = { now, session, changed: [] };

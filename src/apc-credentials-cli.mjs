@@ -376,6 +376,8 @@ async function defaultOpenVault({ write = false, watchBinding,
   } catch { refuse('vault_locked', 'the bound vault could not be opened'); }
   finally { passphrase = null; }
 }
+/** The bound vault opened read-only for one terminal command; `apc site` signs in with it. */
+export const openBoundVault = () => defaultOpenVault();
 
 async function defaultStateDir() {
   const { brokerStateRoot } = await import('./apc-broker-binding.mjs');

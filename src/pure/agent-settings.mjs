@@ -35,6 +35,8 @@ const entries = [
   ['engine.accountLane.eval', 'person', 'whether eval runs on an account\'s signed-in page (identityId); an eval there can read that page\'s cookies and storage', 'on or off; absent means on'],
   ['engine.presentation.taskLinks', 'person', 'task-word selection of compact links in replies', 'on or off; absent follows engine.entryHints.enabled (on)'],
   ['engine.entryHints.enabled', 'person', 'a map of each site\'s pages for agents: `entries` on arrival, the siteMap op, search by the site\'s own pattern', 'on or off; absent means on; applies to the next navigate'],
+  ['engine.siteRouter.enabled', 'person', 'run a person-installed mapped-site operation without starting a browser; applies at the next session start', 'on or off; absent means off'],
+  ['engine.autoMap.enabled', 'person', 'Learn site reads from visits. APC remembers which reads a site answers while you or an agent use it, and sends the site a few requests of its own to check them. It keeps your sign-in for those sites, encrypted on this computer, to run them later without a browser. See or delete what it learned: apc site list, apc site remove.', 'on or off; absent means off'],
   ['engine.entryHints.outside', 'person', 'whether public outside services are asked about a site (its name is sent to them); never for vault, signed-in or private sites unless all', 'public, all or off; absent means public'],
   ['engine.entryHints.landing', 'person', 'whether a navigate to a site\'s front page lands on the page the map is sure the task starts on', `auto, offer or off; absent means ${ENTRY_HINTS_DEFAULTS.landing}`],
   ['engine.entryHints.probe', 'person', 'whether likely unlinked addresses and subdomains of a site are checked', 'on or off; absent means on'],
@@ -97,7 +99,7 @@ const entries = [
 const defaults = { 'engine.siteKnowledge.remember': 'true', 'engine.siteKnowledge.use': 'true', 'engine.signIn.person': 'agent', 'engine.signIn.rememberDevice': 'true', 'engine.handoff': 'off', 'engine.stealth': 'on', 'engine.captchaVision.enabled': 'off', 'engine.taskDone.items': 'full', 'engine.cookieBanners': 'agent', 'engine.cardFill': 'auto',
   'engine.browser.hostGraphics': 'fake', 'engine.browser.searchTyping': 'off', 'engine.browser.webrtcPolicy': 'proxied',
   'engine.challenge.person': 'off', 'engine.challenge.autoSolve': 'on', 'engine.accountLane.eval': 'on', 'engine.presentation.taskLinks': 'on', 'engine.entryHints.enabled': 'on', 'engine.entryHints.outside': 'public', 'engine.entryHints.landing': ENTRY_HINTS_DEFAULTS.landing, 'engine.entryHints.probe': 'on', 'engine.entryHints.shared': 'receive', 'engine.entryHints.waitMs': '400', 'engine.entryHints.signInRebuild': 'off', 'engine.presentation.navigationRanker': 'off', 'engine.presentation.arrivalMotion': 'off', 'engine.presentation.windowGrow': WINDOW_GROW_DEFAULT, 'engine.verification.settleWaits': 'auto', 'engine.replies': 'full', 'engine.fast.mode': 'standard', 'engine.agentMode.enabled': 'off', 'broker.sobrietyPolicy': 'tiered', 'broker.sobrietyEscalation': 'human',
-  'broker.paymentMode': 'off', 'broker.paymentSiteCheck': 'off', 'broker.transferMode': 'sobriety', 'broker.siteBinding': 'false',
+  'broker.paymentMode': 'off', 'broker.paymentSiteCheck': 'off', 'broker.transferMode': 'sobriety', 'broker.siteBinding': 'false', 'engine.siteRouter.enabled': 'off', 'engine.autoMap.enabled': 'off',
   'broker.oauth.google.mode': 'ask', 'broker.oauth.microsoft.mode': 'ask', 'broker.oauth.github.mode': 'ask', 'broker.addressSave': 'auto', 'broker.passkeyCapture': 'automatic', 'replay.mode': 'on-request', 'replay.schema': APC_REPLAY_SCHEMA };
 const read = (settings, key) => key.split('.').reduce((value, part) => value?.[part], settings);
 function words(key, value) {
@@ -116,11 +118,13 @@ function words(key, value) {
   if (typeof value === 'object') return Object.entries(value).map(([k, v]) => `${k}: ${v ?? 'not declared'}`).join('; ');
   return String(value);
 }
-export function settingsCatalogue(settings) {
+export function settingsCatalogue(settings, options = {}) {
   const policy = challengePolicy(settings.engine?.challenge);
   return entries.map(([key, who, why, choices]) => {
     const field = key.slice('engine.challenge.'.length);
-    const value = key === 'engine.challenge' ? policy
+    const value = key === 'engine.siteRouter.enabled' ? options.siteRouter?.enabled ?? 'off'
+      : key === 'engine.autoMap.enabled' ? options.autoMap?.enabled ?? 'off'
+      : key === 'engine.challenge' ? policy
       : key.startsWith('engine.challenge.') && Object.hasOwn(policy, field) ? policy[field] : read(settings, key);
     return { key, who, why, value: key === 'engine.challenge.person' && settings.engine?.challenge?.enabled !== undefined
       ? 'legacy setting; see verification help fields' : words(key, value), choices };

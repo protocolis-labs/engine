@@ -48,6 +48,10 @@ export function createPasskeyCapture({ clock = Date.now } = {}) {
   }
   // Whether a sign-in is on record in this lane (only then is a page asked whether a password box is shown).
   const watching = lane => inLane(lane).length > 0;
+  const loginForOrigin = (origin, lane = 'page') => {
+    const site = siteOf(origin); if (site === null) return null;
+    const row = signIns.get(`${lane}|${site}`); return row?.entryId ?? null;
+  };
   // A person at a visible window of this lane: what they do there cannot be seen, so the lane's records end.
   const forgetLane = lane => { for (const [key] of inLane(lane)) signIns.delete(key); };
 
@@ -164,5 +168,5 @@ export function createPasskeyCapture({ clock = Date.now } = {}) {
       said: `not armed: ${`${result?.error ?? result?.code ?? 'the registration was refused'}`.slice(0, 200)}` });
   }
 
-  return { noteBrokerSignIn, watching, forgetLane, observe, acted, offer };
+  return { noteBrokerSignIn, watching, loginForOrigin, forgetLane, observe, acted, offer };
 }

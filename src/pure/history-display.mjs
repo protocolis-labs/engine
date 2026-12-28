@@ -17,13 +17,14 @@ export const HISTORY_ACTION_WORDS = Object.freeze({
   challengeResolve: ['Answered a check on the page', 'answer a check on the page'], holdChallenge: ['Answered a press-and-hold check', 'answer a press-and-hold check'],
   finish: ['Finished the task', 'finish the task'], handoff: ['Updated the window handover', 'update the window handover'],
   primeOrigin: ['Visited the site first', 'visit the site first'], clearCookies: ['Cleared cookies', 'clear cookies'],
+  site: ['Ran a mapped-site operation', 'run a mapped-site operation'], 'site.run': ['Ran a mapped-site operation', 'run a mapped-site operation'], 'site.signIn': ['Signed in to a mapped site', 'sign in to a mapped site'],
   siteAdopt: ['Passed the sign-in to a mapped site', 'pass the sign-in to a mapped site'], siteClearData: ['Cleared stored site data', 'clear stored site data'],
   // an account's own window
   claim: ['Started using an account tab', 'start using an account tab'], close: ['Closed an account tab', 'close an account tab'],
   identityPage: ["Acted in the account's window", "act in the account's window"], identityTab: ["Acted in the account's window", "act in the account's window"],
   identityNavigate: ["Opened a page in the account's window", "open a page in the account's window"], identityClose: ["Closed the account's window", "close the account's window"],
   identitySetup: ['Set up an account', 'set up an account'], identityForget: ['Removed the account from APC', 'remove the account from APC'],
-  identityShutdown: ['Shut down the account browsers', 'shut down the account browsers'], identityRespondChallenge: ['Answered a sign-in check', 'answer a sign-in check'],
+  identityShutdown: ['Shut down the account browsers', 'shut down the account browsers'], identityPin: ['Changed account idle pin', 'change the account idle pin'], identityRespondChallenge: ['Answered a sign-in check', 'answer a sign-in check'],
   // the vault
   brokerAttach: ['Connected a vault', 'connect a vault'], brokerUnlock: ['Unlocked the vault', 'unlock the vault'], brokerLock: ['Locked the vault', 'lock the vault'],
   brokerCreateEntry: ['Created a vault entry', 'create a vault entry'], brokerUpdateEntry: ['Changed a vault entry', 'change a vault entry'], brokerRemoveEntry: ['Removed a vault entry', 'remove a vault entry'],
@@ -93,6 +94,13 @@ export function historyActionWords(row) {
   }
   // The row's site is where the page ended up, which is only the page asked for when it was reached.
   if (OPENS.has(act)) return said(result, [`Opened ${host(row?.site)}`, 'open the page']);
+  if (act === 'site.run' || act === 'site.signIn') {
+    const operation = text(row?.name), target = host(row?.site);
+    const isSignIn = act === 'site.signIn';
+    if (result === 'unclear') return isSignIn ? `Could not confirm sign in to ${target}` : `Could not confirm ${operation || 'the mapped-site operation'} on ${target}`;
+    return said(result, [isSignIn ? `Signed in to ${target}` : `Ran ${operation || 'the mapped-site operation'} on ${target}`,
+      isSignIn ? `sign in to ${target}` : `run ${operation || 'the mapped-site operation'} on ${target}`]);
+  }
   const words = Object.hasOwn(HISTORY_ACTION_WORDS, act) ? HISTORY_ACTION_WORDS[act] : null;
   if (words === null) return name ? `Action on ${name}` : 'Action recorded';
   const on = name || (Array.isArray(row?.fields) ? row.fields.map(text).filter(Boolean).join(', ') : '');

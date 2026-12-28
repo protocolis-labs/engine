@@ -193,46 +193,132 @@ export function solverModelStatus({ stateRoot } = {}) {
       ...(solverUpgradePresent(storeRoot) ? { grid: SOLVER_MODEL_UPGRADE.clip.repo } : {}) } };
 }
 
-// The loaded stack, one per stateRoot per process. The pipeline options
-// hold the offline pins; model ids resolve inside env.localModelPath.
+// The model store is shared by purpose, but each native pipeline has its own
+// cache key. Appearance only needs CLIP; grid and point detection do not pay
+// for one another's model. The pipeline options hold the offline pins.
 const loaded = new Map();
+const pendingLoads = new Map();
+const disposing = new Map();
+const activeUsers = new Map();
+const idleTimers = new Map();
+export const SOLVER_IDLE_UNLOAD_MS = 10 * 60_000;
 
-export async function loadSolverModels({ stateRoot } = {}) {
-  const cached = loaded.get(stateRoot);
-  if (cached) return cached;
-  const status = solverModelStatus({ stateRoot });
-  if (!status.available) fail('solver_models_unavailable', `local solver models are unavailable: ${status.reason}`);
-  const storeRoot = status.storeRoot;
-  let deps;
-  try {
-    deps = await import(pathToFileURL(join(storeRoot, SOLVER_MODEL_SHIM)).href);
-  } catch (error) {
-    fail('solver_models_unavailable', `the solver dependency shim did not load: ${String(error?.message ?? error).slice(0, 120)}`);
-  }
-  const { pipeline, env, RawImage } = deps;
-  if (typeof pipeline !== 'function' || !env || typeof RawImage !== 'function') {
-    fail('solver_models_unavailable', 'the solver dependency shim is incomplete');
-  }
-  // Strictly offline: a solve must never fetch. Backends are the default
-  // local onnxruntime the package ships.
-  env.allowRemoteModels = false;
-  env.allowLocalModels = true;
-  env.localModelPath = storeRoot;
-  const entry = {
-    storeRoot, sharp: deps.sharp, RawImage,
-    clip: await pipeline(SOLVER_MODEL_PIN.models.clip.task, SOLVER_MODEL_PIN.models.clip.repo,
-      { dtype: SOLVER_MODEL_PIN.models.clip.dtype, progress_callback: false }),
-    // CAPTCHAAUTOSOLVE1612: the grid route's classifier: the larger one when it is whole (a load that fails leaves it
-    // null and the grid uses `clip`). `clip` itself stays ViT-B/32 for every other reader: the check-kind appearance
-    // veto's thresholds and its 300 ms bound were measured on it.
-    gridClip: solverUpgradePresent(storeRoot)
-      ? await pipeline(SOLVER_MODEL_UPGRADE.clip.task, SOLVER_MODEL_UPGRADE.clip.repo,
-        { dtype: SOLVER_MODEL_UPGRADE.clip.dtype, progress_callback: false }).catch(() => null) : null,
-    owl: await pipeline(SOLVER_MODEL_PIN.models.owl.task, SOLVER_MODEL_PIN.models.owl.repo,
-      { dtype: SOLVER_MODEL_PIN.models.owl.dtype, progress_callback: false }),
-  };
-  loaded.set(stateRoot, entry);
-  return entry;
+const modelKey = (stateRoot, model) => `${stateRoot}\u0000${model}`;
+function clearIdleTimer(key) {
+  const timer = idleTimers.get(key);
+  if (timer !== undefined) clearTimeout(timer);
+  idleTimers.delete(key);
+}
+
+async function disposeEntry(entry) {
+  const pipelines = [entry?.clip, entry?.gridClip, entry?.owl].filter((pipeline, index, all) => pipeline
+    && all.indexOf(pipeline) === index && typeof pipeline.dispose === 'function');
+  await Promise.allSettled(pipelines.map(pipeline => pipeline.dispose()));
+}
+
+async function unloadIfIdle(key) {
+  clearIdleTimer(key);
+  if ((activeUsers.get(key) ?? 0) !== 0) return;
+  const entry = loaded.get(key);
+  if (!entry || disposing.has(key)) return;
+  loaded.delete(key);
+  const operation = disposeEntry(entry);
+  disposing.set(key, operation);
+  try { await operation; }
+  finally { disposing.delete(key); }
+}
+
+function scheduleIdleUnload(key) {
+  clearIdleTimer(key);
+  if (!loaded.has(key) || (activeUsers.get(key) ?? 0) !== 0) return;
+  const timer = setTimeout(() => { void unloadIfIdle(key); }, SOLVER_IDLE_UNLOAD_MS);
+  timer.unref?.();
+  idleTimers.set(key, timer);
+}
+
+export async function loadSolverModels({ stateRoot, model = 'all' } = {}) {
+  if (!['all', 'runtime', 'clip', 'grid', 'owl'].includes(model)) fail('solver_model_invalid', `unknown solver model: ${model}`);
+  const key = modelKey(stateRoot, model);
+  const pendingDispose = disposing.get(key);
+  if (pendingDispose) await pendingDispose;
+  const cached = loaded.get(key);
+  if (cached) { scheduleIdleUnload(key); return cached; }
+  const pending = pendingLoads.get(key);
+  if (pending) return pending;
+  const operation = (async () => {
+    const status = solverModelStatus({ stateRoot });
+    if (!status.available) fail('solver_models_unavailable', `local solver models are unavailable: ${status.reason}`);
+    const storeRoot = status.storeRoot;
+    let deps;
+    try {
+      deps = await import(pathToFileURL(join(storeRoot, SOLVER_MODEL_SHIM)).href);
+    } catch (error) {
+      fail('solver_models_unavailable', `the solver dependency shim did not load: ${String(error?.message ?? error).slice(0, 120)}`);
+    }
+    const { pipeline, env, RawImage } = deps;
+    if (typeof pipeline !== 'function' || !env || typeof RawImage !== 'function') {
+      fail('solver_models_unavailable', 'the solver dependency shim is incomplete');
+    }
+    // Strictly offline: a solve must never fetch. Backends are the default
+    // local onnxruntime the package ships.
+    env.allowRemoteModels = false;
+    env.allowLocalModels = true;
+    env.localModelPath = storeRoot;
+    const entry = { storeRoot, sharp: deps.sharp, RawImage };
+    const create = async (pin, upgrade = false) => pipeline(pin.task, pin.repo,
+      { dtype: pin.dtype, progress_callback: false });
+    if (model === 'all' || model === 'clip') entry.clip = await create(SOLVER_MODEL_PIN.models.clip);
+    if (model === 'all' || model === 'grid') {
+      // CAPTCHAAUTOSOLVE1612: grid alone gets the optional larger classifier;
+      // when absent, its base CLIP is still independent of appearance CLIP.
+      entry.gridClip = solverUpgradePresent(storeRoot)
+        ? await create(SOLVER_MODEL_UPGRADE.clip, true).catch(() => null) : null;
+      if (!entry.gridClip) entry.clip = await create(SOLVER_MODEL_PIN.models.clip);
+    }
+    if (model === 'all' || model === 'owl') entry.owl = await create(SOLVER_MODEL_PIN.models.owl);
+    loaded.set(key, entry);
+    scheduleIdleUnload(key);
+    return entry;
+  })();
+  pendingLoads.set(key, operation);
+  try { return await operation; }
+  finally { pendingLoads.delete(key); }
+}
+
+export function solverModelLoaded({ stateRoot, model = 'clip' } = {}) {
+  return loaded.has(modelKey(stateRoot, model));
+}
+
+// A lease keeps one native pipeline alive across concurrent operations. Once
+// the last lease is released, the ten-minute idle timer starts; a later check
+// reloads the same pinned offline model.
+export async function acquireSolverModels({ stateRoot, model = 'all' } = {}) {
+  const key = modelKey(stateRoot, model);
+  const entry = await loadSolverModels({ stateRoot, model });
+  activeUsers.set(key, (activeUsers.get(key) ?? 0) + 1);
+  clearIdleTimer(key);
+  let released = false;
+  return { entry, release: async () => {
+    if (released) return;
+    released = true;
+    const users = Math.max(0, (activeUsers.get(key) ?? 1) - 1);
+    if (users === 0) activeUsers.delete(key); else activeUsers.set(key, users);
+    scheduleIdleUnload(key);
+  } };
+}
+
+export async function releaseSolverModels({ stateRoot, model = 'all' } = {}) {
+  const key = modelKey(stateRoot, model);
+  if ((activeUsers.get(key) ?? 0) !== 0) return false;
+  await unloadIfIdle(key);
+  return !loaded.has(key);
+}
+
+// Start a model before the bounded solve attempt. Releasing the lease keeps
+// the loaded pipeline warm for the idle window without holding a fake caller.
+export async function warmSolverModel({ stateRoot, model } = {}) {
+  const lease = await acquireSolverModels({ stateRoot, model });
+  await lease.release();
 }
 
 // PNG bytes -> {data, width, height} raw RGBA, the one decode the adapter
@@ -263,20 +349,23 @@ export async function classifyCells({ stateRoot, image, crops, prompts } = {}) {
   if (!Buffer.isBuffer(image) || !Array.isArray(crops) || !prompts?.positive || !prompts?.negative) {
     fail('solver_classify_input_invalid', 'cell classification needs the region capture, crops and prompts');
   }
-  const entry = await loadSolverModels({ stateRoot });
-  const labels = [prompts.positive, prompts.negative];
-  const scores = [];
-  for (const crop of crops) {
-    const raw = await cropRaw(entry, image, crop);
-    const verdict = await (entry.gridClip ?? entry.clip)(raw, labels);
-    const byLabel = Object.fromEntries((verdict ?? []).map(row => [row.label, Number(row.score)]));
-    // CAPTCHAAUTOSOLVE1612: the pipeline answers a softmax over the two prompts at CLIP's logit scale (100). The policy's
-    // threshold is a raw-similarity difference, so each probability goes back to that scale: ln(p) / 100. The pair's
-    // difference is then exactly sim(positive) - sim(negative); a probability difference cleared 0.02 on every tile.
-    const similarity = label => Math.log(Math.min(1, Math.max(1e-12, byLabel[label] ?? 0))) / CLIP_LOGIT_SCALE;
-    scores.push({ positive: similarity(prompts.positive), negative: similarity(prompts.negative) });
-  }
-  return scores;
+  const lease = await acquireSolverModels({ stateRoot, model: 'grid' });
+  try {
+    const { entry } = lease;
+    const labels = [prompts.positive, prompts.negative];
+    const scores = [];
+    for (const crop of crops) {
+      const raw = await cropRaw(entry, image, crop);
+      const verdict = await (entry.gridClip ?? entry.clip)(raw, labels);
+      const byLabel = Object.fromEntries((verdict ?? []).map(row => [row.label, Number(row.score)]));
+      // CAPTCHAAUTOSOLVE1612: the pipeline answers a softmax over the two prompts at CLIP's logit scale (100). The policy's
+      // threshold is a raw-similarity difference, so each probability goes back to that scale: ln(p) / 100. The pair's
+      // difference is then exactly sim(positive) - sim(negative); a probability difference cleared 0.02 on every tile.
+      const similarity = label => Math.log(Math.min(1, Math.max(1e-12, byLabel[label] ?? 0))) / CLIP_LOGIT_SCALE;
+      scores.push({ positive: similarity(prompts.positive), negative: similarity(prompts.negative) });
+    }
+    return scores;
+  } finally { await lease.release(); }
 }
 
 /**
@@ -288,19 +377,22 @@ export async function detectObjects({ stateRoot, image, queries } = {}) {
   if (!Buffer.isBuffer(image) || !Array.isArray(queries) || queries.length < 1 || queries.length > 4) {
     fail('solver_detect_input_invalid', 'detection needs the region capture and one to four queries');
   }
-  const entry = await loadSolverModels({ stateRoot });
-  const meta = await entry.sharp(image).metadata();
-  const raw = await cropRaw(entry, image, { x: 0, y: 0, width: meta.width, height: meta.height });
-  const text = queries.join(' ');
-  const verdict = await entry.owl(raw, text, { threshold: 0.01 });
-  return (verdict ?? []).map(row => ({
-    score: Number(row.score),
-    label: `${row.label ?? ''}`,
-    box: { x: Number(row.box?.xmin), y: Number(row.box?.ymin),
-      width: Number(row.box?.xmax) - Number(row.box?.xmin),
-      height: Number(row.box?.ymax) - Number(row.box?.ymin) },
-  })).filter(row => Number.isFinite(row.box.x) && Number.isFinite(row.box.y)
-    && Number.isFinite(row.box.width) && Number.isFinite(row.box.height) && row.box.width > 0);
+  const lease = await acquireSolverModels({ stateRoot, model: 'owl' });
+  try {
+    const { entry } = lease;
+    const meta = await entry.sharp(image).metadata();
+    const raw = await cropRaw(entry, image, { x: 0, y: 0, width: meta.width, height: meta.height });
+    const text = queries.join(' ');
+    const verdict = await entry.owl(raw, text, { threshold: 0.01 });
+    return (verdict ?? []).map(row => ({
+      score: Number(row.score),
+      label: `${row.label ?? ''}`,
+      box: { x: Number(row.box?.xmin), y: Number(row.box?.ymin),
+        width: Number(row.box?.xmax) - Number(row.box?.xmin),
+        height: Number(row.box?.ymax) - Number(row.box?.ymin) },
+    })).filter(row => Number.isFinite(row.box.x) && Number.isFinite(row.box.y)
+      && Number.isFinite(row.box.width) && Number.isFinite(row.box.height) && row.box.width > 0);
+  } finally { await lease.release(); }
 }
 
 /**
@@ -312,15 +404,18 @@ export async function templateMatchPiece({ stateRoot, image, pieceCrop, searchBa
   if (!Buffer.isBuffer(image) || !pieceCrop || !searchBand) {
     fail('solver_match_input_invalid', 'template matching needs the capture, the piece crop and the search band');
   }
-  const entry = await loadSolverModels({ stateRoot });
-  const { toGrayscale, sobel, matchTemplateX } = await import('./pure/challenge-solver.mjs');
-  const regionRaw = await decodePng(entry, image);
-  const plane = { data: sobel(toGrayscale(regionRaw.data, regionRaw.width, regionRaw.height), regionRaw.width, regionRaw.height),
-    width: regionRaw.width, height: regionRaw.height };
-  const pieceRaw = await cropRaw(entry, image, pieceCrop);
-  const piece = { data: sobel(toGrayscale(pieceRaw.data, pieceRaw.width, pieceRaw.height), pieceRaw.width, pieceRaw.height),
-    width: pieceRaw.width, height: pieceRaw.height };
-  return matchTemplateX({ plane, template: piece, yBand: searchBand });
+  const lease = await acquireSolverModels({ stateRoot, model: 'runtime' });
+  try {
+    const { entry } = lease;
+    const { toGrayscale, sobel, matchTemplateX } = await import('./pure/challenge-solver.mjs');
+    const regionRaw = await decodePng(entry, image);
+    const plane = { data: sobel(toGrayscale(regionRaw.data, regionRaw.width, regionRaw.height), regionRaw.width, regionRaw.height),
+      width: regionRaw.width, height: regionRaw.height };
+    const pieceRaw = await cropRaw(entry, image, pieceCrop);
+    const piece = { data: sobel(toGrayscale(pieceRaw.data, pieceRaw.width, pieceRaw.height), pieceRaw.width, pieceRaw.height),
+      width: pieceRaw.width, height: pieceRaw.height };
+    return matchTemplateX({ plane, template: piece, yBand: searchBand });
+  } finally { await lease.release(); }
 }
 
 // The sha256 of a store file, for the setup tool's manifest and any future

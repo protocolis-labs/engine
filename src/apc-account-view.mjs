@@ -51,7 +51,7 @@ const bounded = (work, ms, setTimer, clearTimer) => new Promise((resolve, reject
  */
 export function createAccountViews({ stateDirectory, viewerExecutable = () => null, resolveDisplay = async () => ({ ok: true, env: {} }),
   consentSetting = () => 'ask', hosted = () => false, kernelPid = null, groupOf, browserOf, pageOf, onControl = () => {}, reread = async () => {}, save = async () => 'none',
-  onRelease = () => {}, journal = () => {}, hooks = {}, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout,
+  onRelease = () => {}, onView = () => {}, journal = () => {}, hooks = {}, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout,
   sessionViewFactory = createSessionView, controlFactory = createViewControl, liveViewFactory = undefined } = {}) {
   const lanes = new Map(); // group -> its lane: one view, one lease, for every identity on that browser
   // The kernel's queue, per group, whether or not a view exists yet: how many page operations are running (one, the
@@ -266,6 +266,7 @@ export function createAccountViews({ stateDirectory, viewerExecutable = () => nu
       }
       if (lane?.settling != null) await lane.settling;
       const opening = laneOf(group);
+      try { onView(request.identityId); } catch { /* activity tracking never blocks a view */ }
       const started = await opening.view.start({ ...(request.personSaidYes === true ? { personSaidYes: true } : {}), ...(request.embedOrigin !== undefined ? { embedOrigin: request.embedOrigin } : {}) });
       // GOOGLESIGNIN1212 finding 4: the set-up receipt is the identity the person opened, recorded only once that opening
       // started (a refused second opening changes nothing).
