@@ -212,8 +212,22 @@ function cleanTidyUndoReply(value, id) {
 }
 
 function cleanDestination(value) {
-  if (!plainObject(value) || !boundedString(value.action) || !boundedString(value.origin)) return null;
+  if (!plainObject(value) || !boundedString(value.action)) return null;
+  const importing = value.importApproval === true;
+  if (!importing && !boundedString(value.origin)) return null;
+  if (importing && value.action !== 'password-import') return null;
   const destination = {};
+  if (importing) {
+    const file = boundedString(value.file, 256), sites = value.sites, existing = value.existing, counts = value.counts;
+    if (!file || !plainObject(counts) || Object.keys(counts).some(key => !['new', 'same', 'different', 'unread', 'noSite', 'noPassword'].includes(key))
+      || Object.values(counts).some(count => !Number.isSafeInteger(count) || count < 0 || count > 1_000_000)
+      || !Array.isArray(sites) || sites.length > 64 || sites.some(site => !boundedString(site, 2048))
+      || !Array.isArray(existing) || existing.length > 128 || existing.some(row => !plainObject(row) || !boundedString(row.title, 256)
+        || !Array.isArray(row.sites) || row.sites.length > 16 || row.sites.some(site => !boundedString(site, 2048)))) return null;
+    destination.importApproval = true; destination.file = file; destination.counts = Object.freeze({ ...counts });
+    destination.sites = Object.freeze([...sites]); destination.existing = Object.freeze(existing.map(row => Object.freeze({ title: row.title, sites: Object.freeze([...row.sites]) })));
+    if (Number.isSafeInteger(value.siteMore) && value.siteMore > 0 && value.siteMore <= 1_000_000) destination.siteMore = value.siteMore;
+  }
   if (value.tidy !== undefined) {
     const tidy = cleanTidy(value.tidy);
     if (tidy === null || value.action !== 'entry-tidy') return null;

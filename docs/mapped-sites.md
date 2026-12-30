@@ -1,8 +1,9 @@
 # Mapped sites: run a pre-mapped site without a browser
 
 A mapped site is a reviewed description of a website's sign-in and of the operations an application needs from it.
-A person installs it once. After that APC signs in with the vault's values by itself, without a browser where the map
-describes the sign-in and through a short browser session where the site needs one (see "A sign-in that needs a browser").
+A person installs it once. After that APC signs in with the vault's values by itself, without a browser
+and without a window. Only a map that names `signIn.browser` itself uses a browser session for it (see "A sign-in that
+needs a browser").
 It keeps the session (cookies and captured tokens) in its own encrypted store and runs the operations by name, with
 requests of its own over the same HTTPS addresses the site uses. The caller never sees a password,
 cookie or token, and APC never contacts an origin the map does not name.
@@ -26,7 +27,7 @@ Every reply has `ok` and a typed `outcome`:
 |---|---|---|
 | `ok`, `signed_in` | done | |
 | `challenge` | a CAPTCHA or bot wall (HTML markers, `cf-mitigated`, or the map's rule). It ends that one request; the next one asks again within the map's ceilings | no (only where a map's rule says `latch: true`) |
-| `mfa` | the site asked for a code or another step; `apc site signin SITE --otp-stdin` continues | yes |
+| `mfa` | the site asked for a code after the password. The reply carries `challenge` (the ask's reference) and, where the page says so, `needsCode.sentTo`. The person continues with `apc site signin SITE --login REF --otp-stdin --challenge REF`; an agent hands the code in with `op: site` (`code`, `challenge`). See [A sign-in with a code step](#a-sign-in-with-a-code-step) | yes (an ask is held for a read; a refused code keeps the ask for one more try, unlatched) |
 | `locked`, `reset`, `terms` | from the map's rules | yes |
 | `credential_refused` | the sign-in was rejected; also lifts when the vault entry is changed | yes |
 | `rate_limited` | HTTP 429 | |
@@ -85,9 +86,23 @@ signIn:
         form: { Username: "{{login.username}}", Password: "{{login.password}}", __RequestVerificationToken: "{{vars.csrf}}" }
       follow: 3
       fail: [{ when: { body: "invalid (user name|password)" }, outcome: credential_refused }]
+      # where the password lands: the code page, or already signed in (a device the site remembers)
+      expect: { status: 200, anyOf: [{ url: { host: login.example.com } }, { url: { host: www.example.com }, cookie: session }] }
+      extract: { csrf: { from: html, input: __RequestVerificationToken, optional: true } }
+    - name: codeForm                        # run only as a retry (below), never on the way down: the form again, a fresh token
+      request: { method: GET, url: "https://login.example.com/Account/Code" }
+      extract: { csrf: { from: html, input: __RequestVerificationToken } }
+    - name: code
+      needs: otp                            # the person supplies it; {otp: vault} is the vault's own one-time-code entry
+      when: { url: { path: /Account/Code } }   # only where the password landed on the code page
+      sentTo: "sent to {{vars.masked}}"     # what the page says, masked as the site shows it (never a whole number)
+      retry: { code_refused: [codeForm] }   # what a person would redo before a second try
+      request: { method: POST, url: "https://login.example.com/Account/Code", form: { Code: "{{otp.code}}", __RequestVerificationToken: "{{secret.csrf}}" } }
+      fail: [{ when: { body: "did not match" }, outcome: code_refused }]
       expect: { status: 200, url: { host: www.example.com }, cookie: session }
 session:
   loginRequired: [{ status: 401 }, { status: 302, location: { host: login.example.com } }]
+  # keepCookies: [device]                  # cookies kept across sessions (a remembered device); deleted by apc site remove
 operations:
   orders.list:
     description: Orders in a date window
@@ -98,8 +113,29 @@ operations:
     limits: { minIntervalSeconds: 300 }
 ```
 
+### From an empty machine to a usable map
+
+A person creates or links the vault login first, then installs the map for that exact login:
+
+```sh
+apc credentials create --type login --origin https://portal.example
+apc site add portal.yaml --login keevault://REF
+apc site allow portal --login keevault://REF
+```
+
+`credential.fields` maps placeholder names to vault field labels. For example,
+`fields: {username: UserName, password: Password}` means `{{login.username}}` releases the vault's `UserName`
+field and `{{login.password}}` releases `Password`; the labels are not necessarily the placeholder names. A capture
+with `secret: true` is referenced as `{{secret.NAME}}`, while an ordinary capture is `{{vars.NAME}}`.
+
+The broker signs in by itself, without a window and without asking, on the saved login's own site: the same registered
+domain over https, or the exact saved address. A map that would send the password anywhere else is refused with
+`destination_not_saved_site`. (With the transfer gate turned off, the map's own `credential.origins` decide instead.) `broker_relay_required` means that a person has set the transfer gate to approval, PIN or a
+reviewer (**Settings → Secret transfers → Transfer gate**); a run without a browser cannot ask, so nothing is sent. Do not
+work around this setting by putting a password in an operation input.
+
 **Placeholders:** `{{login.NAME}}` (vault values; credential origins only, never in a URL), `{{otp.code}}` (a step with
-`needs: otp`), `{{input.NAME}}` (operation inputs, URL-encoded in a URL by default), `{{vars.NAME.path}}` (captured
+`needs: otp` or `needs: {otp: vault}`), `{{input.NAME}}` (operation inputs, URL-encoded in a URL by default), `{{vars.NAME.path}}` (captured
 values), `{{secret.NAME}}` (captured secrets, masked everywhere), `{{pkce.verifier}}`, `{{pkce.challenge}}`,
 `{{random.uuid|hex|state|nonce}}`, `{{now.ms|s|iso}}`. Filters: `| url`, `| form`, `| base64`, `| base64url`, `| json`,
 `| lower`, `| upper`, `| trim`, `| raw`.
@@ -111,10 +147,28 @@ values), `{{secret.NAME}}` (captured secrets, masked everywhere), `{{pkce.verifi
 `header` + `name`, `cookie` + `name` (secret by default), `url` / `location` (+ `query`), `var` + `path`. Add
 `secret: true` to keep a value only in custody, `pattern` to validate it and `optional: true` to allow it to be absent.
 
+**Step names:** every step `name` is 1–64 letters, digits, `_`, `-`, or `.`, beginning with a letter; names are unique.
+Stops report it as `step`, and `set`/`extract` values are available only by their declared names. A step uses one `request` or one `set`, then optional `follow`,
+`fail`, `expect`, `extract`, and `when` (the same tests as `fail`; unmet by the page the step before landed on, the step is passed over). A mutating non-commit request says `prepares: true`; the one final request says
+`commit: true` and uses `readBack` or `confirm`.
+
+**Read-back shape:** always use the same object shape in maps and examples:
+`readBack: {operation: booking.status, expect: {reference: "{{input.reference}}", status: done}}`.
+`expect` is a JSON path-to-value map, not a whole matcher object. `count: {where: {field: value}, is: 1}` counts array
+members; top-level `extract.from: json` can use `where: {field: value}` to select exactly one member. HTML tables use
+the same `where` idea beside `table`; zero or multiple rows refuse rather than choosing the first.
+
 **Tests** (`expect`, `fail[].when`, `session.loginRequired`): `status` (numbers or `"4xx"`), `contentType` (`json`,
 `html`, `text` or a prefix), `header`, `location` / `url` (`origin`, `host`, `path`, `pathPattern`), `cookie`, `noCookie`,
 `json` (path to a value, or `{exists, not, in, pattern, type}`), `body` / `noBody` (patterns). `fail` rules come first
 and name an outcome; then the engine's own rules (429, 5xx, bot walls); then `expect`.
+
+**Files and runtime environment:** `result: {as: bytes}` returns a document; the CLI writes it with `--out FILE` and
+returns its size and sha256. An agent uses the same operation through `downloadPath: "/absolute/output"`; APC writes
+atomically, mode 0600, and never overwrites an existing path. Upload inputs are local absolute paths of `type: file`.
+`NODE_OPTIONS` must not enable an unreviewed loader or preload when running mapped-site commands; an unsafe environment
+is refused before a request. Use the project's normal Node invocation, for example `NODE_OPTIONS= node ...`, when a
+clean mapped-site process is needed.
 
 A map may allow direct requests on the signed-in session with `send: { methods: [GET] }` (`apc site send`): map origins
 only, and a header may name a captured secret.
@@ -187,6 +241,205 @@ only, and a header may name a captured secret.
   combined read may have its own. A combined read that sends nothing (no session, a part's ceiling) does not use up
   its own interval.
 
+## Whole-task operations with steps
+
+An operation may have one `request` (the form used by the examples above) or an ordered `steps` list, never both.
+Steps are still part of `operations`: they use the same site, login, input validation, session, limits, audit, and
+`op: site` front door. A step has these keys:
+
+| Key | Meaning |
+|---|---|
+| `name` | Required short unique name. It appears in a stop's `step`. |
+| `request` | One checked request. Its URL must be on `origins`; it may use `input`, `binding`, `vars`, `secret`, `random`, and `now`. |
+| `set` | Instead of `request`, set captured `vars` from safe templates. A step has either `set` or `request`. |
+| `follow` | `false`, `true`, or a redirect hop count. Redirects remain inside `origins`. |
+| `fail` | Ordered response rules. A matching rule stops with its named outcome. |
+| `when` | The step runs only where the previous step landed (the same tests as `fail`, on that page); otherwise it is passed over. |
+| `expect` | The response must match these tests or the step stops `unexpected_page`. `anyOf` accepts any one of several shapes. |
+| `extract` | Named values to keep in encrypted session custody. See below. |
+| `prepares` | Required `true` on a mutating non-commit request. It may create a draft or hold, so a stop says it is not done. |
+| `commit` | Marks the one final mutating step. At most one step may have it. It must name `readBack`. |
+| `review` | `{fields: [names]}` pauses before the next step and returns only those named fields as information for the agent. |
+| `readBack` | `{operation: READ, expect: JSON_TESTS}`. The named operation must be a single-request read, and `expect` must compare at least one task input such as `{{input.reference}}` or `{{input.amount}}`. A bare status is not proof of this task and is rejected. |
+| `confirm` | `{answer: {json: JSON_TESTS}}` or `{answer: {text: "..."}}` proves the commit from its own JSON/redirected HTML answer when no read-back exists. Text may name a labelled value or table-row text. The answer must match and carry something of this task, such as `{{input.reference}}`, `{{input.amount}}`, or a date input. |
+
+A commit names `readBack` or `confirm` (or both). Proof order is read-back first when present; otherwise the commit answer
+must match `confirm.answer`. Set `follow: true` on a form POST when its confirmation is the page reached by a same-map
+redirect. A successful HTTP status alone never proves the task. The `readBack` object is always
+`{operation: NAME, expect: {path: value}}`; `confirm` is always `{answer: {json: {path: value}}}` or
+`{answer: {text: "..."}}`.
+
+A task has at most 16 steps and at most one commit. A write operation with steps is declared with `kind: write`; a
+read-only stepped operation may omit `kind`. Set `money: true` on a money operation. The existing
+`broker.paymentMode` setting decides its route: `off` (the default) runs it browserlessly; `ask`, `pin`, or `remember`
+returns `needs_browser` before any request and names the ordinary browser-session route, where the existing Relay gate
+works. There is no mapped-site approval field or new approval store. The operation's `input` is shared by every step. A commit is never called done merely because its HTTP response was 2xx: APC runs `readBack` and compares the returned JSON,
+or checks the commit answer against `confirm.answer` when the site has no later read. A missing, changed, or mismatching
+proof returns `unknown` and includes no claim of success.
+
+### Extraction from JSON, forms, selects, and tables
+
+`extract` is a map of safe variable names. A missing non-optional capture stops the task; `optional: true` permits
+absence only. `secret: true` keeps the value in custody and makes it available only as `{{secret.NAME}}`; ordinary
+captures are `{{vars.NAME}}`. `pattern` validates a captured scalar.
+
+```yaml
+extract:
+  csrf: {from: html, input: __RequestVerificationToken, secret: true}
+  bookingId: {from: json, path: confirmationId, secret: true}
+  invoiceId: {from: json, where: {number: "{{input.reference}}"}, path: id}
+  selectedStatus: {from: html, select: status}
+  invoiceRow: {from: html, table: invoices, cell: "B-1007"}
+```
+
+- `from: json` with `path` reads a JSON path. Adding `where: {field: value}` requires the answer to be a list and
+  requires exactly one matching member; zero or two matches is `refused`, never the first row.
+- `from: html` with `input` reads a named form input, including hidden fields. `form` optionally limits it to a named
+  form. No page JavaScript is run.
+- `from: html` with `select` returns the option values and visible labels of a named `<select>`.
+- `from: html` with `table` returns table rows as text; `cell` selects the unique row containing the named cell text.
+  HTML that has no usable server-built form/table data can only be reported as `needs_browser`; APC does not guess by
+  executing scripts.
+
+### Review and continue protocol
+
+The first command is an ordinary site operation request. A review is a hard pause, stored encrypted in the session
+record for that login for ten minutes and consumed once. The caller and reply are value-safe outside the explicitly
+named review fields:
+
+```json
+{"op":"site","site":"example-booking","operation":"book","input":{"reference":"B-1007"}}
+```
+
+```json
+{"ok":true,"site":"example-booking","operation":"book","outcome":"review","decidedBy":"apc","review":{"fields":[{"name":"reference","value":"B-1007"}]},"requests":1}
+```
+
+After the agent receives the review, it sends the exact same input with the one-time continuation and approval:
+
+```json
+{"op":"site","site":"example-booking","operation":"book","input":{"reference":"B-1007"},"continueRun":true}
+```
+
+The reply is `outcome: "ok"` only after the commit and matching read-back. A different input, a second continuation,
+or an expired review is `refused`; no commit is sent. A review is information, not an approval gate. `again` remains the existing
+explicit uncertain-write path and never silently retries.
+
+### Uploads and downloads
+
+A file input is declared as `type: file`, with optional `maxBytes` and `contentTypes`. A request may contain one
+bounded `multipart.file` part and ordinary `multipart.fields`:
+
+```yaml
+input:
+  proofFile: {type: file, maxBytes: 8388608, contentTypes: [application/pdf]}
+request:
+  method: POST
+  url: https://carrier.example/attachments
+  multipart:
+    file: {input: proofFile, field: document, maxBytes: 8388608}
+    fields: {reference: "{{input.reference}}"}
+```
+
+The agent supplies a local absolute path as `proofFile`. APC reads it once, bounds it before sending, uses the file's
+basename unless `multipart.file.filename` says otherwise, and never puts bytes, the path, or the filename in a map
+result or audit. A failed or uncertain commit is `unknown`, never replayed automatically.
+
+For a document read, the agent supplies a separate local absolute `downloadPath` (the equivalent of `--out`). APC
+writes with mode `0600` through an atomic temporary-and-rename operation and refuses if the destination already exists;
+it returns only `{download: {path, size, sha256, contentType}}`, never bytes. A download is therefore not an overwrite
+operation and its digest is the evidence the agent can retain.
+
+### Person gates, money, codes, and browser-required steps
+
+Booking and other commits do not ask a person on every invocation. A `review` is information for the agent and
+`continueRun` proceeds without a repeated human prompt. A money operation is marked `money: true`. With
+`broker.paymentMode: off` (default), the agent runs it under the same one-commit, read-back, and unknown rules as other
+mapped writes. With `ask`, `pin`, or `remember`, it returns `needs_browser` before sending anything and directs the agent
+to the ordinary browser session; the existing Relay/payment mechanism applies there.
+
+### A sign-in with a code step
+
+Many sites ask for a code after the password: one they send to the person's phone or mail, or one an authenticator
+makes. The map says so with a code step (the skeleton above has one); this is what happens, for the person at the
+command line and for an agent using `op: site`.
+
+**The map.** The step that sends `{{otp.code}}` declares `needs: otp`. Its `fail` rules name the site's two answers —
+`code_refused` ("did not match") and `code_expired` ("has expired", "sign-in has ended"); both stop as `mfa` with that
+reason, and neither ever latches by itself. `sentTo` is a short template over what the page says about where the code
+went, masked as the site shows it (`"sent to {{vars.masked}}"`); a whole number there shows nothing. `retry` names the
+steps a person would redo before trying again: after a refused code the form again (a fresh token); after an expired
+one, asking the site for a new code. Those steps are in `steps` like any other and run **only** as retries, never on the
+way down. With `needs: {otp: vault}` the login's own one-time-code entry in the vault (an entry of type `totp-seed`,
+bound to the same site as the login) makes the code as the step is sent, and nobody is asked.
+
+**Where the password lands.** With a device the site remembers, the password lands signed in and there is no code to
+give. So the password step's `expect` accepts both pages (`anyOf`), its captures of the code form are `optional: true`,
+and the code step carries `when: { url: { path: /the/code/page } }`: passed over when the password did not land there.
+`session.keepCookies: [device]` keeps the site's "remember this device" cookie across sessions (encrypted with the
+site's record; `apc site remove` deletes it); tick the site's remember box only if the map says so.
+
+**What APC does.** The sign-in stops at the code step with `mfa`, `reason: code_needed`, a `challenge` (the ask's
+reference, 16 characters or more) and `needsCode: { sentTo }`. The password was sent once and one message went (where
+the site sends them); nothing more is sent until a code comes. The ask stands for ten minutes.
+
+**The person, at the command line:** read the code where the site sent it, then
+
+```
+apc site signin SITE --login REF --otp-stdin --challenge CHALLENGE
+```
+
+and type the code when asked. `CHALLENGE` is on the `mfa` line. Without `--challenge`, the one ask standing is taken as
+the one answered. A read while the ask stands answers `mfa` again with the same `challenge` and sends nothing.
+
+**An agent (`op: site`):** the read comes back `mfa` with `challenge` and `needsCode.sentTo`; tell the person what it
+says and wait for the code. Then send the same command again with two more parameters, `code` and `challenge` (the
+reference from the `mfa` reply). With `operation`, the sign-in continues and the task runs; with no `operation`, the
+sign-in is all:
+
+```
+{ "op": "site", "site": "example", "operation": "orders.list", "input": {...}, "code": "123456", "challenge": "..." }
+{ "op": "site", "site": "example", "code": "123456", "challenge": "..." }
+```
+
+A code without its `challenge` is `invalid_parameters`. Never put a code anywhere else: not in a result, a log,
+History or a message beyond the person it came from.
+
+**What can come back, and what to do:**
+
+| Reply | Meaning | What to do |
+|---|---|---|
+| `mfa`, `code_needed`, `latched: true`, `challenge` | the ask | give the person `needsCode.sentTo`; wait for the code |
+| `mfa`, `code_refused`, `tries: 1`, not latched, same `challenge` | the site did not take the code; the steps in `retry.code_refused` ran | one more try: ask the person to read the code again |
+| `mfa`, `code_refused`, `tries: 2`, `latched: true` | two tries spent: APC stops. A third is not sent, whatever hands it in (sites lock accounts) | a person decides: `apc site clear SITE`, then a new sign-in asks again |
+| `mfa`, `code_needed`, `again: true`, same `challenge` | the code had expired; the steps in `retry.code_expired` ran and the site sent a new code | the person reads the new message; hand it in with the same `challenge` |
+| `mfa`, `code_expired`, not latched | the code had expired and the map names no way to ask again, or the site's challenge ended, or the ask's ten minutes passed | a new sign-in asks again |
+| `mfa`, `code_stale` | the code named another ask: a new challenge began. The reply carries the one standing | use the standing `challenge`, with the code the person has now |
+| `unknown`, `sent: true`, `latched: true` | a request carrying the password or the code may have reached the site and the answer was lost | nothing is sent again by a read; a sign-in of one's own goes on |
+| `refused`, `otp_absent` / `otp_ambiguous` | with `needs: {otp: vault}`: no one-time-code entry for the site, or two | a person adds or names the entry; the next sign-in clears by itself |
+| `signed_in` | done | carry on |
+
+**Left out on purpose:** the phone tap ("tap yes in the app"). A site that only taps cannot be answered here: with
+`needs: otp` the step is for a code a person can read and type.
+
+If a task cannot
+be completed over HTTP because the next action requires page JavaScript, the stop is `needs_browser` with the named
+step/operation; APC does not pretend that a guessed HTTP request succeeded.
+
+### Whole-task stop meanings
+
+Every step reply retains `decidedBy` (`site`, `apc`, or `network`) and, where known, `step`:
+
+| Stop | Meaning |
+|---|---|
+| `review` | Prepared response is held as information; no commit has been sent. Continue with the same input. |
+| `needs_browser` | The site requires a browser action/script not represented by the map. No guessed request was sent. |
+| `unexpected_page` | A response failed `expect`, extraction, or the map's declared shape. |
+| `refused` | APC rejected the map/input/row choice/approval before claiming completion. |
+| `unknown` | A commit may have reached the site, or its read-back is missing/different. Inspect the site before using the guarded `again` path. |
+| `unavailable` / `rate_limited` / `budget` | Network/site ceiling or pacing stopped the run; retry only under the existing limits. |
+| `mfa` / `challenge` | The site requires a code or human/browser challenge; no task completion is claimed. |
+
 ## Letting an agent use it
 
 Off by default. Turn on **Run mapped sites without browser** in the app (`apc`, Settings, APC engine). From then on an
@@ -198,22 +451,91 @@ apc '{"op":"site","site":"example","operation":"orders.list","input":{"from":"20
 
 - It is offered only for sites you installed and logins you allowed. With several possible logins APC asks which one.
 - The agent can still ask for the page itself, with `"page": true`.
-- A site that signs in through a browser gets a short one for the sign-in only. A read is then run and returned. A write
+- A map that names `signIn.browser` gets a browser session for the sign-in only. A read is then run and returned. A write
   is not sent by itself after a sign-in: the agent has to send it again.
-- With the vault's transfer protection on, as it is by default, use a map that signs in through a browser
-  (`signIn.browser`): the vault then fills the site's own form under the same rules as in any other session. Sign-in
-  steps without a browser (`signIn.steps`) are refused with `broker_relay_required` while that protection is on.
-- If APC cannot tell whether a write arrived, the same write is refused with `earlier_attempt_unknown` until somebody has
-  looked and sends it again on purpose.
+- Sign-in steps in a map (`signIn.steps`) are done by the broker, with no window. Only a map that names `signIn.browser`
+  uses a browser for it.
+- If APC cannot tell whether a write arrived, the same write is refused with `earlier_attempt_unknown` on both
+  `apc site run` and the agent route until somebody has looked and sends it again on purpose with `--again`. The guard
+  is held in mapped-site state, so changing from the agent route to the CLI does not bypass it.
 
-## Letting APC learn a read
+## Letting APC learn from visits
 
-Off by default. A person can turn on **Learn site reads from visits** beside the browserless mapped-site switch in the local APC engine settings. Learn site reads from visits. APC remembers which reads a site answers while you or an agent use it, and sends the site a few requests of its own to check them. It keeps your sign-in for those sites, encrypted on this computer, to run them later without a browser. See or delete what it learned: apc site list, apc site remove. It never keeps typed values, cookies, credentials or answer bodies in the learning records.
+Off by default. A person can turn on **Learn from visits** beside the browserless mapped-site switch in the local APC engine
+settings (`apc`, Settings, APC engine). Learn from visits. APC remembers which reads a site answers while you or an agent use it,
+and sends the site a few requests of its own to check them. It also keeps a task it saw you do there as a draft: a draft sends
+nothing by itself and runs only after you have added it. It keeps your sign-in for those sites, encrypted on this computer, to
+run them later without a browser. See or delete what it learned: `apc site list`, `apc site remove`.
 
-The person can inspect learned entries with `apc site list` (they are marked `learned`) and remove them with `apc site remove SITE`. A learned read stays a candidate until independent browser/plain checks agree; it is not offered while it is being proved.
+Reads are checked by requests of APC's own. A learned read stays a candidate until independent browser/plain checks agree; it is
+not offered while it is being proved. A task is different: it is only kept as a draft, for you.
+
+### Letting APC learn a task
+
+A task done once in the browser can be run again without one.
+
+What a person does, from the switch to the repeated task:
+
+1. Turn on **Learn from visits**. Sign in and do the task as always: type the boxes, press the button that sends it, and stay
+   on the page until the site has answered.
+2. Close the page. APC keeps what it saw as a draft, one per task. `apc site drafts` lists them:
+   ```
+   {"ok":true,"drafts":[{"site":"learned-37fd7f61af1de434","login":"keevault://…","operation":"book","state":"ready",
+     "notReadyBecause":[],"inputs":["from","to","date","seats"],
+     "confirmation":"Booked: {{input.from}} to {{input.to}} on {{input.date}}, {{input.seats}} seats"}]}
+   ```
+   `state` is `ready` or `observed`; an observed draft names why in `notReadyBecause` (below). `inputs` are the task's inputs as
+   the page's boxes are named, in the order you met them; `confirmation` is the site's answer with your values as names.
+   On a site whose map is yours the draft stands under that site's name; on any other site under `learned-…`, as listed.
+3. Look before you trust it. `apc site draft SITE --login REF --draft book` shows the draft's steps, its reasons, the map it
+   would become, and what its ok will rest on:
+   ```
+   "proof": {"by":"site_answer","note":"APC takes the site's own answer as proof. It does not look a second time."}
+   ```
+   `by` is `read_back` when APC reads the record back after the write and matches what you typed, or `site_answer` when the
+   site's own answer is the proof. **APC takes the site's answer as proof.** A site that says yes and did nothing is not caught
+   by it; the sentence says so before the install, and every ok reply says which of the two it rests on (`confirmedBy`).
+4. Install it by your word only: `apc site add-draft SITE --login REF --draft book`. It becomes part of the site's map when
+   there is one (the site's sign-in and reads stay), else a map of its own; `--name` gives the operation another name when
+   the site already has one so called. The sign-in you did is learned with the task when it was seen whole, so the task
+   signs in by itself later, also after a sign-out. An observed draft is refused: `task_draft_not_ready`, because …
+5. Run it without a browser, with other values:
+   ```
+   apc site run SITE book --login REF --input '{"from":"Cedar Point","to":"Lakeside","date":"2027-02-03","seats":"4"}'
+   {"ok":true,"outcome":"ok","confirmedBy":"site_answer"}
+   ```
+   Name the inputs as `inputs` says; a wrong name is refused with the right ones beside it (`unknown input "seats": this
+   operation takes from, to, date, packages`). `outcome` is `ok`, a refusal by name (nothing sent), or `unknown`: sent and
+   not answered, never sent twice, run again on purpose with `--again` after somebody has looked.
+
+#### Not ready, because
+
+An observed draft is kept and never installed; `notReadyBecause` says why, and what to do:
+
+| reason | what it means | what to do |
+|---|---|---|
+| `no_observed_commit` | no press was seen that sent the task | press the button that sends it, once |
+| `no_typed_input_in_the_commit` | the send carried nothing you typed | nothing to repeat yet |
+| `form_page_not_observed` | the address of the form that was sent was not seen | do the task from the page it lives on |
+| `body_kind_not_replayable` | the send is neither a form nor JSON | not learnable yet |
+| `file_upload_not_replayable` | the task uploads a file | not learnable yet |
+| `no_confirmation_line` | the page showed no line naming what you typed after the send | stay on the answer page; a task without an answer line is not learnable yet |
+| `confirmation_names_no_input_of_the_commit` | the answer line names nothing the send carried | the line is about something else; not learnable yet |
+| `confirmation_misses_inputs` | the answer line names some of what you typed, not all (`confirmation.missing` says which) | half a proof is none; not learnable until the site's answer covers the value |
+| `input_names_ambiguous` | one typed value under two names, so one box cannot be told from another | teach the task again with a different value in each box |
+| `input_field_unnamed` | a box you typed in has no name on the page | not learnable yet |
+| `field_source_not_observed` | a field of the form was filled by the page, not by you | not learnable yet |
+| `token_source_not_observed` | a token in the send did not come from the form's own hidden inputs | not learnable yet |
+| `acts_on_one_record` | the page has one form per record and the record is not an input | use the row's own box and button, so the record is named |
+| `record_ambiguous` | two rows answered the same words | name the row more precisely when you teach it |
+| `record_name_taken` | the record's name equals a typed box's name | not learnable yet |
+| `sign_in_not_learned` | the sign-in you did was not seen whole: a code, a choice of account, a captcha, two pages, or a password box the vault did not fill | the task needs a sign-in of your own or a map that has one; APC keeps the draft and installs nothing |
 
 ## What is kept, and removing it
 
-A new installation has no maps and no site state. Under `<broker state>/mapped-sites`: the maps you installed, one encrypted
-session record per site and login, and the audit file. `apc site signout SITE` drops a session, `apc site remove SITE` the map or learned records.
-Turning either switch off leaves existing state in place and gives agents the ordinary browser way back.
+A new installation has no maps and no site state. Under `<broker state>/mapped-sites`: the maps you installed, the task drafts,
+one encrypted session record per site and login, and the audit file. `apc site signout SITE` drops a session, `apc site remove SITE`
+the map, its drafts or learned records. A draft keeps the requests as names (`{{input.from}}`), the inputs' names, the answer line and
+the map it would become, sealed on disk; never a typed value, a token or a password, which stay in the session's memory only.
+A single draft cannot be removed alone, and a ready one is consumed when it is installed; on a site whose map is yours, `apc site remove`
+removes the map too. Turning either switch off leaves existing state in place and gives agents the ordinary browser way back.

@@ -50,12 +50,15 @@ function cancelled(signal) {
   return signal?.aborted === true;
 }
 
+const BROWSER_UNAVAILABLE_ERROR = 'No Chrome executable is available. Run apc setup (it downloads the pinned browsers), install Chrome, or configure the engine browser; use apc status --json.';
+
 function output(result, browserMs, browserClosed, { label = null, continuation = null, openForMs = null } = {}) {
   const next = typeof continuation === 'function' ? continuation() : continuation;
   return {
     ok: result.outcome === 'signed_in',
     outcome: result.outcome,
     ...(result.reason ? { reason: result.reason } : {}),
+    ...(result.error ? { error: result.error } : {}),
     ...(result.reasonClass ? { reasonClass: result.reasonClass } : {}),
     browserMs,
     browserClosed,
@@ -198,8 +201,12 @@ export async function runMappedSiteBrowserHandoff({
         : adopted?.ok === true && adopted.outcome === 'signed_in' ? { outcome: 'signed_in' }
           : unclear ?? typedReply(adopted, 'unavailable', 'site_adopt_failed');
     }
-  } catch {
-    result ??= { outcome: 'unavailable', reason: 'browser_crash' };
+  } catch (error) {
+    if (error?.code === 'browser_binary_unavailable') {
+      result ??= { outcome: 'unavailable', reason: 'browser_unavailable', error: BROWSER_UNAVAILABLE_ERROR };
+    } else {
+      result ??= { outcome: 'unavailable', reason: 'browser_crash' };
+    }
   } finally {
     if (closeAttempted && !result?.keepOpen) {
       try {

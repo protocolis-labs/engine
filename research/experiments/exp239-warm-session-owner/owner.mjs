@@ -767,6 +767,15 @@ const stateRoot = path.resolve(process.env.EXP239_STATE_ROOT
   ?? loadEngineSettings().engine.stateRoot ?? engineHome());
 const autoMapRecordingEnabled = loadAutoMapSettings({ env: process.env }).enabled === 'on';
 let autoMapMapper = null;
+// The time of the last act that may have sent. The page an act leaves confirms only the rows that act started, so a
+// session with two tasks gives each its own line, and the close never stamps the last page's words on an earlier task.
+let lastAutoMapActAt = 0;
+// The login the broker's own fill signed in with on a site in this session, for the learning's join at close. The
+// passkey capture's records end by its own fail-closed rule at the first act whose page was not looked at (a fill does
+// not look); the learning asks a simpler thing that outlives them. Noted where the fill ran, never from an agent's word.
+const autoMapSignIns = new Map();
+const autoMapNoteSignIn = (origin, entryId) => { try { const site = typeof siteOfAddress === 'function' ? siteOfAddress(origin) : null; if (typeof site === 'string' && site && typeof entryId === 'string' && entryId) autoMapSignIns.set(site, entryId); } catch { /* nothing noted */ } };
+const autoMapLoginFor = address => { try { const site = typeof siteOfAddress === 'function' ? siteOfAddress(address) : null; return typeof site === 'string' ? autoMapSignIns.get(site) ?? null : null; } catch { return null; } };
 const autoMapInputs = Object.create(null);
 if (autoMapRecordingEnabled) {
   try {
@@ -3733,6 +3742,7 @@ const blindFilledSites = new Set();
 // until its internal beforeWrite hook runs; refusals discard deferred notes.
 const blindFillContext = new AsyncLocalStorage();
 const pendingBlindFills = new Map();
+const pendingSignInBoxes = new Map(); // a sign-in box whose fill waits for a person, by transfer id (names and selectors, never a value)
 function vaultFieldIsSecret({ entryId, field = null, fields } = {}) {
   let entry;
   try { entry = brokerVault?.isOpen ? brokerVault.list().entries.find(row => row.id === entryId) : null; } catch { return true; }
@@ -9508,6 +9518,11 @@ async function supervisedOp(command) {
   // An account's page (identityId) says so too: its step is read in the daemon.
   // (PASSKEYCAPTURE0108: whether this op's page was looked at; an act that was not is reported below)
   let passkeyLooked = false;
+  // signIn makes its own sign-in, whichever path its reply takes. Its own record is its sign-in act before the page
+  // is looked at (the looked-at path never called acted(), so the next page ended it and the owner no longer knew the login).
+  if (command?.op === 'signIn' && typeof passkeyCapture === 'object' && passkeyCapture && Number.isFinite(currentOp()?.arrivedAtMs)) {
+    try { passkeyCapture.ownSignIn({ lane: passkeyLaneOf(command.identityId ?? command.target?.identityId), ownSince: currentOp().arrivedAtMs }); } catch { /* records only */ }
+  }
   if (passkeySteps.replyOp(command) && (command.identityId !== undefined || !kernelLost())
     && currentOp()?.phase !== 'view' && response && typeof response === 'object') {
     const pagerState = PAGER_POST_STATES.get(response);
@@ -10169,7 +10184,10 @@ function respond(socket, payload, correlationId = null, presentation = null) {
   // The history record's row for this command, where it keeps one, with the verdict this reply carries.
   if (typeof historyRecord === 'function' && presentation?.command !== null && typeof presentation?.command === 'object' && !presentation.ingressRefused) {
     try {
-      historyRecord().after(presentation.command, payload, { after: typeof currentTaskStamp === 'function' ? currentTaskStamp()?.url ?? null : null });
+      // A password import's first write call only parks its one Relay request; record the actual one-save import once,
+      // after approval, so History names the requesting agent without a duplicate waiting row.
+      if (!(presentation.command.op === 'brokerImportWrite' && payload?.code === 'broker_import_approval_required'))
+        historyRecord().after(presentation.command, payload, { after: typeof currentTaskStamp === 'function' ? currentTaskStamp()?.url ?? null : null });
       // A row that could not be saved is never silent: the reply says that the history has a gap.
       const unsaved = historyRecord().unsaved();
       if (unsaved !== null && payload !== null && typeof payload === 'object') payload.history = { gap: true, missed: unsaved.missed, since: unsaved.since };
@@ -11896,6 +11914,22 @@ async function handle(command, { brokerPermit = null, searchTyping = false } = {
         const method = { brokerPrivateDiscover: 'discover', brokerPrivateCopy: 'copy', brokerPrivatePaste: 'paste', brokerPrivateFill: 'fill',
           brokerPrivateStore: 'store', brokerTransferComplete: 'complete' }[command.op];
         const done = await privateBroker[method](command);
+        // The sign-in's own boxes, for a task learned on a site with no map of the person's own: which vault field the
+        // broker filled where (a name and a selector, never a value), read again when the sign-in's form is pressed.
+        if (command.op === 'brokerPrivateFill' && ['UserName', 'Password'].includes(command.field) && typeof command.target?.selector === 'string') {
+          if (done?.ok === true) {
+            try { runtime?.autoMapSignInBox?.({ field: command.field, selector: command.target.selector }); } catch { /* a witness only */ }
+          } else if (typeof done?.transferId === 'string' && done.next === 'brokerTransferComplete') {
+            // The fill waits for a person: it is the approval that fills the box (brokerTransferComplete), so its box is kept
+            // for that moment. A new person's first sign-in goes this way (the transfer protection is on by default).
+            pendingSignInBoxes.set(done.transferId, { field: command.field, selector: command.target.selector });
+          }
+        }
+        // The approved transfer filled the box: the sign-in's own box, noted now.
+        if (command.op === 'brokerTransferComplete' && done?.ok === true && typeof command.transferId === 'string' && pendingSignInBoxes.has(command.transferId)) {
+          const box = pendingSignInBoxes.get(command.transferId); pendingSignInBoxes.delete(command.transferId);
+          try { runtime?.autoMapSignInBox?.(box); } catch { /* a witness only */ }
+        }
         // PASSKEYCAPTURE0108: a login's password the broker filled (a private fill, signIn's boxes included) is its own
         // sign-in on that page's site, in that page's lane.
         if (command.op === 'brokerPrivateFill' && done?.ok === true && command.field === 'Password' && typeof command.entryId === 'string'
@@ -11905,6 +11939,7 @@ async function handle(command, { brokerPermit = null, searchTyping = false } = {
           const origin = typeof command.target?.origin === 'string' ? command.target.origin : runtime?.currentAddress?.() ?? null;
           passkeyCapture.noteBrokerSignIn({ lane: passkeyLaneOf(filledOn), origin, entryId: command.entryId,
             docKey: filledOn === undefined ? runtime?.pageRevision?.()?.documentGeneration ?? null : null });
+          if (filledOn === undefined) autoMapNoteSignIn(origin, command.entryId); // a private fill on the session's own page (signIn's boxes included)
         }
         return done;
       } catch (error) {
@@ -12060,6 +12095,7 @@ async function handle(command, { brokerPermit = null, searchTyping = false } = {
                 .map(source => source.entryId))];
               if (logins.length === 1) passkeyCapture.noteBrokerSignIn({ lane: 'page', origin, entryId: logins[0],
                 docKey: runtime?.pageRevision?.()?.documentGeneration ?? null });
+              if (logins.length === 1) autoMapNoteSignIn(origin, logins[0]); // the learning's own note, made where the broker's fill ran
             }
             // SELECTFILL01431: a dropdown whose chosen option the page put back (the read-back's word above: lost or different)
             // is never reported as filled. Read here, after the writes and their read-backs, from what they recorded.
@@ -12279,6 +12315,29 @@ async function handle(command, { brokerPermit = null, searchTyping = false } = {
         if (answered && typeof answered === 'object' && looked) answered[Symbol.for('apc.signIn.seenControls')] = [
           ...[...new Set(looked.flatMap(row => (Array.isArray(row?.facts?.providerControls) ? row.facts.providerControls : [])))].map(phrase => ({ phrase })),
           ...looked.filter(row => row?.main !== true && typeof row?.origin === 'string').map(row => ({ frameOrigin: row.origin }))];
+      }
+    }
+    // P1 import refusals are value-free: import_not_recognised, import_encrypted, import_too_large,
+    // import_plan_changed and broker_import_approval_required never quote the export or a secret.
+    case 'brokerImportPlan':
+    case 'brokerImportWrite': {
+      try {
+        if (brokerVault === null || brokerVault.isOpen !== true) {
+          return { ok: false, code: 'broker_locked', error: 'The broker vault is locked. Unlock it in Protocolis before importing. Nothing was saved.' };
+        }
+        if (typeof ownerHosted === 'boolean' && ownerHosted) {
+          return { ok: false, code: 'broker_import_unavailable', error: 'Password-file import is not available on hosted APC. Nothing was saved.' };
+        }
+        if (loadApcSettings().broker.agentImport === 'off') {
+          return { ok: false, code: 'broker_import_disabled', error: 'Agent password import is off in Broker settings. Import the file in the app, or turn it on there. Nothing was saved.' };
+        }
+        const { runAgentVaultImport } = await import('../../../src/apc-vault-agent-import.mjs');
+        const result = await runAgentVaultImport({ vault: brokerVault, privateBroker, input: command, write: command.op === 'brokerImportWrite' });
+        appendJournalEntry(command.op, { ok: result?.ok === true, code: result?.ok === true ? null : result?.code ?? 'refused', imported: result?.imported ?? null });
+        return result;
+      } catch {
+        appendJournalEntry(command.op, { ok: false, code: 'refused' });
+        return { ok: false, code: 'broker_import_refused', error: 'The password import was refused. Nothing was saved.' };
       }
     }
     case 'brokerUpdateEntry': {
@@ -22542,6 +22601,13 @@ const server = createServer(socket => {
           if (pageOp && replayMode !== 'off' && (recipeRecording || command.replay)
             && (recipeActNeedsWriteWitness(command) || (command.op === 'extract' && Number(command.pages) > 1)
               || (command.then?.op === 'extract' && Number(command.then.pages) > 1) || (command.then === 'extract' && Number(command.pages) > 1))) runtime?.recipeWriteInput?.();
+          // Supply only a page-side form digest before the repeat guard runs. The
+          // form's values never cross the page boundary or enter write evidence.
+          if (pageOp && typeof writeEvidence !== 'undefined' && typeof runtime?.writeFormDigest === 'function'
+            && recipeActNeedsWriteWitness(command) && !Object.isFrozen(command)) {
+            const digest = await runtime.writeFormDigest(command, { deadlineAtMs: opSpare(750) ?? Date.now() + 500 }).catch(() => null);
+            writeEvidence.noteForm?.(command, digest);
+          }
           // A press named for a purchase, repeated within moments of one the page has shown and sent nothing for, waits
           // that moment out: a request the page sends late is then seen before the repeat is judged below.
           if (typeof writeEvidence !== 'undefined' && typeof writeEvidence.pause === 'function') {
@@ -22649,11 +22715,12 @@ const server = createServer(socket => {
             // ordinary presses remain eligible reads. Values are held only in
             // the recorder's private provenance map.
             if (typeof runtime?.autoMapAct === 'function' && pageOp
-              && ['clickPhrase', 'check', 'fill', 'submit', 'press', 'drag', 'search', 'upload', 'refine', 'scroll', 'back', 'forward', 'dismiss', 'dismissConsent', 'advance', 'settle', 'closePopup'].includes(command.op)) {
+              && ['clickPhrase', 'check', 'fill', 'submit', 'press', 'drag', 'search', 'upload', 'refine', 'scroll', 'back', 'forward', 'dismiss', 'dismissConsent', 'advance', 'settle', 'closePopup', 'signIn'].includes(command.op)) {
               const inputs = [];
               if (typeof command.value === 'string') inputs.push({ value: command.value, kind: 'input', name: command.label ?? null });
               if (typeof command.text === 'string') inputs.push({ value: command.text, kind: 'input', name: 'search' });
               runtime.autoMapAct({ kind: command.op === 'submit' ? 'send' : command.op, inputs });
+              lastAutoMapActAt = Date.now();
             }
             // A write's first row is in the history record's file before the write is pressed.
             if (typeof historyRecord === 'function') { try { historyRecord().before(effectiveCommand, currentTaskStamp()?.url ?? null); } catch { /* never holds the act up */ } }
@@ -22663,6 +22730,16 @@ const server = createServer(socket => {
               ? { ok: false, refused: 'rate_limited', retryAfterMs: noticeToken.retryAfterMs }
               : command.op === 'download' && command.url === undefined
                 ? await handle(effectiveCommand) : await supervised(effectiveCommand);
+            // The page a press leaves says what the press did, now: its line is read while that page is the one in view
+            // (bounded; the close reads once more for the last act). Never holds the reply up.
+            if (autoMapRecordingEnabled && pageOp && response?.ok !== false && runtime?.autoMapConfirmation
+              && ['clickPhrase', 'press', 'submit', 'signIn'].includes(command.op)) {
+              try {
+                await runtime.waitForLoad?.({ deadlineAtMs: Date.now() + 1_200 });
+                const shown = await runtime.readVisibleText?.({ deadlineAtMs: Date.now() + 700, frames: false });
+                if (shown?.text) runtime.autoMapConfirmation(shown.text, lastAutoMapActAt || Date.now());
+              } catch { /* the close reads again */ }
+            }
               // PROVIDERKEEP1112 D09 (the Benchmark seat's second finding): the page this op's finish or verify read, kept on
               // the op's root, goes onto the command the reply is recorded with, so the attempt is stamped with that page.
               if (opContext?.[Symbol.for('apc.taskPage')] && immediate && typeof immediate === 'object') immediate[Symbol.for('apc.taskPage')] = opContext[Symbol.for('apc.taskPage')];
@@ -23979,14 +24056,33 @@ async function joinAutoMapAtClose() {
   try {
     const visible = await runtime.readVisibleText?.({ deadlineAtMs: Date.now() + 900, frames: false }).catch?.(() => null);
     runtime.autoMapShownSince?.(0, [], visible?.text ?? null);
+    // The page a session ends on says what a task did as well as the moment of the press does.
+    if (visible?.text) runtime.autoMapConfirmation?.(visible.text, lastAutoMapActAt);
     const address = runtime.currentAddress?.() ?? null;
     if (typeof address !== 'string' || !/^https?:\/\//iu.test(address)) return null;
     const site = typeof siteOfAddress === 'function' ? siteOfAddress(address) : null;
     const principal = readWarmSitePrincipal?.() ?? null;
-    const login = typeof passkeyCapture?.loginForOrigin === 'function' ? passkeyCapture.loginForOrigin(address, 'page') : null;
-    const learnedSite = typeof site === 'string' && /^[a-z0-9][a-z0-9-]{0,62}$/u.test(site) ? site : `learned-${sha256(new URL(address).origin).slice(0, 16)}`;
+    const login = autoMapLoginFor(address) ?? (typeof passkeyCapture?.loginForOrigin === 'function' ? passkeyCapture.loginForOrigin(address, 'page') : null);
+    // The site's name is the name of the map that owns this origin (the person's own map, or one learned before),
+    // so a task learned in the browser is filed where the person's map is and merges into it; a new site is learned-<hash>.
+    let namedSite = null;
+    try {
+      const { createSiteRuntime } = await import('../../../src/apc-mapped-site-runtime.mjs');
+      const offered = createSiteRuntime({ stateDir: autoMapStateDirectory({ env: process.env }), environment }).offer?.(address);
+      if (typeof offered?.site === 'string' && /^[a-z0-9][a-z0-9-]{0,62}$/u.test(offered.site)) namedSite = offered.site;
+    } catch { /* a store that cannot be read names nothing */ }
+    const learnedSite = namedSite ?? (typeof site === 'string' && /^[a-z0-9][a-z0-9-]{0,62}$/u.test(site) ? site : `learned-${sha256(new URL(address).origin).slice(0, 16)}`);
     const joined = await runtime.autoMapJoin({ mapper: autoMapMapper, site: learnedSite, login, sessionId: sessionLabel, input: { ...autoMapInputs },
       signedIn: principal?.signedIn === true, ...(principal?.account ? { accountKey: principal.account } : {}) });
+    // The task the browser did is kept for the person (apc site drafts): never offered, never run, by itself.
+    // One draft per task the session did (a booking and a change of seats are two); the same task seen twice is one.
+    for (const draft of joined?.taskDrafts ?? (joined?.taskDraft?.draft ? [joined.taskDraft.draft] : [])) {
+      if (typeof autoMapMapper.keepTaskDraft !== 'function') break;
+      const kept = autoMapMapper.keepTaskDraft(draft, { site: learnedSite, login });
+      const line = { ok: kept.ok === true, reason: kept.reason ?? null, state: draft.state ?? null, operation: draft.operation ?? null, commit: draft.commit ?? null, notReadyBecause: draft.notReadyBecause ?? [] };
+      appendJournalEntry('autoMap.task', line);
+      process.stderr.write(`autoMap.task ${JSON.stringify(line)}\n`);
+    }
     let result = joined;
     if (joined?.ok === true && joined.run) {
       try {

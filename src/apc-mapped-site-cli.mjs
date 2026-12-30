@@ -1,12 +1,14 @@
 // Mapped sites: `apc site` — install a mapped site and run it without a browser. Every reply is one JSON line.
 // The vault's values are released through the same gates as `apc credentials fill --target http` (the broker's release
 // mode, a site lock, Site binding), for one request URL at a time, and the release is written to the credential audit.
+import { getDomain } from 'tldts';
 import { closeSync, lstatSync, openSync, readFileSync, readSync, writeSync, fsyncSync, appendFileSync } from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 
 import { createSiteRuntime, SiteRuntimeError } from './apc-mapped-site-runtime.mjs';
 import { SiteMapError } from './pure/mapped-site.mjs';
+import { deriveTotpCode, totpEntriesFor, totpSeedFieldOf } from './apc-broker-totp.mjs';
 import { autoMapStateDirectory } from './apc-auto-map-paths.mjs';
 
 export const SITE_USAGE = `
@@ -16,7 +18,13 @@ apc site — mapped sites without a browser
   apc site bind SITE --login REF (--bind NAME=VALUE... | --bind-file FILE.json)   the facts enrolled with a login
   apc site allow SITE --login REF                              let a site use one more of the vault's logins
   apc site list | show SITE | remove SITE
-  apc site signin SITE [--login REF] [--otp-stdin]            sign in without a browser, with the vault's values
+  apc site drafts                                              the tasks APC saw done in the browser, kept for you
+  apc site draft SITE [--login REF] [--draft OPERATION]       one task draft: its steps, its reasons, its map
+  apc site add-draft SITE [--login REF] [--draft OPERATION] [--name OPERATION]
+                                                                make a ready draft part of the site's map (by your word only)
+  apc site signin SITE [--login REF] [--otp-stdin [--challenge REF]]
+                                                                sign in without a browser, with the vault's values; the code on stdin
+                                                                continues the ask it names (or the one ask standing), never another
   apc site run SITE OPERATION [--input JSON | --input-file FILE] [--login REF] [--no-signin] [--out FILE]
   apc site send SITE --url URL [--method GET] [--header 'Name: value']... [--data TEXT] [--login REF]
   apc site status SITE [--login REF] | signout SITE [--login REF]
@@ -64,7 +72,29 @@ async function readMapFile(file) {
 }
 
 /** The vault as the runtime's credential source: opened once per command, only when a sign-in sends a value. */
-export function vaultCredentialSource({ openVault = null, brokerSettings = null, auditDir = null, environment = process.env } = {}) {
+// The windows whose code has already been made in this process, by entry and window (T5): a code is made once per window.
+const otpWindowsUsed = new Set();
+// One rule for both lanes: with fewer than these seconds left in a window, the next window's code is made instead.
+const OTP_WINDOW_EDGE_SECONDS = 5;
+const defaultSleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+// A mapped site's sign-in is the broker's own work, with no window and no added approval, unless a
+// person has set one. A new installation's untouched transfer setting (sobriety, tiered, human) therefore lets the broker
+// sign in by itself, and only on the saved login's own site: the same registered domain over https, or the exact saved
+// origin. Approval, PIN, and a reviewer or person chosen for every transfer stay in force.
+export const untouchedTransferSetting = broker => broker?.transferMode === 'sobriety'
+  && (broker.sobrietyPolicy ?? 'tiered') === 'tiered' && (broker.sobrietyEscalation ?? 'human') === 'human';
+export function loginsOwnSite(savedOrigin, destination) {
+  try {
+    const saved = new URL(savedOrigin), target = new URL(destination);
+    if (saved.origin === target.origin) return true;
+    const domain = getDomain(saved.hostname, { allowPrivateDomains: true });
+    return saved.protocol === 'https:' && target.protocol === 'https:' && domain !== null
+      && domain === getDomain(target.hostname, { allowPrivateDomains: true });
+  } catch { return false; }
+}
+const signInSettings = broker => untouchedTransferSetting(broker) ? { ...broker, transferMode: 'off' } : broker;
+
+export function vaultCredentialSource({ openVault = null, brokerSettings = null, auditDir = null, environment = process.env, clock = Date.now, sleep = defaultSleep } = {}) {
   let vault = null;
   let settings;
   const deps = async () => {
@@ -82,24 +112,51 @@ export function vaultCredentialSource({ openVault = null, brokerSettings = null,
     if (!entry) fail('entry_absent');
     return entry;
   }
+  // The one entry whose code this login may use, under every gate the password goes through (off asks nobody; the entry is
+  // bound to exactly this site). Throws the gate's own name; no code is made here.
+  async function seedFor(login, url) {
+    const { cli, http } = await deps();
+    settings ??= await (brokerSettings ?? (async () => (await import('./apc-settings.mjs')).loadApcSettings().broker))();
+    const gate = cli.releaseModeGate(signInSettings(settings));
+    if (gate && !gate.allowed) fail(gate.error);
+    const unsafe = http.unsafeEnvironment(environment);
+    if (unsafe) fail('environment_unsafe');
+    await entryFor(login, cli); // the login exists and the vault is open
+    const destination = new URL(url);
+    const seeds = totpEntriesFor(vault, destination.origin);
+    if (!seeds.length) fail('otp_absent');
+    if (seeds.length > 1) fail('otp_ambiguous');
+    const seed = seeds[0];
+    const terminal = cli.terminalReleaseGate(signInSettings(settings), seed, destination.origin);
+    if (!terminal.allowed) fail(terminal.error);
+    if (untouchedTransferSetting(settings) && !loginsOwnSite(seed.origin ?? '', destination)) fail('destination_not_saved_site');
+    const allowed = http.httpDestinationGate(seed, destination, settings.siteBinding, 'one-time-code');
+    if (!allowed.allowed) fail(allowed.error);
+    if (!totpSeedFieldOf(seed)) fail('otp_unconfigured');
+    return { seed, destination };
+  }
   return {
+    // The login's revision: its own change, or a change to the one-time-code entries bound to its site (T5: a person adding
+    // the entry clears the latch that said it was missing).
     async describe(login) {
       const { cli } = await deps();
       const entry = await entryFor(login, cli);
-      return { revision: createHash('sha256').update(JSON.stringify({ modifiedAt: entry.modifiedAt, fields: entry.fields.map(field => field.label) })).digest('hex').slice(0, 16) };
+      const seeds = totpEntriesFor(vault, entry.origin ?? null).map(seed => [seed.id, seed.modifiedAt, seed.fields.map(field => field.label)]);
+      return { revision: createHash('sha256').update(JSON.stringify({ modifiedAt: entry.modifiedAt, fields: entry.fields.map(field => field.label), seeds })).digest('hex').slice(0, 16) };
     },
     async release(login, label, url) {
       const { cli, http, releaseBrokerValue } = await deps();
       settings ??= await (brokerSettings ?? (async () => (await import('./apc-settings.mjs')).loadApcSettings().broker))();
-      const gate = cli.releaseModeGate(settings);
+      const gate = cli.releaseModeGate(signInSettings(settings));
       if (gate && !gate.allowed) fail(gate.error);
       const unsafe = http.unsafeEnvironment(environment);
       if (unsafe) fail('environment_unsafe');
       const entry = await entryFor(login, cli);
       if (!entry.fields.some(field => field.label === label)) fail('field_absent');
       const destination = new URL(url);
-      const terminal = cli.terminalReleaseGate(settings, entry, destination.origin);
+      const terminal = cli.terminalReleaseGate(signInSettings(settings), entry, destination.origin);
       if (!terminal.allowed) fail(terminal.error);
+      if (untouchedTransferSetting(settings) && !loginsOwnSite(entry.origin ?? '', destination)) fail('destination_not_saved_site');
       const allowed = http.httpDestinationGate(entry, destination, settings.siteBinding, label);
       if (!allowed.allowed) fail(allowed.error);
       const value = releaseBrokerValue(vault, entry.id, label, { kind: 'endpoint', url: destination.href });
@@ -110,6 +167,39 @@ export function vaultCredentialSource({ openVault = null, brokerSettings = null,
         } catch { /* as the credential CLI: the audit never carries or blocks a value */ }
       }
       return value;
+    },
+    // The login's own one-time code (T5), for exactly this URL: made from the seed entry bound to the same site, under the
+    // gates the password goes through, once per window and never in the last seconds of one. The seed never leaves the
+    // vault object; the code goes back to the runtime for one request and is dropped there.
+    // Whether a code can be made for this login at this URL, without making one: the runtime asks before the first request.
+    async peekOneTimeCode(login, url) {
+      try { await seedFor(login, url); return { ok: true }; } catch (error) { return { ok: false, reason: typeof error?.code === 'string' ? error.code : 'vault_refused' }; }
+    },
+    async oneTimeCode(login, url) {
+      const { seed, destination } = await seedFor(login, url);
+
+      let made = deriveTotpCode(vault, seed, { now: clock() });
+      if (!made.ok) fail(made.reason);
+      const widthMs = made.period * 1000;
+      // A window's code is made once in this process: the next code is the next window's, waited for.
+      while (otpWindowsUsed.has(`${seed.id}:${made.periodStart}`)) {
+        await sleep(Math.max(1, widthMs - (clock() % widthMs) + 50));
+        made = deriveTotpCode(vault, seed, { now: clock() });
+      }
+      // Near a window's end the site may check the code in the next one: wait for it, then make that one's code.
+      if (made.secondsLeft < OTP_WINDOW_EDGE_SECONDS) {
+        await sleep(Math.max(1, made.secondsLeft * 1000 + 50));
+        made = deriveTotpCode(vault, seed, { now: clock() });
+        if (otpWindowsUsed.has(`${seed.id}:${made.periodStart}`)) { await sleep(Math.max(1, widthMs + 50)); made = deriveTotpCode(vault, seed, { now: clock() }); }
+      }
+      otpWindowsUsed.add(`${seed.id}:${made.periodStart}`);
+      if (auditDir) {
+        try {
+          appendFileSync(path.join(auditDir, 'credential-audit.jsonl'), `${JSON.stringify({ time: new Date().toISOString(), action: 'site-signin',
+            ref: login, field: 'one-time-code', target: 'http', origin: destination.origin, outcome: 'derived' })}\n`, { mode: 0o600 });
+        } catch { /* the audit never carries or blocks a value */ }
+      }
+      return made.code;
     },
     close() { try { vault?.lock(); } catch { /* already locked */ } vault = null; },
   };
@@ -210,6 +300,7 @@ export async function runSiteCli(argv, { out = text => process.stdout.write(text
       return reply(runtime.allow(positionals[0], { login: options.login }));
     }
     if (action === 'list') { if (rest.length) usage('apc site list takes no arguments'); return reply(runtime.list()); }
+    if (action === 'drafts') { if (rest.length) usage('apc site drafts takes no arguments'); return reply(runtime.taskDrafts()); }
     if (action === 'serve') {
       const { options: serveOptions, positionals: extra } = parseArgs(rest, ['socket', 'mode']);
       if (!serveOptions.socket || extra.length) usage('apc site serve --socket PATH');
@@ -223,11 +314,13 @@ export async function runSiteCli(argv, { out = text => process.stdout.write(text
       await served.close();
       return 0;
     }
-    const { options, positionals } = parseArgs(rest, ['login', 'input', 'input-file', 'out', 'url', 'method', 'data'], ['otp-stdin', 'no-signin'], ['header']);
+    const { options, positionals } = parseArgs(rest, ['login', 'input', 'input-file', 'out', 'url', 'method', 'data', 'challenge', 'name', 'draft'], ['otp-stdin', 'no-signin', 'again'], ['header']);
     const site = positionals[0];
     if (!site) usage(`apc site ${action} SITE`);
     const login = options.login ?? null;
     if (action === 'show') return reply(runtime.show(site));
+    if (action === 'draft') return reply(runtime.taskDraft(site, { login, draft: options.draft ?? null }));
+    if (action === 'add-draft') return reply(runtime.addTaskDraft(site, { login, draft: options.draft ?? null, name: options.name ?? null }));
     if (action === 'remove') return reply(runtime.remove(site));
     if (action === 'status') return reply(runtime.status(site, { login }));
     if (action === 'signout') return reply(await runtime.signOut(site, { login }));
@@ -238,7 +331,9 @@ export async function runSiteCli(argv, { out = text => process.stdout.write(text
     if (action === 'signin') {
       let otp = null;
       if (options['otp-stdin']) { otp = readOtp(); if (!/^[A-Za-z0-9-]{3,32}$/u.test(otp)) usage('the code on stdin is 3 to 32 letters or digits'); }
-      return reply(await runtime.signIn(site, { login, otp }));
+      const challenge = options.challenge === undefined ? null : String(options.challenge);
+      if (challenge !== null && !/^[A-Za-z0-9_-]{8,64}$/u.test(challenge)) usage('--challenge is the reference the ask gave (8 to 64 letters, digits, - or _)');
+      return reply(await runtime.signIn(site, { login, otp, challenge }));
     }
     if (action === 'run') {
       const operation = positionals[1];
@@ -249,7 +344,20 @@ export async function runSiteCli(argv, { out = text => process.stdout.write(text
         if (options.input !== undefined) input = JSON.parse(options.input);
         if (options['input-file'] !== undefined) input = JSON.parse(readFileSync(path.resolve(options['input-file']), 'utf8'));
       } catch { usage('--input is a JSON object'); }
-      const result = await runtime.run(site, operation, input, { login, autoSignIn: !options['no-signin'] });
+      const preflight = runtime.preflight(site, operation, input, { login });
+      let guard = null;
+      if (preflight.operation.kind === 'write') {
+        guard = runtime.beginAgentWrite(site, preflight.chosen, operation, input, { again: options.again === true });
+        if (guard?.refused) return reply(guard.refused);
+      }
+      let result;
+      try {
+        result = await runtime.run(site, operation, input, { login, autoSignIn: !options['no-signin'], guardWrites: preflight.operation.kind === 'write', again: options.again === true, ...(guard?.guard?.token ? { guardToken: guard.guard.token } : {}) });
+      } catch (error) {
+        if (guard) runtime.settleAgentWrite(guard, { outcome: 'unknown' });
+        throw error;
+      }
+      if (guard) runtime.settleAgentWrite(guard, result);
       if (result.document) {
         const { bytes, ...document } = result.document;
         if (options.out) { writeNewFile(options.out, bytes); return reply({ ...result, document: { ...document, path: path.resolve(options.out) } }); }

@@ -1,8 +1,8 @@
 # Protocolis
 
-**A just-in-time web compiler for AI agents.** On the first visit to a site, Protocolis turns the live page into operations your agent can call. After each action, it checks what changed. No site-specific scripts or recorded walkthroughs required.
+**A just-in-time web compiler for AI agents.** On the first visit to a site, Protocolis turns the live page into operations your agent can call. After each action, it checks what changed. No site-specific scripts or recorded walkthroughs required. A built-in password broker signs your agent in without showing it the password, and a local history keeps what was done.
 
-[Install](#use-the-engine) · [Try it offline](#try-it-offline) · [How it works](#how-it-works) · [Benchmarks](#benchmarks) · [Paper](https://protocolis.co/paper/) · [Licensing](LICENSING.md)
+[Install](#use-the-engine) · [Broker](#the-broker) · [Audit trail](#work-you-can-check) · [Try it offline](#try-it-offline) · [How it works](#how-it-works) · [Benchmarks](#benchmarks) · [Paper](https://protocolis.co/paper/) · [Licensing](LICENSING.md)
 
 [![Two recorded drags from e2. The pawn snaps back after a three-square move to e5 and stays on e4 after a two-square move.](docs/pawn.gif)](https://protocolis.co/media/chess.mp4)
 
@@ -14,7 +14,7 @@ On long tasks in tool mode, Protocolis Adaptive completed **40 of 50** matched r
 
 - **A tool and an agent.** In tool mode, your agent sends operations, such as `apc --session work '{"op":"navigate","url":"https://example.org/","then":"describe"}'`, and Protocolis runs them. In agent mode, `apc drive TASK` runs the task inside the engine, in [Standard or Adaptive](#benchmarks).
 - **Not limited to what it compiles.** When no compiled operation shows what is needed, the model can run its own JavaScript in the page with `eval`: at most 4 KiB of source and 10 seconds a call, answered as plain data. The model makes the choices, so a stronger model gets more from the same engine.
-- **Nothing to update when a site changes.** Protocolis reads the live page on every command and works on kinds of controls (buttons, fields, lists, grids), never on one site's layout. It ships no site-specific scripts or adapters. The optional Portal Mapper starts empty and saves site knowledge only on your computer.
+- **No site scripts to maintain.** In the browser, Protocolis reads the live page on every command and works on kinds of controls (buttons, fields, lists, grids), never on one site's layout. It ships no site-specific scripts or adapters. Site maps are optional, and a map needs an update when the site changes what it describes.
 - **The engine decides whether an action worked.** It compares what the page shows before and after each action and records the result itself: the state changed, nothing changed, or unknown when the evidence is missing. The one exception is Lean, an opt-in fast mode whose answers are marked unverified.
 - **Source-available, not open source.** Protocolis is licensed under [BUSL 1.1](LICENSE). Each published version converts to AGPL-3.0-only after four years.
 
@@ -53,13 +53,51 @@ Once the board is open, the agent can ask for a move using the labels printed on
 2. **Act.** The [grid reader](src/pure/axis-grid.mjs) finds the rows and columns by their labels and spacing. It resolves `e2` and `e4` without a Chess.com adapter.
 3. **Verify.** The [drag operation](src/browser-page-grid.mjs) tracks the piece until the board settles. Protocolis compares its final position with the requested square.
 
+## The Broker
+
+[![The Broker with its demo vault open on the entry IRS · Personal Tax. The password is hidden.](docs/broker.jpg)](docs/broker.jpg)
+
+<sub>The demo vault. The see-through left column is from our own Linux build; in the app you download it is solid.</sub>
+
+Your agent needs to sign in. It does not need your password. The Broker keeps logins, cards, addresses, API keys, passkeys and one-time-code secrets in an encrypted vault on your computer, and fills them into the page itself. Your agent asks for a login by name and gets back what the page shows next, not the password.
+
+- **In your terminal or in a window.** `apc broker` runs the whole vault in your terminal, with no window needed. `apc viewer` and `apc desktop` open the same vault as an app.
+- **Cards too.** At a checkout your agent picks a saved card and address by name and never sees the card number or security code. By default it can pay without asking you. To approve each purchase once, set **Payment details release** to **Ask me once per purchase**.
+- **You set the rules.** Choose who approves the release of a secret: nobody, a review by rules or a model, or you with a PIN. A login can be locked to its own site.
+- **Codes.** On a [mapped site](#sites-it-already-knows), a one-time code can come from your vault, or your agent asks you for the one the site sent.
+- **Bring what you have.** Import from Chrome, Edge, Brave, Firefox, Safari, Bitwarden, 1Password or LastPass. A KeePass or KeePassXC vault opens as it is, and you can export again whenever you like.
+
+To look around first, run `apc viewer` and choose **Demo**.
+
+## Work you can check
+
+An agent that says "done" is not a receipt. For invoices, orders, bookings and filings, you need to know what happened, and when nobody can know, you need to hear that too.
+
+- **Three answers, not one.** Protocolis compares the page before and after each action. The result is confirmed, nothing changed, or unknown. It does not turn a missing answer into a success.
+- **No blind second try.** If a booking or payment on a mapped site is cut off halfway, it is reported as unknown and never sent again by itself. On an ordinary page, a second press in the same session on an order that was already sent and has not changed is held back.
+- **A record for the books.** `apc history` lists what your agents opened, clicked, filled in, sent, uploaded and downloaded, with the time, the site and how it ended. Export it as a web page, a spreadsheet or JSON lines.
+- **Edits show.** `apc history check` tells you whether a record was changed after it was written or a file is missing. Someone who controls the whole computer could still rewrite all of it, so keep an export elsewhere if you need one that cannot change.
+- **Nothing secret in it.** Passwords, card numbers, codes and typed text are not stored in the history.
+
+## Sites it already knows
+
+A first visit needs a browser. The hundredth lookup shouldn't.
+
+- **Mapped sites.** Install a map of a site once, and your agent runs its lookups, downloads and whole tasks, such as a booking, without clicking through the pages. The Broker signs in from your vault by itself, with no window to open. Unless you turn the vault's protection off, it does that only on the login's own site. It keeps to the limits in the map and contacts only the addresses the map names. [How to write a map](docs/mapped-sites.md).
+- **Auto-mapping.** With learning turned on, Protocolis notices which lookups a site answers while your agent works and checks each one. What passes can then run without a browser, once mapped sites are turned on.
+- **Show it once.** Do a task once in the browser, such as a booking, and Protocolis keeps it as a draft: the form, the sign-in and the line the site shows when it worked. Add it with `apc site add-draft`, and, with mapped sites turned on, your agent can do it again with other values, without a browser. If anything was unclear, the draft says what is missing and is not offered.
+
+For your agents, both are off until you turn them on under **Settings, Engine and speed**. `apc site list` shows what is installed or learned, and `apc site remove` deletes it.
+
 ## Where this matters
 
 Your agent submits an invoice on a supplier portal it’s never seen. The page goes blank. **Did the invoice go through? Is it safe to try again?**
 
 Have the agent look for a submitted record with the right invoice ID. If it can’t find one, it can flag the invoice for review before risking a duplicate.
 
-The Broker keeps credentials out of the model’s context. The optional Portal Mapper starts empty and saves site knowledge locally for repeat visits.
+- **Finance.** Send invoices, fetch statements and tax documents, and keep a dated record of each step.
+- **Commerce.** Place orders and check their status, with the card number out of the model’s sight and a guard against ordering twice.
+- **Operations.** Look up shipments, bookings and documents on portals that have no API, again and again. Once a site is mapped, most of that needs no browser.
 
 ## Use the engine
 
@@ -78,13 +116,14 @@ Once the CLI is installed, run `apc --accept-terms` to review the [license](LICE
 | --- | --- |
 | `apc broker` | The Broker in your terminal |
 | `apc viewer` | A local web interface at the URL printed by the command |
+| `apc desktop` | The same in a window of its own (Windows x64, Linux x64, Apple silicon) |
 | `apc history` | What your agent did: list, show, export and check |
 
 History shows what your agent did: the pages it opened, what it clicked, filled in, uploaded or downloaded, and its sign-ins, with the time, the site and whether it worked. Looking around, such as reading or scrolling a page, is not listed. If more than one agent works for you, it shows which program did what, by the name the program gives itself. Open it in the app or run `apc history`. You can filter it, export it as a web page or a spreadsheet, and run `apc history check` to see whether a record was edited or a file is missing. It stays on your computer. What you or the agent typed is not stored, and neither are passwords, card numbers or codes. [How it works and what the check can show](APC_CLI.md#action-history).
 
-Already have your passwords somewhere else? Open **Vaults** in the app, choose **Import passwords** and pick the file you exported from Chrome, Edge, Brave, Firefox, Safari, Bitwarden, 1Password or LastPass. You see what is new, what you already have and what differs before anything is saved. Nothing you have is overwritten: if a password differs, both are kept and the new one is marked. Only you can import; agents have no command for it. Passkeys stay where they are. Afterwards, delete the exported file, because it holds your passwords in plain text. A KeePass or KeePassXC vault needs no import and opens as it is.
+Already have your passwords somewhere else? Open **Vaults** in the app, choose **Import passwords** and pick the file you exported from Chrome, Edge, Brave, Firefox, Safari, Bitwarden, 1Password or LastPass. You see what is new, what you already have and what differs before anything is saved. Nothing you have is overwritten: if a password differs, both are kept and the new one is marked. Your agent can prepare the import for you: it names the file, never sees a password, and nothing is saved until you approve it with your PIN. (If you turned the vault's transfer protection off, nobody is asked.) Passkeys stay where they are. Afterwards, delete the exported file, because it holds your passwords in plain text. A KeePass or KeePassXC vault needs no import and opens as it is.
 
-The browser interface comes with the engine. The desktop app is optional. The failure log is on by default and local only. It records classes and masked sites, with no page or typed text. Run `apc failures off` to disable it.
+The browser interface and the desktop app come with the npm package. The failure log is on by default and local only. It records classes and masked sites, with no page or typed text. Run `apc failures off` to disable it.
 
 ### Use it from an MCP client
 

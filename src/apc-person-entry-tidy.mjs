@@ -380,6 +380,7 @@ export function tidyRelayHandlers(tidy, transfers, { onApprove = () => {} } = {}
     list: options => merged(transfers.relayList(), options),
     listen: options => merged(transfers.relayListen(), options),
     approve: command => { onApprove(); return tidy.has(command.transferId) ? tidy.relayApprove(command) : transfers.relayApprove(command); },
+    decline: command => tidy.has(command.transferId) ? tidy.relayDecline(command) : transfers.relayDecline(command),
     tidy: { decline: command => tidy.relayDecline(command), history: () => tidy.relayHistory(), undo: id => tidy.relayUndo(id) },
   };
 }

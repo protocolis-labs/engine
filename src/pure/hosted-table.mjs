@@ -82,6 +82,7 @@ export const HOSTED_SETTINGS = Object.freeze({
     addressSave: 'off', // SAFETY: off, present
     passkeyCapture: 'on-request', // SAFETY: present, never automatic
     paymentSiteCheck: 'on', // AGENTPAYS01431: hosted keeps every site refusal (and the legacy wallet rule)
+    agentImport: null, // a password-file import requires the person's local vault and Relay PIN; hosted has neither
   }),
   siteAccounts: Object.freeze([]), // SAFETY: none
   // F1 (a reviewer 1 Dec): recording and replay are off on hosted; a record cannot turn them on, replay.json is not read.
@@ -103,7 +104,7 @@ const REFUSED = ['settings', 'session', 'taskContract', 'sessions', 'close', 're
   'profile', 'brokerAttach', 'brokerUnlock', 'brokerSignup', 'brokerCompleteSignup', 'brokerRemoveEntry', 'brokerPersonalRef',
   'brokerPersonalFill', 'brokerTransferOpen', 'brokerTransferClose', 'brokerTransferRelease', 'brokerPrivateDiscover',
   'brokerPrivateCopy', 'brokerPrivatePaste', 'brokerPrivateFill', 'brokerPrivateStore', 'brokerTransferComplete', 'brokerUpdateEntry',
-  'brokerUpdateField', 'brokerAudit', 'brokerByTitle', 'brokerConfirm', 'brokerOAuthSetup', 'brokerOAuthRef', 'sessionAuth',
+  'brokerUpdateField', 'brokerImportPlan', 'brokerImportWrite', 'brokerAudit', 'brokerByTitle', 'brokerConfirm', 'brokerOAuthSetup', 'brokerOAuthRef', 'sessionAuth',
   'brokerMarkVerified', 'brokerHeadlessLogin', 'brokerLock', 'brokerList', 'brokerPasskey', 'brokerCreateEntry',
   'brokerAddField', 'brokerSaveAddress', 'brokerProposeEntryTidy', 'siteAdopt',
   'compact', // release A (0.10.14.1): publishes automatic recordings; recording and replay are off hosted (F1)

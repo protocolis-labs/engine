@@ -1428,7 +1428,16 @@ export async function captureImage({ page, protocolPage = page, words = '', pick
     const mouse = page?.mouse ?? protocolPage?.mouse ?? null;
     if (!mouse) return refusal(`"${name}" is not wholly in view: scroll to it first`, { inView: false });
     const before = now.element.box, scrollBefore = now.scroll;
-    for (let turn = 0; turn < 2 && !inView(now.element.box, now.view, now.element.clip) && Date.now() + 400 < deadlineAtMs; turn += 1) {
+    // X3 (1.0.26): one wheel event moves a page at most about its view's height, however much is asked of it (Firefox:
+    // 769 px of 2 032 at a height of 819), so the turns go on while each moves the image nearer and the deadline
+    // allows, and stop at the first that moves it no nearer (the document's end, or a cut no wheel uncovers). Two
+    // fixed turns reached a picture 1 600 px down only from a view higher than about 870 px (20 of 20 runs on each
+    // release: above it always, below it never). Sixty-four turns bound a page that keeps its image receding. A page
+    // just navigated to can swallow a whole first wheel, so one turn that moves nothing is tried again; the second
+    // in a row that moves the image no nearer ends the turns.
+    const outside = (b, v) => Math.max(0, -b.y, b.y + b.height - v.height, -b.x, b.x + b.width - v.width);
+    let nearest = outside(before, now.view), still = 0;
+    for (let turn = 0; turn < 64 && !inView(now.element.box, now.view, now.element.clip) && Date.now() + 400 < deadlineAtMs; turn += 1) {
       const { box } = now.element, { view } = now;
       const rect = now.element.scroller ?? { x: 0, y: 0, width: view.width, height: view.height };
       if (!(rect.width > 8 && rect.height > 8)) return refusal(`"${name}" is inside a panel that is not in view: scroll to it first`, { inView: false, ...(scrolledSeen ? { scrolled: true } : {}) });
@@ -1443,6 +1452,7 @@ export async function captureImage({ page, protocolPage = page, words = '', pick
       const dx = box.width > rect.width - 16 ? box.x - rect.x - 8 : box.x + box.width / 2 - (rect.x + rect.width / 2);
       const sideways = !(box.x >= rect.x - 1 && box.x + box.width <= rect.x + rect.width + 1);
       const wheelX = sideways && Math.abs(dx) >= 2 ? Math.round(dx) : 0, wheelY = Math.abs(dy) >= 2 ? Math.round(dy) : 0;
+      const turnAt = Date.now();
       // Nothing left to turn (an image taller than the view already at its top; a cut no wheel uncovers): no input.
       if (wheelX === 0 && wheelY === 0) break;
       wheeled = true;
@@ -1473,9 +1483,11 @@ export async function captureImage({ page, protocolPage = page, words = '', pick
       }
       if (!rested) return refusal(`"${name}": the page kept moving while it was brought into view`, { scrolled: true });
       now = settled;
+      const reached = outside(now.element.box, now.view);
+      if (reached < nearest) { nearest = reached; still = 0; } else if (++still >= 2) break;
     }
     scrolled = scrolledSeen || !sameBox(before, now.element.box) || Math.abs(now.scroll.x - scrollBefore.x) >= 0.5 || Math.abs(now.scroll.y - scrollBefore.y) >= 0.5;
-    if (!inView(now.element.box, now.view, now.element.clip)) return refusal(`"${name}" does not fit in the view`, { inView: false, ...(scrolled ? { scrolled: true } : {}) });
+    if (!inView(now.element.box, now.view, now.element.clip)) { return refusal(`"${name}" does not fit in the view`, { inView: false, ...(scrolled ? { scrolled: true } : {}) }); }
   }
   const said = scrolled ? { scrolled: true } : {};
   // Ready: an img is pictured only once the page has its whole file and has decoded it — a pending, progressive or

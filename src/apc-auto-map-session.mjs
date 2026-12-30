@@ -17,6 +17,7 @@ export function collectAutoMapRun({ mapper, recorder, site, login, sessionId = n
     const checkOperation = accountRow ? { input: {}, request: { method: accountRow.method, url: accountRow.url }, expect: { status: accountRow.body?.status ?? 200 }, result: { as: 'json' } } : null;
     const requests = source.filter(row => row.decision === null && typeof row.url === 'string').map(row => ({
       method: row.method, url: row.url, startedAt: row.startedAt, cause: row.initiator === 'page_load' ? 'page_load' : row.actSerial ? 'act' : 'page_read', shown: row.body?.shown !== false, seen: row.body?.shown === true,
+      ...(row.form ? { form: row.form } : {}), ...(row.bodyMeta ? { bodyMeta: row.bodyMeta } : {}), ...(row.redirectedFrom ? { redirectedFrom: row.redirectedFrom } : {}), ...(row.body?.confirmationText ? { confirmationText: row.body.confirmationText } : {}), ...(row.body?.taskEvidence ? { taskEvidence: row.body.taskEvidence } : {}),
       headers: Object.fromEntries(Object.entries(row.headers ?? {}).filter(([name]) => !/^(?:cookie|authorization|proxy-authorization|x-csrf|.*token.*)$/iu.test(name)).map(([name, value]) => [name, value]).concat(Object.entries(row.provenance ?? {}).filter(([name, source]) => source?.kind === 'captured' && /token|authorization|cookie|csrf/iu.test(name)).map(([name, source]) => [name, { value: `{{secret.${source.name}}}`, source: { kind: 'captured', name: source.name } }]))), headerSources: Object.fromEntries(Object.entries(row.provenance ?? {}).filter(([name, source]) => source?.kind === 'captured' && /token|authorization|cookie|csrf/iu.test(name)).map(([name, source]) => [name, source])), response: { status: row.body?.status ?? 200, contentType: row.body?.contentType ?? 'application/json', ...(row.body?.shape ? { jsonShape: row.body.shape } : {}) },
     }));
     const discoveredCheck = sessionCheck ?? (checkOperation ? { bindingName: 'account', accountPath, operation: checkOperation } : null);
@@ -28,6 +29,8 @@ export function collectAutoMapRun({ mapper, recorder, site, login, sessionId = n
     });
     const resolvedSecrets = [...new Map([...secretSources, ...discoveredSecrets].map(item => [item.name, item])).values()];
     const run = { site, login, ...(sessionId ? { sessionId } : {}), input: inputs, requests, ...(discoveredCheck ? { sessionCheck: discoveredCheck } : {}), secretSources: resolvedSecrets, signedIn: signedIn || Boolean(login), ...(accountKey || accountValue ? { accountKey: accountValue !== null && accountValue !== undefined ? String(accountValue) : accountKey } : {}) };
-    return { ...mapper.recordRun(run), run };
+    // The task's rows ride beside the read mapper's run: sending requests included, sign-in rows left out by the recorder.
+    const taskRequests = typeof recorder.snapshotForTask === 'function' ? recorder.snapshotForTask() : [];
+    return { ...mapper.recordRun(run), run, taskRequests };
   } catch { return { ok: false, reason: 'recorder_join_failed' }; }
 }

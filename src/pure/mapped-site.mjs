@@ -15,9 +15,13 @@ export const OUTCOMES = Object.freeze(['ok', 'signed_in', 'challenge', 'mfa', 'l
 // passes, and says nothing about the login): it ends that one request, and
 // the next one may ask again within the ceilings the map already has. A rule may still latch one it names (`latch: true`).
 export const LATCHED_OUTCOMES = Object.freeze(['mfa', 'locked', 'reset', 'terms', 'credential_refused']);
-// Outcomes a fail rule may name.
+// Outcomes a fail rule may name. `code_refused` and `code_expired` are the sign-in's code step's own (T5): the site did not
+// take the code. They never latch and never send the password again; APC answers `mfa` with that reason, keeps the challenge
+// for one more try, and at two tries stops. A rule may name them on a step that declares needs: otp, nowhere else.
 export const RULE_OUTCOMES = Object.freeze(['challenge', 'mfa', 'locked', 'reset', 'terms', 'credential_refused', 'rate_limited',
-  'unavailable', 'unexpected_page', 'login_required', 'refused', 'not_found']);
+  'unavailable', 'unexpected_page', 'login_required', 'refused', 'not_found', 'code_refused', 'code_expired']);
+export const CODE_OUTCOMES = Object.freeze(['code_refused', 'code_expired']);
+const COOKIE_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,128}$/u;
 const METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE']);
 const SITE_RE = /^[a-z0-9][a-z0-9-]{0,62}$/u;
 const NAME_RE = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/u;
@@ -384,7 +388,7 @@ export function unmet(matcher, view, render = value => value) {
 
 // --------------------------------------------------------------------------------------------- requests and steps
 function checkRequest(value, where, { allowed, origins }) {
-  onlyKeys(value, ['method', 'url', 'query', 'headers', 'form', 'json', 'jsonFrom', 'jsonSet', 'body', 'contentType'], where);
+  onlyKeys(value, ['method', 'url', 'query', 'headers', 'form', 'json', 'jsonFrom', 'jsonSet', 'body', 'multipart', 'contentType'], where);
   const method = String(value.method ?? 'GET').toUpperCase();
   if (!METHODS.has(method)) bad(`${where}.method`, `is one of ${[...METHODS].join(', ')}`);
   const roots = new Set(templateRoots(value.url, `${where}.url`, allowed));
@@ -417,7 +421,7 @@ function checkRequest(value, where, { allowed, origins }) {
       out.headers[name.toLowerCase()] = String(item);
     }
   }
-  const bodies = ['form', 'json', 'jsonFrom', 'body'].filter(key => value[key] !== undefined);
+  const bodies = ['form', 'json', 'jsonFrom', 'body', 'multipart'].filter(key => value[key] !== undefined);
   if (bodies.length > 1) bad(where, 'takes one of form, json, jsonFrom or body');
   if (bodies.length && ['GET', 'HEAD'].includes(method)) bad(where, `${method} sends no body`);
   if (value.form !== undefined) {
@@ -444,6 +448,19 @@ function checkRequest(value, where, { allowed, origins }) {
     for (const root of templateRoots(value.body, `${where}.body`, allowed)) roots.add(root);
     out.body = value.body;
   }
+  if (value.multipart !== undefined) {
+    if (!isObject(value.multipart) || !isObject(value.multipart.file)) bad(`${where}.multipart`, 'names one file and optional fields');
+    onlyKeys(value.multipart, ['file', 'fields'], `${where}.multipart`); onlyKeys(value.multipart.file, ['input', 'field', 'maxBytes', 'contentTypes', 'filename'], `${where}.multipart.file`);
+    const file = value.multipart.file;
+    if (typeof file.input !== 'string' || !VAR_RE.test(file.input)) bad(`${where}.multipart.file.input`, 'names a file input');
+    if (typeof file.field !== 'string' || !/^[A-Za-z0-9_.-]{1,80}$/u.test(file.field)) bad(`${where}.multipart.file.field`, 'is a field name');
+    if (file.maxBytes !== undefined && (!Number.isInteger(file.maxBytes) || file.maxBytes < 1 || file.maxBytes > 64_000_000)) bad(`${where}.multipart.file.maxBytes`, 'is 1 to 64000000');
+    if (file.contentTypes !== undefined && (!Array.isArray(file.contentTypes) || !file.contentTypes.length || file.contentTypes.some(item => typeof item !== 'string'))) bad(`${where}.multipart.file.contentTypes`, 'lists media types');
+    const fields = value.multipart.fields ?? {};
+    if (!isObject(fields)) bad(`${where}.multipart.fields`, 'maps field names to templates');
+    for (const [name, item] of Object.entries(fields)) for (const root of templateRoots(String(item), `${where}.multipart.fields.${name}`, allowed)) roots.add(root);
+    out.multipart = { file: { input: file.input, field: file.field, ...(file.maxBytes ? { maxBytes: file.maxBytes } : {}), ...(file.contentTypes ? { contentTypes: file.contentTypes } : {}), ...(file.filename ? { filename: String(file.filename) } : {}) }, fields: Object.fromEntries(Object.entries(fields).map(([name, item]) => [name, String(item)])) };
+  }
   if (value.contentType !== undefined) {
     if (typeof value.contentType !== 'string' || !/^[\x20-\x7e]{1,128}$/u.test(value.contentType)) bad(`${where}.contentType`, 'is a media type');
     out.contentType = value.contentType;
@@ -458,7 +475,7 @@ function checkExtract(value, where) {
   for (const [name, spec] of Object.entries(value)) {
     const at = `${where}.${name}`;
     if (!VAR_RE.test(name)) bad(at, 'a capture name is a plain identifier');
-    onlyKeys(spec, ['from', 'regex', 'group', 'parse', 'path', 'input', 'name', 'query', 'pattern', 'ignoreCase', 'secret', 'optional'], at);
+    onlyKeys(spec, ['from', 'regex', 'group', 'parse', 'path', 'input', 'name', 'query', 'pattern', 'ignoreCase', 'secret', 'optional', 'where', 'form', 'select', 'table', 'cell', 'action', 'button', 'fields'], at);
     if (!EXTRACT_FROM.includes(spec.from)) bad(`${at}.from`, `is one of ${EXTRACT_FROM.join(', ')}`);
     const item = { from: spec.from, secret: spec.secret === true, optional: spec.optional === true };
     if (spec.from === 'body') { checkRegex(spec.regex, `${at}.regex`); item.regex = spec.regex; }
@@ -471,16 +488,32 @@ function checkExtract(value, where) {
       if (spec.path === undefined) bad(`${at}.path`, 'from: var needs a path (NAME or NAME.field)');
     }
     if (spec.from === 'html') {
-      if (typeof spec.input !== 'string' || !spec.input) bad(`${at}.input`, 'from: html names a form input');
-      item.input = spec.input;
-    } else if (spec.input !== undefined) bad(`${at}.input`, 'belongs to from: html');
+      if (spec.input !== undefined && (typeof spec.input !== 'string' || !spec.input)) bad(`${at}.input`, 'from: html names a form input');
+      if (spec.input !== undefined) item.input = spec.input;
+      for (const key of ['form', 'select', 'table', 'cell', 'action', 'button']) {
+        if (spec[key] !== undefined && (typeof spec[key] !== 'string' || !spec[key])) bad(`${at}.${key}`, 'is a selector name');
+        if (spec[key] !== undefined) item[key] = spec[key];
+      }
+      if (spec.fields !== undefined) { // the form's own input must hold each given value: a hidden record number tells rows apart
+        if (!isObject(spec.fields) || Object.values(spec.fields).some(value => typeof value !== 'string' || !value)) bad(`${at}.fields`, 'maps input names to values');
+        item.fields = spec.fields;
+      }
+      if (spec.input === undefined && spec.select === undefined && spec.table === undefined) bad(`${at}`, 'from: html names an input, select or table');
+    } else if (spec.input !== undefined || spec.form !== undefined || spec.select !== undefined || spec.table !== undefined || spec.cell !== undefined || spec.action !== undefined || spec.button !== undefined || spec.fields !== undefined) bad(`${at}`, 'HTML selectors belong to from: html');
     if (['header', 'cookie'].includes(spec.from)) {
       if (typeof spec.name !== 'string' || !spec.name) bad(`${at}.name`, `from: ${spec.from} needs a name`);
       item.name = spec.from === 'header' ? spec.name.toLowerCase() : spec.name;
       if (spec.from === 'cookie' && spec.secret === undefined) item.secret = true;
     } else if (spec.name !== undefined) bad(`${at}.name`, 'belongs to from: header or cookie');
+    if (spec.where !== undefined) {
+      if (!['json', 'html'].includes(spec.from) || !isObject(spec.where) || Object.keys(spec.where).length !== 1) bad(`${at}.where`, 'is one field/value selector beside from: json or an HTML table');
+      const [field, expected] = Object.entries(spec.where)[0];
+      if (spec.from === 'json') parsePath(field, `${at}.where`);
+      if (isObject(expected) || Array.isArray(expected) || typeof field !== 'string' || !field) bad(`${at}.where`, 'uses a scalar field/value');
+      item.where = { [field]: expected };
+    }
     if (spec.query !== undefined) {
-      if (!['url', 'location'].includes(spec.from)) bad(`${at}.query`, 'belongs to from: url or location');
+      if (!['url', 'location'].includes(spec.from)) bad(`${at}.query`, 'belongs to url or location');
       if (typeof spec.query !== 'string' || !spec.query) bad(`${at}.query`, 'names a query parameter');
       item.query = spec.query;
     }
@@ -494,10 +527,41 @@ function checkExtract(value, where) {
   return out;
 }
 function checkStep(value, where, context) {
-  onlyKeys(value, ['name', 'request', 'follow', 'fail', 'expect', 'extract', 'set', 'needs'], where);
+  onlyKeys(value, ['name', 'request', 'follow', 'fail', 'expect', 'extract', 'set', 'needs', 'sentTo', 'retry', 'when'], where);
   if (typeof value.name !== 'string' || !NAME_RE.test(value.name)) bad(`${where}.name`, 'is a short name');
   const step = { name: value.name };
-  if (value.needs !== undefined) { if (value.needs !== 'otp') bad(`${where}.needs`, 'is otp'); step.needs = 'otp'; }
+  // A step that happens only where the step before it landed (a code step on a site that skips it for a device it
+  // remembers): checked against the previous step's page as the step is reached; unmet, the step is passed over.
+  if (value.when !== undefined) step.when = checkMatcher(value.when, `${where}.when`);
+  // The code step (T5). needs: 'otp' (or {otp: 'person'}): the person is asked through the sign-in code lane. needs: {otp: 'vault'}:
+  // the login's own one-time-code entry in the vault makes the code as it is sent, and nobody is asked.
+  if (value.needs !== undefined) {
+    const form = value.needs === 'otp' ? { otp: 'person' } : value.needs;
+    if (!isObject(form) || Object.keys(form).length !== 1 || !['person', 'vault'].includes(form.otp)) bad(`${where}.needs`, "is otp, or {otp: 'person'} or {otp: 'vault'}");
+    step.needs = 'otp';
+    if (form.otp === 'vault') step.codeFrom = 'vault';
+  }
+  // What the page says about where the code went, masked as the site shows it ("sent to ***42"): a template over captured values,
+  // never over a vault value or a secret; it is in the reply that asks for the code, and nowhere else.
+  if (value.sentTo !== undefined) {
+    if (step.needs !== 'otp') bad(`${where}.sentTo`, 'is written on the code step, the one that declares needs: otp');
+    if (typeof value.sentTo !== 'string' || !value.sentTo.trim() || value.sentTo.length > 200) bad(`${where}.sentTo`, 'is a short template over captured values, such as "sent to {{vars.where}}"');
+    const roots = templateRoots(value.sentTo, `${where}.sentTo`, context.allowed);
+    if (['login', 'otp', 'secret'].some(root => roots.has(root))) bad(`${where}.sentTo`, 'is what the page shows: no vault value and no secret in it');
+    step.sentTo = value.sentTo;
+  }
+  // The steps a person would redo before trying the code again: after a refused code the form again; after an expired one
+  // asking the site for a new code. They run only there, never on the way down. Checked against the whole sign-in once its
+  // steps are known.
+  if (value.retry !== undefined) {
+    if (step.needs !== 'otp' || !isObject(value.retry)) bad(`${where}.retry`, "maps code_refused and code_expired to lists of step names, on the code step");
+    for (const reason of Object.keys(value.retry)) if (!['code_refused', 'code_expired'].includes(reason)) bad(`${where}.retry.${reason}`, 'is code_refused or code_expired: what the site answered to the code');
+    step.retry = {};
+    for (const [reason, names] of Object.entries(value.retry)) {
+      if (!Array.isArray(names) || !names.length || names.length > 5 || names.some(name => typeof name !== 'string' || !NAME_RE.test(name))) bad(`${where}.retry.${reason}`, 'lists 1 to 5 step names');
+      step.retry[reason] = [...names];
+    }
+  }
   if (value.set !== undefined) {
     if (value.request !== undefined) bad(where, 'a step either sets values or sends a request');
     if (!isObject(value.set)) bad(`${where}.set`, 'maps names to templates');
@@ -517,14 +581,33 @@ function checkStep(value, where, context) {
     if (value.follow !== true && value.follow !== false && !(Number.isInteger(value.follow) && value.follow >= 0 && value.follow <= 20)) bad(`${where}.follow`, 'is true, false or a hop count');
     step.follow = value.follow === true ? context.maxRedirects : value.follow === false ? 0 : value.follow;
   } else step.follow = 0;
-  if (value.fail !== undefined) step.fail = checkRules(value.fail, `${where}.fail`);
+  if (value.fail !== undefined) {
+    step.fail = checkRules(value.fail, `${where}.fail`);
+    if (step.fail.some(rule => CODE_OUTCOMES.includes(rule.outcome)) && step.needs !== 'otp') bad(`${where}.fail`, 'code_refused and code_expired name what the site answered to the code: the step declares needs: otp');
+    if (step.fail.some(rule => CODE_OUTCOMES.includes(rule.outcome) && rule.latch)) bad(`${where}.fail`, 'a refused or expired code never latches');
+  }
   if (value.expect !== undefined) step.expect = checkMatcher(value.expect, `${where}.expect`);
   if (value.extract !== undefined) step.extract = checkExtract(value.extract, `${where}.extract`);
   return step;
 }
 
+// The code step's retry lists, once every sign-in step is known: a named step is one of this sign-in's, is not a code step
+// itself, and sends no vault value (the password is never sent again for a code).
+function checkRetry(codeStep, steps, where) {
+  if (codeStep.retry === undefined) return;
+  for (const [reason, names] of Object.entries(codeStep.retry)) {
+    for (const name of names) {
+      const step = steps.find(item => item.name === name);
+      if (!step) bad(`${where}.retry.${reason}`, `"${name}" names another step of this sign-in`);
+      if (step === codeStep) bad(`${where}.retry.${reason}`, `"${name}" is this code step: a retry is a step before the code is sent again`);
+      if (step.needs !== undefined) bad(`${where}.retry.${reason}`, `"${name}" is a code step`);
+      if (step.request?.roots.some(root => root === 'login' || root === 'otp')) bad(`${where}.retry.${reason}`, `"${name}" sends a vault value; the password is not sent again for a code`);
+    }
+  }
+}
+
 // --------------------------------------------------------------------------------------------- inputs
-const INPUT_TYPES = new Set(['string', 'integer', 'number', 'boolean']);
+const INPUT_TYPES = new Set(['string', 'integer', 'number', 'boolean', 'file']);
 function checkInputs(value, where) {
   if (value === undefined) return {};
   if (!isObject(value)) bad(where, 'maps input names to their types');
@@ -532,11 +615,16 @@ function checkInputs(value, where) {
   for (const [name, spec] of Object.entries(value)) {
     if (!VAR_RE.test(name)) bad(`${where}.${name}`, 'an input name is a plain identifier');
     const item = typeof spec === 'string' ? { type: spec } : spec;
-    onlyKeys(item, ['type', 'pattern', 'min', 'max', 'maxLength', 'enum', 'optional', 'default', 'description'], `${where}.${name}`);
-    if (!INPUT_TYPES.has(item.type)) bad(`${where}.${name}.type`, 'is string, integer, number or boolean');
+    onlyKeys(item, ['type', 'pattern', 'min', 'max', 'maxLength', 'enum', 'optional', 'default', 'description', 'maxBytes', 'contentTypes'], `${where}.${name}`);
+    if (!INPUT_TYPES.has(item.type)) bad(`${where}.${name}.type`, 'is string, integer, number, boolean or file');
+    if (item.type === 'file') {
+      if (item.default !== undefined || item.pattern !== undefined || item.enum !== undefined) bad(`${where}.${name}`, 'a file has no default, pattern or enum');
+      if (item.maxBytes !== undefined && (!Number.isInteger(item.maxBytes) || item.maxBytes < 1 || item.maxBytes > 64_000_000)) bad(`${where}.${name}.maxBytes`, 'is 1 to 64000000');
+      if (item.contentTypes !== undefined && (!Array.isArray(item.contentTypes) || !item.contentTypes.length || item.contentTypes.some(value => typeof value !== 'string'))) bad(`${where}.${name}.contentTypes`, 'lists media types');
+    }
     if (item.pattern !== undefined) checkRegex(item.pattern, `${where}.${name}.pattern`, 'u');
     if (item.enum !== undefined && (!Array.isArray(item.enum) || !item.enum.length)) bad(`${where}.${name}.enum`, 'is a list');
-    out[name] = { type: item.type, ...Object.fromEntries(['pattern', 'min', 'max', 'maxLength', 'enum', 'default', 'description']
+    out[name] = { type: item.type, ...Object.fromEntries(['pattern', 'min', 'max', 'maxLength', 'enum', 'default', 'description', 'maxBytes', 'contentTypes']
       .filter(key => item[key] !== undefined).map(key => [key, item[key]])), optional: item.optional === true || item.default !== undefined };
   }
   return out;
@@ -548,7 +636,8 @@ export class SiteInputError extends Error {
 export function checkOperationInput(declared, input) {
   if (input === undefined || input === null) input = {};
   if (!isObject(input)) throw new SiteInputError('input is an object of named values');
-  for (const name of Object.keys(input)) if (!Object.hasOwn(declared, name)) throw new SiteInputError(`unknown input "${name}"`);
+  // A wrong name is refused with the right ones beside it: names only, never a value.
+  for (const name of Object.keys(input)) if (!Object.hasOwn(declared, name)) throw new SiteInputError(`unknown input "${name}": this operation takes ${Object.keys(declared).join(', ')}`);
   const out = {};
   for (const [name, spec] of Object.entries(declared)) {
     let value = Object.hasOwn(input, name) ? input[name] : spec.default;
@@ -560,7 +649,8 @@ export function checkOperationInput(declared, input) {
     if (spec.type === 'number' && typeof value === 'string' && /^-?\d+(\.\d+)?$/u.test(value)) value = Number(value);
     if (spec.type === 'boolean' && (value === 'true' || value === 'false')) value = value === 'true';
     const ok = spec.type === 'string' ? typeof value === 'string' : spec.type === 'integer' ? Number.isSafeInteger(value)
-      : spec.type === 'number' ? typeof value === 'number' && Number.isFinite(value) : typeof value === 'boolean';
+      : spec.type === 'number' ? typeof value === 'number' && Number.isFinite(value) : spec.type === 'boolean' ? typeof value === 'boolean'
+        : typeof value === 'string' && value.length > 0 && value.length <= 4096;
     if (!ok) throw new SiteInputError(`input "${name}" is a ${spec.type}`);
     if (typeof value === 'string') {
       if (/[\u0000-\u001f\u007f]/u.test(value)) throw new SiteInputError(`input "${name}" holds a control character`);
@@ -613,10 +703,17 @@ function checkCredential(value, where, origins) {
   return { origins: credentialOrigins, fields: { ...fields } };
 }
 function checkSession(value, where) {
-  if (value === undefined) return { loginRequired: [], expiresFrom: null, maxAgeMinutes: null, reuse: true };
-  onlyKeys(value, ['loginRequired', 'expiresFrom', 'maxAgeMinutes', 'reuse', 'check'], where);
+  if (value === undefined) return { loginRequired: [], expiresFrom: null, maxAgeMinutes: null, reuse: true, keepCookies: [] };
+  onlyKeys(value, ['loginRequired', 'expiresFrom', 'maxAgeMinutes', 'reuse', 'check', 'keepCookies'], where);
   if (value.check !== undefined && (typeof value.check !== 'string' || !NAME_RE.test(value.check))) bad(`${where}.check`, 'names an operation');
-  const out = { loginRequired: [], expiresFrom: null, maxAgeMinutes: null, reuse: value.reuse !== false };
+  const out = { loginRequired: [], expiresFrom: null, maxAgeMinutes: null, reuse: value.reuse !== false, keepCookies: [] };
+  // Cookies that outlive a session (T5): a remembered device. Kept encrypted with the login's record across sign-ins, sent on
+  // the next one, gone with the record (apc site remove). Only the cookies the map names, by name.
+  if (value.keepCookies !== undefined) {
+    if (!Array.isArray(value.keepCookies) || !value.keepCookies.length || value.keepCookies.length > 10 || value.keepCookies.some(name => typeof name !== 'string' || !COOKIE_RE.test(name))) bad(`${where}.keepCookies`, 'lists 1 to 10 cookie names');
+    if (new Set(value.keepCookies).size !== value.keepCookies.length) bad(`${where}.keepCookies`, 'names each cookie once');
+    out.keepCookies = [...value.keepCookies];
+  }
   if (value.reuse !== undefined && typeof value.reuse !== 'boolean') bad(`${where}.reuse`, 'is true or false');
   if (value.loginRequired !== undefined) {
     if (!Array.isArray(value.loginRequired)) bad(`${where}.loginRequired`, 'is a list of response tests');
@@ -690,11 +787,96 @@ function checkPages(value, where, { context, inputs }) {
   if (value.verify === true && value.key === undefined) bad(`${where}.verify`, 'compares row keys, so the pages name a key');
   return { count, size: value.size, rows: [...rows], maxRows, ...(value.key ? { key: value.key } : {}), recount: value.recount === true, verify: value.verify === true };
 }
+function checkOperationStep(value, where, context) {
+  onlyKeys(value, ['name', 'request', 'follow', 'fail', 'expect', 'extract', 'set', 'needs', 'commit', 'prepares', 'review', 'readBack', 'confirm'], where);
+  if (typeof value.name !== 'string' || !NAME_RE.test(value.name)) bad(`${where}.name`, 'is a short name');
+  if (value.request === undefined && value.set === undefined) bad(where, 'needs a request or set');
+  if (value.request !== undefined && value.set !== undefined) bad(where, 'has a request or set, not both');
+  const step = { name: value.name };
+  if (value.needs !== undefined) { if (!['otp', 'browser'].includes(value.needs)) bad(`${where}.needs`, 'is otp or browser'); step.needs = value.needs; }
+  if (step.needs === 'browser' && value.set !== undefined) bad(`${where}.needs`, 'browser steps send a request');
+  if (value.set !== undefined) {
+    if (!isObject(value.set)) bad(`${where}.set`, 'maps names to templates');
+    step.set = {};
+    for (const [name, template] of Object.entries(value.set)) {
+      if (!VAR_RE.test(name)) bad(`${where}.set.${name}`, 'is a plain identifier');
+      templateRoots(String(template), `${where}.set.${name}`, new Set(['input', 'binding', 'vars', 'secret', 'random', 'now']));
+      step.set[name] = String(template);
+    }
+  } else {
+    step.request = checkRequest(value.request, `${where}.request`, { ...context, allowed: new Set(['input', 'binding', 'vars', 'secret', 'random', 'now']) });
+    inputPlaceholders(value.request, context.inputs, `${where}.request`);
+    if (step.request.multipart && (!context.inputs[step.request.multipart.file.input] || context.inputs[step.request.multipart.file.input].type !== 'file')) bad(`${where}.request.multipart.file.input`, 'names a declared file input');
+  }
+  if (value.follow !== undefined) {
+    if (value.follow !== true && value.follow !== false && !(Number.isInteger(value.follow) && value.follow >= 0 && value.follow <= 20)) bad(`${where}.follow`, 'is true, false or a hop count');
+    step.follow = value.follow === true ? context.maxRedirects : value.follow === false ? 0 : value.follow;
+  } else step.follow = 0;
+  if (value.fail !== undefined) {
+    step.fail = checkRules(value.fail, `${where}.fail`);
+    if (step.fail.some(rule => CODE_OUTCOMES.includes(rule.outcome))) bad(`${where}.fail`, 'code_refused and code_expired are the sign-in\'s code step\'s (a step with needs: otp in map.signIn)');
+  }
+  if (value.expect !== undefined) step.expect = checkMatcher(value.expect, `${where}.expect`);
+  if (value.extract !== undefined) step.extract = checkExtract(value.extract, `${where}.extract`);
+  for (const key of ['commit', 'prepares']) if (value[key] !== undefined) {
+    if (typeof value[key] !== 'boolean') bad(`${where}.${key}`, 'is true or false'); step[key] = value[key];
+  }
+  if (step.commit && step.request?.method === 'GET') bad(`${where}.commit`, 'a commit sends a mutating request');
+  if (step.request && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(step.request.method) && !step.commit && value.prepares !== true) bad(`${where}.prepares`, 'a mutating non-commit step says prepares: true');
+  if (step.commit && value.prepares === true) bad(where, 'a commit is not prepares');
+  if (value.review !== undefined) {
+    if (!isObject(value.review) || !Array.isArray(value.review.fields) || !value.review.fields.length || value.review.fields.length > 20 || value.review.fields.some(item => typeof item !== 'string' || !VAR_RE.test(item))) bad(`${where}.review.fields`, 'lists named fields');
+    onlyKeys(value.review, ['fields'], `${where}.review`);
+    step.review = { fields: [...value.review.fields] };
+  }
+  if (value.confirm !== undefined) {
+    if (!isObject(value.confirm)) bad(`${where}.confirm`, 'maps answer to a confirmation test');
+    onlyKeys(value.confirm, ['answer'], `${where}.confirm`);
+    if (!isObject(value.confirm.answer) || !Object.keys(value.confirm.answer).length) bad(`${where}.confirm.answer`, 'compares a JSON answer or confirmation text');
+    onlyKeys(value.confirm.answer, ['json', 'text'], `${where}.confirm.answer`);
+    const answer = {};
+    if (value.confirm.answer.json !== undefined) answer.json = checkJsonExpectation(value.confirm.answer.json, `${where}.confirm.answer.json`);
+    if (value.confirm.answer.text !== undefined) {
+      if (typeof value.confirm.answer.text !== 'string' || !value.confirm.answer.text || /[\r\n\0]/u.test(value.confirm.answer.text)) bad(`${where}.confirm.answer.text`, 'is one line of confirmation text');
+      templateRoots(value.confirm.answer.text, `${where}.confirm.answer.text`, new Set(['input', 'binding', 'vars'])); answer.text = value.confirm.answer.text;
+    }
+    if (!answer.json && !answer.text || !JSON.stringify(answer).includes('{{input.')) bad(`${where}.confirm.answer`, 'compares this task input (for example reference or amount)');
+    step.confirm = { answer };
+  }
+  if (value.readBack !== undefined) {
+    if (!isObject(value.readBack)) bad(`${where}.readBack`, 'maps operation and an expected answer');
+    onlyKeys(value.readBack, ['operation', 'expect'], `${where}.readBack`);
+    if (typeof value.readBack.operation !== 'string' || !NAME_RE.test(value.readBack.operation)) bad(`${where}.readBack.operation`, 'names a read-back operation');
+    if (!isObject(value.readBack.expect) || !Object.keys(value.readBack.expect).length) bad(`${where}.readBack.expect`, 'compares at least one read-back field');
+    const expect = checkJsonExpectation(value.readBack.expect, `${where}.readBack.expect`);
+    if (!JSON.stringify(expect).match(/\{\{(?:input|vars|secret)\./u)) bad(`${where}.readBack.expect`, 'compares this task input or a captured value');
+    step.readBack = { operation: value.readBack.operation, expect };
+  }
+  if (step.commit && !step.readBack && !step.confirm) bad(`${where}.readBack`, 'a commit names readBack or confirm proof');
+  return step;
+}
 function checkOperation(name, value, where, context) {
   if (!NAME_RE.test(name)) bad(where, 'an operation name is a short name');
   if (isObject(value) && value.combine !== undefined) return checkCombined(name, value, where);
-  onlyKeys(value, ['description', 'kind', 'input', 'request', 'follow', 'fail', 'expect', 'result', 'maxBytes', 'limits', 'once', 'requires', 'pages'], where);
+  onlyKeys(value, ['description', 'kind', 'money', 'input', 'request', 'steps', 'follow', 'fail', 'expect', 'result', 'maxBytes', 'limits', 'once', 'requires', 'pages'], where);
+  if (value.steps !== undefined) {
+    if (!Array.isArray(value.steps) || !value.steps.length || value.steps.length > 16) bad(`${where}.steps`, 'lists 1 to 16 steps');
+    const inputs = checkInputs(value.input, `${where}.input`);
+    const steps = value.steps.map((step, index) => checkOperationStep(step, `${where}.steps[${index}]`, { ...context, inputs }));
+    const names = new Set(); for (const step of steps) { if (names.has(step.name)) bad(`${where}.steps`, `step name "${step.name}" repeats`); names.add(step.name); }
+    const commits = steps.filter(step => step.commit);
+    if (commits.length > 1) bad(`${where}.steps`, 'has exactly one commit at most');
+    if (value.money !== undefined && typeof value.money !== 'boolean') bad(`${where}.money`, 'is true or false');
+    const captureNames = [...new Set(steps.flatMap(step => Object.keys(step.extract ?? {})))];
+    const operation = { name, kind: value.kind ?? (commits.length ? 'write' : 'read'), ...(value.money ? { money: true } : {}), input: inputs, steps, request: null, follow: 0, result: { as: 'json' }, captureNames, resultDeclared: value.result !== undefined };
+    if (value.description !== undefined) { if (typeof value.description !== 'string' || value.description.length > 500) bad(`${where}.description`, 'is a short text'); operation.description = value.description; }
+    if (value.result !== undefined) { onlyKeys(value.result, ['as', 'select'], `${where}.result`); if (!['json', 'text', 'bytes'].includes(value.result.as ?? 'json')) bad(`${where}.result.as`, 'is json, text or bytes'); operation.result = { as: value.result.as ?? 'json', ...(value.result.select ? { select: value.result.select } : {}) }; }
+    if (value.limits !== undefined) operation.limits = checkOperationLimits(value.limits, `${where}.limits`, inputs);
+    if (operation.kind === 'write' && !commits.length) bad(`${where}.kind`, 'a write has a commit step');
+    return operation;
+  }
   const kind = value.kind ?? 'read';
+  if (value.money !== undefined && typeof value.money !== 'boolean') bad(`${where}.money`, 'is true or false');
   if (!['read', 'write'].includes(kind)) bad(`${where}.kind`, 'is read or write');
   const inputs = checkInputs(value.input, `${where}.input`);
   const paged = isObject(value) && value.pages !== undefined;
@@ -704,7 +886,7 @@ function checkOperation(name, value, where, context) {
   if (kind === 'read' && !['GET', 'HEAD', 'POST'].includes(request.method)) bad(`${where}.kind`, `a ${request.method} is a write; say kind: write`);
   // A write's success must be stated: without it a refused write could read as done.
   if (kind === 'write' && value.expect === undefined) bad(`${where}.expect`, 'a write states what success looks like');
-  const operation = { name, kind, input: inputs, request };
+  const operation = { name, kind, ...(value.money ? { money: true } : {}), input: inputs, request };
   if (value.description !== undefined) {
     if (typeof value.description !== 'string' || value.description.length > 500) bad(`${where}.description`, 'is a short text');
     operation.description = value.description;
@@ -713,7 +895,11 @@ function checkOperation(name, value, where, context) {
     if (value.follow !== true && value.follow !== false && !(Number.isInteger(value.follow) && value.follow >= 0 && value.follow <= 20)) bad(`${where}.follow`, 'is true, false or a hop count');
     operation.follow = value.follow === true ? context.maxRedirects : value.follow === false ? 0 : value.follow;
   } else operation.follow = 0;
-  if (value.fail !== undefined) operation.fail = checkRules(value.fail, `${where}.fail`);
+  if (value.fail !== undefined) {
+    operation.fail = checkRules(value.fail, `${where}.fail`);
+    // A code's answers belong to the sign-in's code step: an operation that meets "did not match" is `refused` or `unexpected_page`.
+    if (operation.fail.some(rule => CODE_OUTCOMES.includes(rule.outcome))) bad(`${where}.fail`, "code_refused and code_expired are the sign-in's code step's (a step with needs: otp in map.signIn)");
+  }
   if (value.expect !== undefined) operation.expect = checkMatcher(value.expect, `${where}.expect`);
   if (value.maxBytes !== undefined) {
     if (!Number.isInteger(value.maxBytes) || value.maxBytes < 1024 || value.maxBytes > 64_000_000) bad(`${where}.maxBytes`, 'is 1024 to 64000000');
@@ -843,6 +1029,9 @@ export function checkSiteMap(input) {
     const steps = (input.signIn.steps ?? []).map((step, index) => checkStep(step, `map.signIn.steps[${index}]`, { ...context, allowed }));
     const names = new Set();
     for (const step of steps) { if (names.has(step.name)) bad('map.signIn.steps', `step name "${step.name}" repeats`); names.add(step.name); }
+    const codeSteps = steps.filter(step => step.needs === 'otp');
+    if (codeSteps.filter(step => step.codeFrom === 'vault').length > 1) bad('map.signIn.steps', 'one code step comes from the vault');
+    for (const step of codeSteps) checkRetry(step, steps, `map.signIn.steps[${steps.indexOf(step)}]`);
     const usesLogin = steps.some(step => step.request?.roots.some(root => root === 'login' || root === 'otp'));
     if (usesLogin && !credential) bad('map.credential', 'the sign-in sends vault values, so the map declares credential.origins');
     map.signIn = { steps, ...(browser ? { browser } : {}) };
@@ -855,6 +1044,11 @@ export function checkSiteMap(input) {
   for (const operation of Object.values(map.operations)) {
     if (operation.requires && !map.operations[operation.requires.operation]) bad(`map.operations.${operation.name}.requires.operation`, 'names no operation of this map');
     if (operation.requires && (map.operations[operation.requires.operation].pages || map.operations[operation.requires.operation].combine)) bad(`map.operations.${operation.name}.requires.operation`, 'names a single-request read');
+    for (const step of operation.steps ?? []) if (step.readBack) {
+      const target = map.operations[step.readBack.operation];
+      if (!target || target.kind !== 'read' || target.steps || target.combine || target.pages) bad(`map.operations.${operation.name}.steps.${step.name}.readBack.operation`, 'names a single-request read operation');
+      for (const [name, spec] of Object.entries(target.input)) if (!operation.input[name] || operation.input[name].type !== spec.type) bad(`map.operations.${operation.name}.steps.${step.name}.readBack.operation`, `the read-back input "${name}" is not declared alike here`);
+    }
     for (const [key, target] of Object.entries(operation.combine ?? {})) {
       const at = `map.operations.${operation.name}.combine.${key}`;
       const part = Object.hasOwn(map.operations, target) ? map.operations[target] : null;
@@ -910,10 +1104,12 @@ export function siteMapSummary(map, digest = siteMapDigest(map)) {
     site: map.site, title: map.title, ...(map.description ? { description: map.description } : {}), mapSha256: digest,
     origins: map.origins, credentialOrigins: map.credential?.origins ?? [], credentialFields: map.credential ? Object.values(map.credential.fields) : [],
     signIn: map.signIn ? map.signIn.steps.map(step => step.name) : null,
+    ...(map.signIn ? Object.assign({}, ...map.signIn.steps.filter(step => step.needs === 'otp').map(step => ({ code: { step: step.name, from: step.codeFrom ?? 'person' } }))) : {}),
+    ...(map.session.keepCookies.length ? { keepCookies: [...map.session.keepCookies] } : {}),
     ...(map.signIn?.browser ? { browserSignIn: map.signIn.browser.start } : {}),
     operations: Object.values(map.operations).map(operation => ({ name: operation.name, kind: operation.kind,
       ...(operation.description ? { description: operation.description } : {}), method: operation.request?.method ?? null,
-      ...(operation.combine ? { combines: { ...operation.combine } } : {}), ...(operation.pages ? { paged: { size: operation.pages.size, maxRows: operation.pages.maxRows } } : {}),
+      ...(operation.combine ? { combines: { ...operation.combine } } : {}), ...(operation.steps ? { steps: operation.steps.map(step => ({ name: step.name, ...(step.commit ? { commit: true } : {}), ...(step.review ? { review: step.review.fields } : {}) })) } : {}), ...(operation.pages ? { paged: { size: operation.pages.size, maxRows: operation.pages.maxRows } } : {}),
       input: Object.fromEntries(Object.entries(operation.input).map(([name, spec]) => [name, {
         type: spec.type, ...(spec.optional ? { optional: true } : {}), ...(spec.enum ? { enum: spec.enum } : {}),
         ...(spec.description ? { description: spec.description } : {}) }])), result: operation.result.as })),

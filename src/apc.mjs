@@ -264,6 +264,9 @@ Shell:
   apc broker find WORDS [--session LABEL] [--limit N] [--after NEXT] [--json]
                                 entries by title, site, folder or field name (the session's vault, unlocked), 25 at a
                                 time; --after takes the next an answer gave
+  apc broker import plan PATH [--site ORIGIN] [--user NAME] [--json]
+  apc broker import write PATH --plan-id PLAN [--site ORIGIN] [--user NAME] [--json]
+                                reads an ordinary export file inside APC; the person approves the exact plan in Relay (gate off: nobody is asked)
   apc relay [session-label]     open the Relay tab for pending private transfers
   apc broker bind --vault /abs/path.kdbx [--keyfile /abs/path.key] [--write]
   apc broker enroll             store a key derived from the vault master so agents open the vault
@@ -334,6 +337,32 @@ export function brokerFindOverCapNote(page, answer) {
     ? `${head}; the next page: ${brokerFindCommandLine({ ...page, limit: BROKER_FIND_PAGE_MAX, after: answer.next })}`
     : `${head}; there is no next page`;
 }
+async function runBrokerImport(argv) {
+  const action = argv[0];
+  if (!['plan', 'write'].includes(action)) failUsage('apc broker import plan PATH or apc broker import write PATH --plan-id PLAN');
+  if (typeof argv[1] !== 'string' || argv[1].startsWith('--')) failUsage('password import takes PATH');
+  let planId = null, json = false, session = null, sites = [], users = [], mapping = null;
+  for (let index = 2; index < argv.length; index += 1) {
+    const flag = argv[index], value = argv[index + 1];
+    if (flag === '--json') { if (json) failUsage('duplicate argument: --json'); json = true; continue; }
+    if (!['--plan-id', '--site', '--user', '--session', '--mapping'].includes(flag) || !value || value.startsWith('--')) failUsage(`unknown or missing argument: ${flag}`);
+    if (flag === '--plan-id') { if (planId !== null || !/^[a-f0-9]{64}$/u.test(value)) failUsage('--plan-id takes the 64-hex plan id from import plan'); planId = value; }
+    else if (flag === '--site') sites.push(value);
+    else if (flag === '--user') users.push(value);
+    else if (flag === '--session') { if (session !== null) failUsage('duplicate argument: --session'); session = value; }
+    else { if (mapping !== null) failUsage('duplicate argument: --mapping'); try { mapping = JSON.parse(value); } catch { failUsage('--mapping takes JSON column roles'); } }
+    index += 1;
+  }
+  if (action === 'write' && planId === null) failUsage('import write takes --plan-id PLAN');
+  if (action === 'plan' && planId !== null) failUsage('import plan does not take --plan-id');
+  const select = sites.length || users.length ? { ...(sites.length ? { sites } : {}), ...(users.length ? { users } : {}) } : undefined;
+  const command = { op: action === 'plan' ? 'brokerImportPlan' : 'brokerImportWrite', path: path.resolve(argv[1]),
+    ...(planId === null ? {} : { planId }), ...(select ? { select } : {}), ...(mapping === null ? {} : { mapping }) };
+  const front = [...(json ? ['--json'] : []), ...(session === null ? [] : ['--session', session])];
+  const { runBrowserCli } = await import('./apc-browser-cli.mjs');
+  return await runBrowserCli([...front, JSON.stringify(command)]);
+}
+
 async function runBrokerFind(argv) {
   const page = parseBrokerFindArguments(argv);
   if (page.refusal) {
@@ -486,6 +515,7 @@ async function runBroker(argv) {
     return 0;
   }
   if (argv[0] === 'find') return await runBrokerFind(argv.slice(1));
+  if (argv[0] === 'import') return await runBrokerImport(argv.slice(1));
   // Vault surface (2026-09-21): bare `apc broker` opens the broker vault
   // view — the full-screen TUI per the commissioned design; until it
   // lands, a headless summary. `apc broker vault ...` is the headless
@@ -711,13 +741,16 @@ function brokerHelp(baseHelp) {
   return baseHelp
     .replace(
       'Usage:\n',
-      'Usage:\n  apc                   Open Broker and Engine\n'
+      'Usage:\n  apc desktop [--help]  Open the installed desktop app\n'
+      + '  apc viewer            Open the local web interface at the printed URL\n'
+      + '  apc                   Open Broker and Engine\n'
       + '  apc [--session LABEL] \'<json>\' | -  Run JSON arguments or commands on stdin in a browser session\n'
       + '  apc proxy check [--url URL | --target HOST:PORT]   Check browser egress proxy\n'
       + '  apc hello [--json]   Browser session capabilities and configured proxy\n'
       + '  apc clear-profile-lock --session LABEL  Operator recovery after a lock host is gone for good\n'
       + '  apc status [--json]   Current browser, vault, accounts and review readiness\n'
       + '  apc help [topic]     Current browser/account/broker reference\n'
+      + '  apc site --help        Mapped sites and learned tasks: do a site\'s work without a browser\n'
       + '  apc settings           List the agent/person settings catalogue\n  apc accounts           Open Broker > OAuth\n'
       + '  apc drive [--url URL] -- TASK  Fast mode: a TypeSafe chooser runs the routine steps (Engine settings)\n'
       + '  apc mcp               Protocolis as an MCP server over stdio (apc mcp --help)\n'
@@ -828,6 +861,11 @@ export async function runApcCli(argv = process.argv.slice(2)) {
   if (!['models', 'setup', 'mcp', '--version', '--terms', '--license', '--accept-terms', '--terms-status'].includes(argv[0])) {
     import('./apc-default-models.mjs').then(({ startDefaultModelsBackground }) => startDefaultModelsBackground()).catch(() => {});
   }
+  if (argv[0] === 'help' && ['desktop', 'viewer'].includes(argv[1])) {
+    const help = argv[1] === 'desktop' ? await import('./apc-desktop.mjs') : await import('./apc-viewer-api.mjs');
+    process.stdout.write(argv[1] === 'desktop' ? help.DESKTOP_HELP : help.VIEWER_HELP);
+    return 0;
+  }
   if (argv[0] === 'mcp') {   // 1.0.6: an MCP server over stdio; each tool call runs this install's own apc
     const { runMcp } = await import('./apc-mcp.mjs');
     return runMcp(argv.slice(1));
@@ -895,7 +933,7 @@ export async function runApcCli(argv = process.argv.slice(2)) {
     let nemotron = null;
     try { nemotron = (await import('./apc-document-nemotron-install.mjs')).nemotronStatus({ env: process.env }); } catch { /* the line is simply absent */ }
     // Each step's message was already written to stderr as it happened (setup's own log); stdout gets the result.
-    process.stdout.write(setupSummary({ ...result, solver, nemotron }));
+    process.stdout.write(`${setupSummary({ ...result, solver, nemotron })}Desktop app: run apc desktop to open it, or apc viewer for the browser interface.\n`);
     return solver.state === 'failed' ? 1 : 0;
   }
   if (argv[0] === 'doctor') {

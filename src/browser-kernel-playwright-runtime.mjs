@@ -3733,6 +3733,7 @@ export class BrowserKernelPlaywrightRuntime {
   // S3: optional, session-local request identity recorder. Inert unless enabled.
   #autoMapRecorder = null;
   #autoMapRequestKeys = new WeakMap();
+  #autoMapDeferredBodies = new Map();
   // IMAGE27: the shown document's image responses — a store per committed
   // document (the driver's own newDocument says when one commits; a restore
   // or a followed popup starts an empty one, a pushState keeps it): the final
@@ -3766,6 +3767,13 @@ export class BrowserKernelPlaywrightRuntime {
   // multiplexes many requests and is never idle. Bounded maps; read by
   // waitForReadiness.
   #inflightRequests = new Map();
+  // X3 (1.0.26): the one-time tokens of the site source's own reads (siteFileFetch) that are open now. Such a read
+  // rides the page's network stack to the page's own site, and listed as "the page's own data call still unanswered" it
+  // unsettled a teaching visit's first look that answered while it was in flight (robots.txt, the home page, a
+  // candidate page): the recipe recorded the look as thin, its plan was cut before the first input, and the recording
+  // never offered a route (X3 (b), 1.0.24 and 1.0.25). A request is the engine's by the token it started with, never
+  // by its address: a page that asks for its own robots.txt by script is still one of its data calls.
+  #siteFileNonces = new Set();
   // WebSockets the page opened (a wait on words takes an open one for work):
   // when each opened and closed, at most 32 kept (closed ones let go first).
   #sockets = new Map();
@@ -5400,12 +5408,12 @@ export class BrowserKernelPlaywrightRuntime {
             if (allHeaders && typeof allHeaders.then === 'function') allHeaders.then(recordHeaders).catch(() => {});
             else recordHeaders(allHeaders);
           } catch { /* header provenance is best effort and never affects the page */ }
-          const status = response.status(), contentType = response.headers()['content-type']?.split(';')[0] ?? null;
+          const headers = response.headers(), status = response.status(), contentType = headers['content-type']?.split(';')[0] ?? null;
           this.#autoMapRecorder?.body(autoKey, { status, contentType });
-          void response.text().then(text => {
-            if (!/json/iu.test(contentType)) return;
-            try { this.#autoMapRecorder?.body(autoKey, { status, contentType, jsonShape: JSON.parse(text) }); } catch { /* shape remains unknown */ }
-          }).catch(() => {});
+          const declaredBytes = Number(headers['content-length']);
+          // Fetch only declared-small JSON while the response is live. Playwright has no bounded response stream;
+          // an absent/oversized length therefore stays unknown rather than reading an unbounded body at close.
+          if (/json/iu.test(contentType ?? '')) this.#autoMapDeferredBodies.set(autoKey, { request, response, status, contentType });
         }
       } catch { /* optional recorder never affects browser behavior */ }
       try {
@@ -5528,17 +5536,37 @@ export class BrowserKernelPlaywrightRuntime {
             else if (request.isNavigationRequest?.() === true && frame === this.#page.mainFrame()) initiator = 'page_load';
             else if (frame !== this.#page.mainFrame()) initiator = 'frame';
           } catch { /* retain the conservative page class */ }
-          const started = this.#autoMapRecorder?.start({ method: request.method(), url: request.url(), resourceType: request.resourceType(), initiator });
+          let bodyMeta = null;
+          if (this.#autoMapRecorder && !['GET', 'HEAD'].includes(request.method().toUpperCase())) {
+            // The kind is the content type's: a form post is a form (the map must send it as one), JSON is JSON, the rest is opaque.
+            try {
+              const contentType = `${request.headers?.()?.['content-type'] ?? ''}`.toLowerCase();
+              const digestOf = value => this.#autoMapRecorder.digestValue?.(value);
+              if (contentType.includes('application/x-www-form-urlencoded')) {
+                const fields = [...new URLSearchParams(request.postData?.() ?? '').keys()];
+                const values = new URLSearchParams(request.postData?.() ?? '');
+                bodyMeta = { kind: 'form', fields: [...new Set(fields)].map(name => { const all = values.getAll(name); return { name, type: 'string', ...(all.length > 1 ? { digest: digestOf(all[0]), values: all.map(digestOf) } : { digest: digestOf(all[0]) }) }; }) };
+              } else if (contentType.includes('multipart/form-data')) bodyMeta = { kind: 'multipart', file: true };
+              else {
+                const parsed = request.postDataJSON?.();
+                if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) bodyMeta = { kind: 'json', fields: Object.entries(parsed).map(([name, value]) => ({ name, type: typeof value, digest: digestOf(value) })) };
+                else if (request.postData?.() !== null) bodyMeta = { kind: 'opaque' };
+              }
+            } catch { /* opaque body metadata remains unknown */ }
+          }
+          const started = !this.#autoMapRecorder || !['document', 'xhr', 'fetch'].includes(request.resourceType()) ? null
+            : this.#autoMapRecorder.start({ method: request.method(), url: request.url(), resourceType: request.resourceType(), initiator, bodyMeta, actionSerial: this.#autoMapRecorder?.snapshot?.().at(-1)?.actSerial ?? null, redirectedFrom: request.redirectedFrom?.()?.url?.() ?? null });
           if (started?.key) this.#autoMapRequestKeys.set(request, started.key);
         } catch { /* optional recorder never affects browser behavior */ }
       }
     });
-    page.on('requestfinished', request => {
-      const key = this.#autoMapRequestKeys.get(request); if (key) this.#autoMapRecorder?.finish(key);
+    page.on('requestfinished', async request => {
+      const key = this.#autoMapRequestKeys.get(request);
+      if (key) { await this.#autoMapFinishBody(key); this.#autoMapRecorder?.finish(key); }
       this.#requestEnded(request);
     });
     page.on('requestfailed', request => {
-      const key = this.#autoMapRequestKeys.get(request); if (key) this.#autoMapRecorder?.finish(key);
+      const key = this.#autoMapRequestKeys.get(request); if (key) { this.#autoMapDeferredBodies.delete(key); this.#autoMapRecorder?.finish(key); }
       this.#requestEnded(request);
     });
     // A WebSocket the page opens: when it opened and closed (a wait on words
@@ -5642,7 +5670,7 @@ export class BrowserKernelPlaywrightRuntime {
         try { this.#navigationWatcher?.(request.url()); } catch { /* a watcher never fails the page */ }
       }
       this.#inflightRequests.set(request, { startedAtMs: now, type, mainNavigation, foreignFrame, otherSite,
-        respondedAtMs: null, smallBody: false, fromWorker, endpoint, pendingEndpoint });
+        respondedAtMs: null, smallBody: false, fromWorker, endpoint, pendingEndpoint, siteFile: this.#startedBySiteFile(request) });
       if (fromWorker || ['eventsource', 'websocket'].includes(type)) this.channelsSeenAtMs = now; // SCANCOST32 (#cutEligible)
       if (this.#inflightRequests.size > READINESS_TRACKED_LIMIT) {
         // Evict an entry that no longer holds anything (aged past the
@@ -13607,7 +13635,7 @@ export class BrowserKernelPlaywrightRuntime {
     let candidate = null;
     try { candidate = await this.#widgetCandidate(within ?? undefined); } catch { return null; }
     if (candidate === null) return null;
-    // A2: with the control's container known, the confirmation reads the response field UNDER that container, never
+    // With the control's container known, the confirmation reads the response field UNDER that container, never
     // the document's first (on a two-widget page that is the other widget's: a false confirmed, or a false wait).
     const fields = within === null ? null : await this.#controlContainerLocator(within);
     const tokenUnder = async () => {
@@ -13667,7 +13695,7 @@ export class BrowserKernelPlaywrightRuntime {
   // CAPTCHASOLVE1112 part 1 (owner, 11 Dec 2026; rows first): the sign-in's own verification tick, run by signIn BEFORE
   // its press (owner.mjs, case 'signIn'), as a submit-intent press runs it: the one box the finder names
   // (#widgetCandidate), one registration with the R3 re-resolver, one trusted click (activateWidget), and the form's own
-  // confirmation signal (#confirmFormVerification; A2: the response field under the pressed control's form or dialog).
+  // confirmation signal (#confirmFormVerification): the response field under the pressed control's form or dialog.
   // Never a puzzle. The owner alone decides whether it runs (D8: the person's engine.challenge.autoSolve switch, and never
   // in a passive gate): a lane that says nothing ticks nothing, and signInPress is the base's. The control is named as
   // signInPress names it, from the same look. Answers null when there was no box to tick, or nothing could be read; else
@@ -13733,6 +13761,7 @@ export class BrowserKernelPlaywrightRuntime {
     // The press-time pass inside `#pressWidget` reads the pressed control's container and ticks the box in that container
     // (or looks without clicking when unarmed); if the control was disabled until the box is ticked (the Porkbun / F19
     // shape), one armed tick of the page's unticked box runs and the search retries once.
+    const autoMapPressStartedAt = this.#clock();
     const phraseForm = Number.isFinite(input.deadlineAtMs)
       ? { armed: input.formVerification === true, confirmation: null, looked: false } : null;
     const runSearch = () => {
@@ -13779,6 +13808,10 @@ export class BrowserKernelPlaywrightRuntime {
     // FILLCLICK1112: a press that was not armed touched nothing, and still says what the page shows: an unticked
     // verification box beside the control (looked at, never clicked), so the reply's verification line (VERIFYSAY01428:
     // "a person can solve this") is said with the person's switch off too, where it matters most.
+    if (this.#autoMapRecorder?.enabled?.() === true && result?.activated === true) {
+      const visible = await this.readVisibleText({ scope: 'body', deadlineAtMs: Math.min(Number.isSafeInteger(input.deadlineAtMs) ? input.deadlineAtMs : this.#clock() + 1_000, this.#clock() + 1_000) }).catch(() => null);
+      if (visible?.text) this.#autoMapRecorder.confirmationText?.(visible.text, autoMapPressStartedAt);
+    }
     const formSaid = phraseForm?.confirmation ?? (phraseForm !== null && phraseForm.armed !== true && phraseForm.looked !== true
       && (result?.disabled === true || result?.disabledMatch === true)
       ? await this.#unconfirmedFormVerification() : null);
@@ -15464,6 +15497,9 @@ export class BrowserKernelPlaywrightRuntime {
       // keeps to the click's time and ends with the op.
       const declaredKey = globalThis[Symbol.for('apc.0105.keys')]; // KEYS (0.10.5): rule B 4's parts
       const pressesBefore = declaredKey?.pressesNow() ?? 0;
+      if (this.#autoMapRecorder?.enabled?.() === true) {
+        await this.captureAutoMapForm({ phrase: wanted, within: withinWordsOf(input) }, { deadlineAtMs: Math.min(Number.isSafeInteger(input.deadlineAtMs) ? input.deadlineAtMs : this.#clock() + 1_000, this.#clock() + 750) });
+      }
       ({ pressed, widget } = await this.#pressWidget(held ?? bound, wanted, deadlineAtMs,
         !chosen.imageMap && chosen.scopeIndex === 0 && typeof chosen.destination !== 'string' && input.gridCells !== true,
         () => this.#pressRecipeTarget(held ?? bound, wanted, input.recipePin,
@@ -16886,6 +16922,12 @@ export class BrowserKernelPlaywrightRuntime {
   async signInPress(input = {}) {
     this.#requireLivePage();
     if (!this.#page || !this.#context) fail('browser_kernel_playwright_context_unavailable', 'signIn requires an open context');
+    // The sign-in's own form is seen at its press (names and kinds only, with the boxes the broker filled named by the
+    // vault fields they carry): a task learned on a site that has no map of the person's own must be able to sign in by
+    // itself to run without a browser. The witness holds no value; the sign-in goes on whatever it sees.
+    if (this.#autoMapRecorder?.enabled?.() === true && typeof input.selector === 'string') {
+      try { await this.captureAutoMapForm({ signIn: true, selector: input.selector, boxes: this.#autoMapRecorder.signInBoxes?.() ?? [] }, { deadlineAtMs: this.#clock() + 750 }); } catch { /* a witness only */ }
+    }
     const look = this.#signInLook;
     const page = this.#page;
     if (!look || look.page !== page || !Number.isSafeInteger(input.frameIndex) || typeof input.selector !== 'string'
@@ -18450,6 +18492,13 @@ export class BrowserKernelPlaywrightRuntime {
   // for, no heartbeat, younger than 30 s. What a page draws from one (a result
   // list, a count, "Displaying page 1 of 3") is not there until it answers,
   // however loaded the page says it is. Their addresses (no query) and ages.
+  // X3 (1.0.26): whether a request is one the site source started, by the one-time token it carries (stripped before
+  // it leaves, seen here first). Nothing else in the engine or on a page knows a token while its read is open.
+  #startedBySiteFile(request) {
+    if (this.#siteFileNonces.size === 0) return false;
+    try { const token = request.headers()?.['accept-language']; return typeof token === 'string' && this.#siteFileNonces.has(token); } catch { return false; }
+  }
+
   pendingDataCalls() {
     let site = null;
     try { site = siteKeyOf(this.#page?.url?.()); } catch { site = null; }
@@ -18468,6 +18517,8 @@ export class BrowserKernelPlaywrightRuntime {
         || entry.endpoint === null || cadence.has(entry.endpoint)) continue;
       const address = entry.endpoint.slice(entry.endpoint.indexOf(' ') + 1);
       if (siteKeyOf(address) !== site) continue;
+      // X3 (1.0.26): a read the site source started is the engine's, not the page's data call.
+      if (entry.siteFile === true) continue;
       pending.push(frozen({ url: maskedAddress(address).slice(0, 200), ageMs: now - entry.startedAtMs }));
     }
     return frozen(pending.slice(0, 3));
@@ -18738,6 +18789,95 @@ export class BrowserKernelPlaywrightRuntime {
   }
 
   recipeWriteSnapshot() { return this.#recipeWrites.snapshot(); }
+  // Return only a session-keyed digest of the visible values in the exact
+  // control's form. Hidden tokens/nonces are deliberately excluded.
+  async writeFormDigest(command, { deadlineAtMs = this.#clock() + 750 } = {}) {
+    const phrase = `${command?.phrase ?? command?.label ?? ''}`.normalize('NFKC').replace(/\s+/gu, ' ').trim().toLowerCase();
+    try {
+      const canonical = await this.#bounded(() => this.#view().evaluate(wanted => {
+        const norm = value => `${value ?? ''}`.normalize('NFKC').replace(/\s+/gu, ' ').trim().toLowerCase();
+        const visible = element => {
+          if (!element || element.disabled === true || `${element.type ?? ''}`.toLowerCase() === 'hidden') return false;
+          const box = element.getBoundingClientRect?.(), style = element.ownerDocument?.defaultView?.getComputedStyle?.(element);
+          return !!box && box.width > 0 && box.height > 0 && style?.visibility !== 'hidden' && style?.display !== 'none';
+        };
+        const controls = [...(globalThis.document?.querySelectorAll?.('button, input[type="submit"], input[type="image"], input[type="button"], [role="button"]') ?? [])]
+          .filter(visible).filter(element => norm(`${element.textContent ?? ''} ${element.getAttribute?.('aria-label') ?? ''} ${element.value ?? ''} ${element.title ?? ''}`) === wanted);
+        if (controls.length !== 1) return null;
+        const form = controls[0].form ?? controls[0].closest?.('form');
+        if (!form) return null;
+        const rows = [];
+        for (const element of [...(form.elements ?? [])]) {
+          const type = `${element.type ?? element.tagName ?? ''}`.toLowerCase();
+          if (!visible(element) || !element.name || ['button', 'submit', 'reset', 'image'].includes(type)) continue;
+          if (['checkbox', 'radio'].includes(type) && element.checked !== true) continue;
+          let value = `${element.value ?? ''}`;
+          if (element.tagName?.toLowerCase() === 'select') value = [...(element.selectedOptions ?? [])].map(option => `${option.value ?? option.textContent ?? ''}`).join('\\u001f');
+          rows.push({ name: `${element.name}`, value });
+        }
+        rows.sort((left, right) => left.name.localeCompare(right.name) || left.value.localeCompare(right.value));
+        return JSON.stringify({ rows });
+      }, phrase), deadlineAtMs, 'write_form_digest_timeout');
+      return typeof canonical === 'string' ? this.#recipeWrites.digestForm?.(canonical) ?? null : null;
+    } catch { return null; }
+  }
+  async captureAutoMapForm(command, { deadlineAtMs = this.#clock() + 750 } = {}) {
+    const phrase = `${command?.phrase ?? command?.label ?? ''}`.normalize('NFKC').replace(/\s+/gu, ' ').trim().toLowerCase();
+    const within = typeof command?.within === 'string' ? command.within : null;
+    const signIn = command?.signIn === true;
+    try {
+      const form = await this.#bounded(() => this.#view().evaluate(({ wanted, within, signIn, selector, boxes }) => {
+        const norm = value => `${value ?? ''}`.normalize('NFKC').replace(/\s+/gu, ' ').trim().toLowerCase();
+        const visible = element => { const box = element?.getBoundingClientRect?.(), style = element?.ownerDocument?.defaultView?.getComputedStyle?.(element); return !!box && box.width > 0 && box.height > 0 && style?.visibility !== 'hidden' && style?.display !== 'none'; };
+        // The sign-in's form: the form of the control about to be pressed, else the one form of the page with a password
+        // box (never a button's words). The boxes the broker filled are resolved to the form's fields by name.
+        if (signIn) {
+          const withPassword = item => [...(item.elements ?? [])].some(element => `${element.type ?? ''}`.toLowerCase() === 'password');
+          let item = null;
+          try { const control = selector ? globalThis.document?.querySelector?.(selector) : null; item = control?.form ?? control?.closest?.('form') ?? null; } catch { /* not a selector this page knows */ }
+          if (!item || !withPassword(item)) { const forms = [...(globalThis.document?.forms ?? [])].filter(withPassword); item = forms.length === 1 ? forms[0] : null; }
+          if (!item) return null;
+          const members = [...(item.elements ?? [])];
+          const submit = members.find(element => ['button','submit','image'].includes(`${element.type ?? element.tagName ?? ''}`.toLowerCase()) && visible(element));
+          const filled = (Array.isArray(boxes) ? boxes : []).map(box => { let name = null; try { name = [...(globalThis.document?.querySelectorAll?.(box?.selector) ?? [])][0]?.name ?? null; } catch { /* unknown selector */ } return { field: `${box?.field ?? ''}`, name: name ? `${name}` : null }; }).filter(box => box.field && box.name);
+          return { address: `${globalThis.location?.href ?? ''}`.split('#')[0], method: `${item.getAttribute?.('method') ?? item.method ?? 'GET'}`.toUpperCase(), action: new URL(item.getAttribute?.('action') ?? item.action ?? globalThis.location.href, globalThis.location.href).href.split('#')[0],
+            fields: members.filter(element => element.name && !['button','submit','reset','image'].includes(`${element.type ?? element.tagName ?? ''}`.toLowerCase())).map(element => { const type = `${element.type ?? element.tagName ?? ''}`.toLowerCase(); return { name: `${element.name}`, kind: type === 'hidden' ? 'hidden' : type === 'password' ? 'password' : element.tagName?.toLowerCase() === 'select' ? 'select' : ['checkbox','radio'].includes(type) ? 'checkbox' : visible(element) ? 'visible' : 'hidden', value: `${element.value ?? ''}` }; }),
+            pressed: submit ? norm(`${submit.textContent ?? ''} ${submit.value ?? ''}`).slice(0, 64) : null, signInForm: true, signInBoxes: filled };
+        }
+        let controls = [...(globalThis.document?.querySelectorAll?.('button, input[type="submit"], input[type="image"], input[type="button"], [role="button"]') ?? [])].filter(visible).filter(element => norm(`${element.textContent ?? ''} ${element.getAttribute?.('aria-label') ?? ''} ${element.value ?? ''} ${element.title ?? ''}`) === wanted);
+        // Several controls share the words (a button per row) and the person named the row (`within`): the control
+        // whose nearest ancestor names that row is the one pressed.
+        if (controls.length > 1 && within) {
+          const distance = element => { for (let node = element.parentElement, steps = 0; node && steps < 10; node = node.parentElement, steps += 1) if (norm(node.textContent).includes(within)) return steps; return 99; };
+          const ranked = controls.map(element => ({ element, steps: distance(element) })).sort((left, right) => left.steps - right.steps);
+          if (ranked[0].steps < ranked[1].steps) controls = [ranked[0].element];
+        }
+        if (controls.length !== 1) return null;
+        const form = controls[0].form ?? controls[0].closest?.('form'); if (!form) return null;
+        const fields = [...(form.elements ?? [])].filter(element => element.name && !['button','submit','reset','image'].includes(`${element.type ?? element.tagName ?? ''}`.toLowerCase())).map(element => {
+          const type = `${element.type ?? element.tagName ?? ''}`.toLowerCase();
+          const kind = type === 'hidden' ? 'hidden' : type === 'password' ? 'password' : element.tagName?.toLowerCase() === 'select' ? 'select' : ['checkbox','radio'].includes(type) ? 'checkbox' : visible(element) ? 'visible' : 'hidden';
+          const value = element.tagName?.toLowerCase() === 'select' ? [...(element.selectedOptions ?? [])].map(option => `${option.value ?? option.textContent ?? ''}`).join('\\u001f') : `${element.value ?? ''}`;
+          return { name: `${element.name}`, kind, value };
+        });
+        const address = `${globalThis.location?.href ?? ''}`.split('#')[0];
+        // The pressed form's twins, other forms of the page with the same button words and the same visible field
+        // names. Where there is more than one, the person chose a record by the form they pressed (a row): the choice
+        // must become an input of the task or the task is not ready.
+        const signature = target => {
+          const members = [...(target.elements ?? [])];
+          const names = members.filter(element => element.name && !['button','submit','reset','image'].includes(`${element.type ?? element.tagName ?? ''}`.toLowerCase()) && visible(element)).map(element => `${element.name}`).sort().join(',');
+          const buttons = members.filter(element => ['button','submit','image'].includes(`${element.type ?? element.tagName ?? ''}`.toLowerCase()) && visible(element)).map(element => norm(`${element.textContent ?? ''} ${element.getAttribute?.('aria-label') ?? ''} ${element.value ?? ''} ${element.title ?? ''}`)).sort().join('|');
+          return `${buttons}#${names}`;
+        };
+        const twins = [...(globalThis.document?.forms ?? [])].filter(other => other !== form && signature(other) === signature(form)).length;
+        return { address, method: `${form.getAttribute?.('method') ?? form.method ?? 'GET'}`.toUpperCase(), action: new URL(form.getAttribute?.('action') ?? form.action ?? address, address).href.split('#')[0], fields, twins };
+      }, { wanted: phrase, within, signIn, selector: typeof command?.selector === 'string' ? command.selector.slice(0, 1_024) : null, boxes: Array.isArray(command?.boxes) ? command.boxes.slice(0, 8) : [] }), deadlineAtMs, 'auto_map_form_capture');
+      if (form && typeof form === 'object' && phrase && form.signInForm !== true) form.pressed = phrase; // the button's own words name the task
+      this.#autoMapRecorder?.formAtPressSeen?.(form);
+      return form;
+    } catch { return null; }
+  }
   // REPLAYDESIGN27: the witness's two inputs, as public methods so the lifted bind and admission seams need no
   // private field — the current main-document generation, and the mark of an input the runtime dispatched.
   // An unwitnessed main document (an unsupported or cached response replaced the page without a new generation) has
@@ -19930,6 +20070,8 @@ export class BrowserKernelPlaywrightRuntime {
     const nonce = `x-apc-${randomBytes(9).toString('hex')}`;
     const bound = new Set();
     const hops = [target.href];
+    // X3 (1.0.26): the token is one of the engine's while this read runs; the page's request it became carries it.
+    this.#siteFileNonces.add(nonce);
     let settle = null;
     const outcome = new Promise(resolve => { settle = resolve; });
     const step = async promise => {
@@ -20017,6 +20159,7 @@ export class BrowserKernelPlaywrightRuntime {
       const answer = await step(outcome);
       return answer;
     } catch { return refused(0, {}, 'failed', [...hops]); } finally {
+      this.#siteFileNonces.delete(nonce);
       if (session) {
         await session.send('Fetch.disable').catch(() => {});
         if (bypassed) await session.send('Network.setBypassServiceWorker', { bypass: false }).catch(() => {});
@@ -20079,13 +20222,43 @@ export class BrowserKernelPlaywrightRuntime {
   // S3: command layer calls this immediately before an act. Values remain in
   // the recorder's custody-local provenance table.
   autoMapAct(input = {}) { return this.#autoMapRecorder?.act(input) ?? null; }
+  // The box the broker filled for the sign-in (which vault field it carries, where): a name and a selector, never a value.
+  autoMapSignInBox(box) { return this.#autoMapRecorder?.signInBox?.(box) ?? null; }
   autoMapEngineProbe(url) { return this.#autoMapRecorder?.engineProbe(url) ?? null; }
   autoMapShown(key, valuesFound = []) { return this.#autoMapRecorder?.shown(key, valuesFound) ?? null; }
   autoMapShownSince(atMs, valuesFound = [], text = null) { return this.#autoMapRecorder?.shownSince(atMs, valuesFound, text) ?? 0; }
+  autoMapTaskEvidence(text, atMs = 0) { return this.#autoMapRecorder?.taskEvidence(text, atMs) ?? 0; }
+  // The page a session ends on says what a task did as much as the moment of the press does (a slow confirmation page).
+  autoMapConfirmation(text, atMs = 0) { return this.#autoMapRecorder?.confirmationText?.(text, atMs) ?? 0; }
+  autoMapSignInFacts() { return this.#autoMapRecorder?.signInFacts?.() ?? {}; }
   autoMapRecorderSnapshot() { return this.#autoMapRecorder?.snapshot() ?? []; }
+  async #autoMapFinishBody(key) {
+    const item = this.#autoMapDeferredBodies.get(key);
+    if (!item) return;
+    this.#autoMapDeferredBodies.delete(key);
+    try {
+      const sizes = await item.request.sizes();
+      const bytes = Number(sizes?.responseBodySize);
+      if (!Number.isFinite(bytes) || bytes > 262_144) return;
+      const text = await item.response.text();
+      if (Buffer.byteLength(text, 'utf8') <= 262_144) this.#autoMapRecorder?.body(key, { status: item.status, contentType: item.contentType, rawText: text });
+    } catch { /* a body lost before close remains unknown */ }
+  }
+  async autoMapFlushBodies() {
+    await Promise.all([...this.#autoMapDeferredBodies.keys()].map(key => this.#autoMapFinishBody(key)));
+  }
   async autoMapJoin({ mapper, site, login, sessionId = null, input = {}, sessionCheck = null, secretSources = [], signedIn = false, accountKey = null } = {}) {
+    await this.autoMapFlushBodies();
     const { collectAutoMapRun } = await import('./apc-auto-map-session.mjs');
-    return collectAutoMapRun({ mapper, recorder: this.#autoMapRecorder, site, login, sessionId, input, sessionCheck, secretSources, signedIn, accountKey });
+    const joined = collectAutoMapRun({ mapper, recorder: this.#autoMapRecorder, site, login, sessionId, input, sessionCheck, secretSources, signedIn, accountKey });
+    if (!joined?.run) return joined;
+    // The task is drafted from the task's own rows (sending ones included), never from the read mapper's filtered run.
+    const { draftMappedTask, draftMappedTasks } = await import('./apc-auto-map-task.mjs');
+    const taskRows = joined.taskRequests ?? [];
+    const facts = this.autoMapSignInFacts();
+    const tasks = draftMappedTasks({ site, loginKey: login, action: 'action', requests: taskRows, signIn: facts });
+    const first = tasks.drafts[0] ? { ok: true, draft: tasks.drafts[0] } : draftMappedTask({ site, loginKey: login, action: 'action', requests: taskRows, signIn: facts });
+    return { ...joined, taskRequests: taskRows, taskDraft: first, taskDrafts: tasks.drafts.length ? tasks.drafts : first.draft ? [first.draft] : [] };
   }
 
   readNetworkJournal(input = {}) {

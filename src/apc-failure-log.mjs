@@ -60,6 +60,20 @@ const codeList = new Set(Array.isArray(codes) ? codes : Object.values(codes).fla
 const noop = () => {};
 const stub = () => ({ replyHook: () => null, journal: noop, close: async () => {}, probeAllowed: () => false, controlKeys: () => null, sealConfirmSpec: () => null, sealedFind: () => null, sealedTyped: () => true, sealedTypedContains: () => true, typedWords: () => true, typedInputWords: () => true, typedInputContains: () => true, shapeProposal: () => null, shapePromotedForms: () => [], shapeCandidates: () => [], shapeNeedsBaseline: () => false, shapeIndex: () => null, routePreference: () => null, routeIndex: () => null, recordRequestPairing: () => false, pageSite: () => null, accountPage: () => null, status: () => ({ mode: 'off' }) });
 const normalizedWords = value => typeof value === 'string' ? value.normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ').trim() : '';
+// Members of a command that are a secret by name: kept as the marker, never as their value, wherever this file digests or keeps one.
+const SECRET_MEMBERS = new Set(['code']);
+const markTypedSecrets = command => {
+  if (!command || typeof command !== 'object' || Array.isArray(command)) return command;
+  let out = null;
+  for (const name of SECRET_MEMBERS) if (typeof command[name] === 'string' && command[name]) { out ??= { ...command }; out[name] = '[typed]'; }
+  return out ?? command;
+};
+/** One digest per argument of a command (the chain's "same arguments" test). A one-time code is a secret in logs too (T5): six digits
+ * would be read back from their digest by trying them all, so it is digested as the marker History keeps for it, never as its value. */
+export function failureArgDigests(rawCommand) {
+  const sampled = boundedValue(markTypedSecrets(rawCommand), true);
+  return Object.fromEntries(Object.keys(sampled).filter(k => !envelope.includes(k)).map(k => [k, hash(JSON.stringify(sampled[k]) ?? 'null')]));
+}
 const hash = value => createHash('sha256').update(value).digest('hex');
 const emptyHash = hash(''), emptyArgsDigest = hash('{}');
 const hmac = (key, value, n = 8) => createHmac('sha256', key).update(value).digest('hex').slice(0, n);
@@ -2020,8 +2034,7 @@ export function createFailureLog({ env = process.env, repositoryRoot = path.reso
       expireConsumers(at);
       const old = chains.get(consumer);
       if (!old && chains.size >= 256) endConsumer(chains.keys().next().value, at);
-      const sampled = boundedValue(rawCommand, true);
-      const argDigests = Object.fromEntries(Object.keys(sampled).filter(k => !envelope.includes(k)).map(k => [k, hash(JSON.stringify(sampled[k]) ?? 'null')]));
+      const argDigests = failureArgDigests(rawCommand);
       const digest = Object.keys(argDigests).length ? hash(JSON.stringify(argDigests)) : emptyArgsDigest;
       const target = command.phrase ?? command.label ?? command.to;
       const targetDigest = target === undefined ? null : boundedDigest([rawCommand.phrase ?? rawCommand.label ?? rawCommand.to, rawCommand.within ?? null]);

@@ -91,8 +91,14 @@ export function createPasskeyCapture({ clock = Date.now } = {}) {
   // After an op that acts on a page and was not decorated (or whose decorate had no time): its page is not known.
   // `ownSince`: the op began then and makes its own sign-in (signIn): a record it made itself is its own sign-in act,
   // whatever page its password went into (an identifier-first login fills it on a second page).
-  function acted({ lane, ownSince = null }) {
+  // The op that makes its own sign-in (signIn) says so once its fill is done, whichever path its reply takes: a record
+  // it made itself is its sign-in act, whatever page its password went into (a reply that had time to look at its
+  // page never called acted(), so the lane's next page ended the record and the owner no longer knew the login).
+  function ownSignIn({ lane, ownSince = null }) {
     if (Number.isFinite(ownSince)) for (const [, record] of inLane(lane)) if (!record.signedIn && record.at >= ownSince) record.signedIn = true;
+  }
+  function acted({ lane, ownSince = null }) {
+    ownSignIn({ lane, ownSince });
     judge(lane, pages.get(lane) ?? null, null, { undecorated: true, ownSince });
     pages.set(lane, { doc: undefined, site: null, password: null });
   }
@@ -168,5 +174,5 @@ export function createPasskeyCapture({ clock = Date.now } = {}) {
       said: `not armed: ${`${result?.error ?? result?.code ?? 'the registration was refused'}`.slice(0, 200)}` });
   }
 
-  return { noteBrokerSignIn, watching, loginForOrigin, forgetLane, observe, acted, offer };
+  return { noteBrokerSignIn, watching, loginForOrigin, forgetLane, observe, acted, ownSignIn, offer };
 }

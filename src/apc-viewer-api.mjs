@@ -371,10 +371,10 @@ export function settingsView(options = {}) {
       value: loadSiteRouterSettings(options).enabled === 'on' ? 'On' : 'Off (default)', choices: [['off', 'Off'], ['on', 'On']],
       explanation: 'Runs the operations of a site you installed (apc site add) without opening a browser. A site that needs a browser to sign in opens one briefly for that. Off: agents use the browser as before.' },
     { id: 'auto-map', group: 'APC engine', kind: 'choice', setting: 'autoMap', field: 'enabled', key: 'engine.autoMap.enabled',
-      label: 'Learn site reads from visits', current: loadAutoMapSettings(options).enabled, effective: loadAutoMapSettings(options).enabled,
+      label: 'Learn from visits', current: loadAutoMapSettings(options).enabled, effective: loadAutoMapSettings(options).enabled,
       chosen: loadAutoMapSettings(options).enabled === 'off' ? null : 'on', defaultChoice: 'off',
       value: loadAutoMapSettings(options).enabled === 'on' ? 'On' : 'Off (default)', choices: [['off', 'Off'], ['on', 'On']],
-      explanation: 'APC remembers which reads a site answers while you or an agent use it, and sends the site a few requests of its own to check them. It keeps your sign-in for those sites, encrypted on this computer, to run them later without a browser. See or delete what it learned: apc site list, apc site remove.' });
+      explanation: 'APC remembers which reads a site answers while you or an agent use it, and sends the site a few requests of its own to check them. It also keeps a task it saw you do there as a draft: a draft sends nothing by itself and runs only after you have added it (apc site drafts, apc site add-draft). It keeps your sign-in for those sites, encrypted on this computer, to run them later without a browser. See or delete what it learned: apc site list, apc site remove.' });
   rows.push(
     { id: 'idle', group: 'Session defaults', key: 'engine.idleTimeoutMs', label: 'Close idle sessions after',
       current: settings.engine.idleTimeoutMs, value: durationWords(settings.engine.idleTimeoutMs), choices: IDLE_CHOICES },
@@ -723,14 +723,14 @@ export async function startViewerApi({ env = process.env, backend = createSessio
     '/v1/site-profiles/draft': ['POST'], '/v1/site-profiles/reviewed-map': ['PUT', 'DELETE'],
     '/v1/site-profiles': ['GET'], '/v1/site-memory/forget': ['POST'], '/v1/procedures/forget': ['POST'], '/v1/accounts/sites': ['GET'],
     '/v1/accounts/order': ['GET'], '/v1/accounts/order/view': ['POST'], '/v1/accounts/order/move': ['POST'], '/v1/accounts/order/forget': ['POST'],
-    '/v1/settings/graphical': ['GET', 'PATCH'], '/v1/settings': ['GET', 'PATCH'], '/v1/settings/pin': ['PUT'], '/v1/settings/fast-key': ['PUT'], '/v1/settings/fast-key-check': ['POST'], '/v1/settings/openrouter-key': ['PUT'], '/v1/settings/openrouter-key-check': ['POST'], '/v1/settings/handback-models': ['GET'], '/v1/settings/proxy-auth': ['PUT'], '/v1/settings/cloud-key': ['PUT'], '/v1/settings/cloud-check': ['POST'], '/v1/relay': ['GET'], '/v1/relay/approve': ['POST'], '/v1/relay/forget-payment': ['POST'],
+    '/v1/settings/graphical': ['GET', 'PATCH'], '/v1/settings': ['GET', 'PATCH'], '/v1/settings/pin': ['PUT'], '/v1/settings/fast-key': ['PUT'], '/v1/settings/fast-key-check': ['POST'], '/v1/settings/openrouter-key': ['PUT'], '/v1/settings/openrouter-key-check': ['POST'], '/v1/settings/handback-models': ['GET'], '/v1/settings/proxy-auth': ['PUT'], '/v1/settings/cloud-key': ['PUT'], '/v1/settings/cloud-check': ['POST'], '/v1/relay': ['GET'], '/v1/relay/approve': ['POST'], '/v1/relay/decline': ['POST'], '/v1/relay/forget-payment': ['POST'],
     ...(ApCBrokerVault.supportsOwnerLoginSites ? { '/v1/vault/login-sites': ['POST'] } : {}),
     ...(ApCBrokerVault.supportsDocumentation ? { '/v1/vault/document': ['POST'] } : {}),
     ...(ApCBrokerVault.supportsDocumentation ? { '/v1/vault/import/plan': ['POST'], '/v1/vault/import': ['POST'] } : {}),
     '/v1/vault/edits': ['POST'], '/v1/vault/site-lock': ['POST'], '/v1/vault': ['GET'], '/v1/vault/file': ['GET', 'PUT'], '/v1/vault/key-file': ['GET'], '/v1/vault/recovery-salts': ['GET'], '/v1/failures': ['GET'], '/v1/failures/log': ['POST'],
   };
   const handle = async (req, res, { viaSocket = false } = {}) => {
-    res.setHeader('Cache-Control', ['/v1/site-profiles', '/v1/site-profiles/draft', '/v1/site-profiles/reviewed-map', '/v1/failures', '/v1/failures/log', '/v1/relay', '/v1/relay/approve', '/v1/relay/forget-payment', '/v1/settings/pin', '/v1/settings/fast-key', '/v1/settings/fast-key-check', '/v1/settings/openrouter-key', '/v1/settings/openrouter-key-check', '/v1/settings/proxy-auth', '/v1/settings/cloud-key', '/v1/settings/cloud-check'].includes(req.url?.split('?')[0]) ? 'no-store' : 'private, no-cache');
+    res.setHeader('Cache-Control', ['/v1/site-profiles', '/v1/site-profiles/draft', '/v1/site-profiles/reviewed-map', '/v1/failures', '/v1/failures/log', '/v1/relay', '/v1/relay/approve', '/v1/relay/decline', '/v1/relay/forget-payment', '/v1/settings/pin', '/v1/settings/fast-key', '/v1/settings/fast-key-check', '/v1/settings/openrouter-key', '/v1/settings/openrouter-key-check', '/v1/settings/proxy-auth', '/v1/settings/cloud-key', '/v1/settings/cloud-check'].includes(req.url?.split('?')[0]) ? 'no-store' : 'private, no-cache');
     res.setHeader('Vary', 'Origin');
     try {
       // The Host rule guards the TCP listener against DNS rebinding; a Unix socket has no host to rebind.
@@ -941,10 +941,10 @@ export async function startViewerApi({ env = process.env, backend = createSessio
         res.end(snapshot.bytes); return;
       }
       if (route === '/v1/health') return reply(res, 200, { ok: true, apiVersion: 1, engine: ENGINE_VERSION });
-      if (route === '/v1/relay' || route === '/v1/relay/approve' || route === '/v1/relay/forget-payment') {
+      if (route === '/v1/relay' || route === '/v1/relay/approve' || route === '/v1/relay/decline' || route === '/v1/relay/forget-payment') {
         if (req.url !== route) throw failure(400, 'invalid_request', 'Relay requests do not accept query parameters.');
         if (route === '/v1/relay/forget-payment') return reply(res, 200, relay.forgetPayment(input));
-        return reply(res, 200, route === '/v1/relay' ? await relay.snapshot() : await relay.approve(input));
+        return reply(res, 200, route === '/v1/relay' ? await relay.snapshot() : route === '/v1/relay/approve' ? await relay.approve(input) : await relay.decline(input));
       }
       // Read-only: FAILLOG22's reader as an agent caller sees it (apc-failures-panel.mjs). One optional class.
       if (route === '/v1/failures') {
@@ -1342,7 +1342,14 @@ function writesToJournal(env, descriptor = 1) {
   catch { return false; }
 }
 
+export const VIEWER_HELP = `apc viewer — open the local web interface
+
+Starts the local Protocolis viewer and prints its URL and access token.
+Usage: apc viewer [--port N] [--socket PATH] [--allow-origin ORIGIN]... [--new-token]
+`;
+
 export async function runViewerCli(argv, apiOptions = {}) {
+  if (argv.length === 1 && ['--help', '-h'].includes(argv[0])) { process.stdout.write(VIEWER_HELP); return 0; }
   const options = { allowOrigins: [] };
   for (let i = 0; i < argv.length; i++) {
     // VIEWERTOKEN0912: the one flag without a value. It ends what windows hold: this start mints a new token for its port.

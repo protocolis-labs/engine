@@ -8,6 +8,7 @@ import { custodyKeyFor, listRecords, readRecord, writeRecord } from './apc-auto-
 import { usefulShape } from './apc-auto-map-proof.mjs';
 
 const SCHEMA = 'apc-auto-map.v1';
+const OPERATION_RE = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/u; // as the site map names an operation (the drafter's rule)
 const MAP_SCHEMA = 'apc-mapped-site.v1';
 const SITE_RE = /^[a-z0-9][a-z0-9-]{0,62}$/u;
 const SECRET_NAME = /(?:pass(word)?|secret|token|cookie|authorization|credential|otp|csrf|bearer|session|api[-_]?key|private|typed)/iu;
@@ -723,7 +724,27 @@ function writeDraft(site, login, loginKeyValue, operation, evidence, accountKey 
     if (files.length === 0) return { ok: false, site: normalized.site, reason: rejected.at(-1) ?? 'secret_in_draft', rejected };
     return { ...files[0], files: files.map(item => item.file), rejected };
   }
-  return Object.freeze({ draft, learn, recordRun, pending, candidates, offer, transition, check, prove, compareRuns, measureRun });
+  // A task the recorder saw done, kept for the person. State 'task', and no source map: the site runtime takes a
+  // record for a learned read only by its state and its source, so a task draft is never offered or run by itself.
+  // One file per site, login and operation: a draft seen again replaces the one before it.
+  function keepTaskDraft(task, { site = null, login = null } = {}) {
+    const siteName = siteOf(site);
+    if (!draftDir) return { ok: false, reason: 'state_required' };
+    if (!siteName || typeof login !== 'string' || !login || !task || typeof task !== 'object') return { ok: false, reason: 'task_draft_invalid' };
+    const key = loginKey(login), operation = typeof task.operation === 'string' && OPERATION_RE.test(task.operation) ? task.operation : 'action'; // an operation's name, not a site's
+    const dir = path.join(draftDir, siteName, key);
+    for (const { file, record } of listRecords(dir)) if (record.state === 'task' && record.operation === operation) { try { unlinkSync(file); } catch { /* replaced below */ } }
+    const record = { schema: SCHEMA, state: 'task', site: siteName, loginKey: key, login, operation, createdAt: new Date(now()).toISOString(), task };
+    try { const file = path.join(dir, `task-${hash(`${siteName}:${key}:${operation}`).slice(0, 16)}.json`); writeRecord(file, record); return { ok: true, file, site: siteName, loginKey: key, operation, state: task.state ?? null }; }
+    catch { return { ok: false, reason: 'task_draft_write_failed' }; }
+  }
+  function taskDrafts(site = null, login = null) {
+    if (!draftDir) return [];
+    return listRecords(draftDir).filter(({ record }) => record.schema === SCHEMA && record.state === 'task' && (!site || record.site === site) && (!login || record.loginKey === loginKey(login)))
+      .map(({ file, record }) => ({ file, record })).sort((a, b) => a.record.createdAt.localeCompare(b.record.createdAt));
+  }
+  function dropTaskDraft(file) { if (typeof file !== 'string' || !file.startsWith(`${draftDir}${path.sep}`)) return false; try { unlinkSync(file); return true; } catch { return false; } }
+  return Object.freeze({ draft, learn, recordRun, pending, candidates, offer, transition, check, prove, compareRuns, measureRun, keepTaskDraft, taskDrafts, dropTaskDraft });
 }
 
 export const autoMapSchema = MAP_SCHEMA;

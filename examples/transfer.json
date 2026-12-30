@@ -1,0 +1,19 @@
+{
+  "schema": "apc-mapped-site.v1",
+  "site": "example-transfer",
+  "title": "Loopback three-page transfer example",
+  "origins": ["http://127.0.0.1"],
+  "operations": {
+    "status": { "request": { "method": "GET", "url": "http://127.0.0.1/status" } },
+    "transfer": {
+      "kind": "write",
+      "money": true,
+      "input": { "recipient": "string", "amount": { "type": "integer", "min": 1 } },
+      "steps": [
+        { "name": "prepare", "request": { "method": "POST", "url": "http://127.0.0.1/transfer/prepare", "json": { "recipient": "{{input.recipient}}", "amount": "{{input.amount}}" } }, "prepares": true },
+        { "name": "review", "request": { "method": "GET", "url": "http://127.0.0.1/transfer/review" }, "review": { "fields": ["recipient", "amount"] } },
+        { "name": "submit", "request": { "method": "POST", "url": "http://127.0.0.1/transfer/submit" }, "commit": true, "readBack": { "operation": "status", "expect": { "recipient": "{{input.recipient}}", "amount": "{{input.amount}}", "status": "done" } } }
+      ]
+    }
+  }
+}

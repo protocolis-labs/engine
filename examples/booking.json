@@ -1,0 +1,17 @@
+{
+  "schema": "apc-mapped-site.v1",
+  "site": "example-booking",
+  "title": "Loopback booking example",
+  "origins": ["http://127.0.0.1"],
+  "operations": {
+    "status": { "request": { "method": "GET", "url": "http://127.0.0.1/status" } },
+    "book": {
+      "kind": "write",
+      "input": { "reference": { "type": "string", "pattern": "^B-[0-9]+$" } },
+      "steps": [
+        { "name": "prepare", "request": { "method": "POST", "url": "http://127.0.0.1/prepare", "json": { "reference": "{{input.reference}}" } }, "prepares": true, "review": { "fields": ["reference"] } },
+        { "name": "commit", "request": { "method": "POST", "url": "http://127.0.0.1/commit", "json": { "reference": "{{input.reference}}" } }, "commit": true, "readBack": { "operation": "status", "expect": { "reference": "{{input.reference}}", "status": "done" } } }
+      ]
+    }
+  }
+}

@@ -32,6 +32,7 @@ windows-sys = { version = "0.61", features = ["Win32_System_Threading", "Win32_U
 
 [features]
 custom-protocol = ["tauri/custom-protocol"]
+update-smoke = []
 
 [profile.dev]
 debug = 0

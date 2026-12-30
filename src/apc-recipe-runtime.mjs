@@ -1,4 +1,5 @@
 import { getDomain } from 'tldts';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { warmLinkNameAllowed, webOrigin } from './pure/warm-route-plan.mjs';
 import { recipeLocationMatches } from './apc-recipe-replay.mjs';
 
@@ -125,7 +126,19 @@ let actBindings = 0;
 export function createRecipeWriteObserver({ mode = 'on-request', captureDir = process.env.APC_RECIPE_CAPTURE_DIR, clock = Date.now } = {}) {
   // Off is a construction-time decision. It allocates no diagnostic state and
   // never attaches listeners or invokes a coverage probe, even if miscalled.
-  if (mode === 'off') return { bind() {}, markInput() {}, async refresh() {}, snapshot: () => ({ observable: false }) };
+  if (mode === 'off') {
+    // Repeat protection still needs a private, value-free form identity when
+    // replay observation is disabled. Keep this lane free of listeners and
+    // request state; only the owner-local keyed digest remains.
+    const writeDigestKey = randomBytes(32);
+    return {
+      bind() {}, markInput() {}, async refresh() {}, snapshot: () => ({ observable: false }),
+      digestForm(canonical) {
+        if (typeof canonical !== 'string' || canonical.length === 0 || canonical.length > 32_768) return null;
+        return createHmac('sha256', writeDigestKey).update(canonical).digest('hex');
+      },
+    };
+  }
   let page = null, current = () => false, observable = false, sequence = 0, generation = 0;
   let anySiteWrites = 0;
   // What an act did, for the one rule every place that judges an act shares (src/apc-act-write.mjs). Four counters
@@ -140,6 +153,10 @@ export function createRecipeWriteObserver({ mode = 'on-request', captureDir = pr
   // (And when the latest of them was sent, by the clock, in the document that is still the page's: a page that sends
   // such a request with no act of the agent behind it is one whose later requests cannot be laid at a click's door.)
   let actScriptWrites = 0, actScriptRefused = 0, actScriptWriteAt = 0, actScriptWriteIn = null;
+  // Keep only a keyed visible-form identity for write-evidence comparison.
+  // Request bodies are never read into the snapshot: scripts have no visible
+  // form identity and therefore remain conservative.
+  const writeDigestKey = randomBytes(32);
   const actScriptRequests = new WeakSet(), actScriptAnswers = new WeakSet();
   const actStarts = [];
   const actSetOut = () => {
@@ -402,6 +419,10 @@ export function createRecipeWriteObserver({ mode = 'on-request', captureDir = pr
         if (boundGeneration === generation && probe === probeGeneration) workerCovered = covered === true;
       } catch { /* unreadable or timed out: keep this snapshot unobservable */ }
     },
+    digestForm(canonical) {
+      if (typeof canonical !== 'string' || canonical.length === 0 || canonical.length > 32_768) return null;
+      return createHmac('sha256', writeDigestKey).update(canonical).digest('hex');
+    },
     snapshot() {
       const diagnostic = categories ? { requestCategories: [...categories.values()].map(category => ({ ...category })) } : null;
       const attributed = generationOf === null ? null : { actSequence, ownByGeneration: Object.fromEntries(ownByGeneration) };
@@ -415,8 +436,9 @@ export function createRecipeWriteObserver({ mode = 'on-request', captureDir = pr
       // nothing across a change of page.
       let listening = false;
       try { listening = observable && current() && page?.isClosed?.() !== true; } catch { /* lost */ }
-      Object.defineProperty(result, 'actWrites', { value: Object.freeze({ listening, workers: workerEvents, binding: actBinding, documentWrites: actDocumentWrites, otherWrites: actOtherWrites, getNavigations: actGetNavigations, navigationStarts: actNavigationStarts, starts: Object.freeze([...actStarts]),
-        scriptWrites: actScriptWrites, scriptRefused: actScriptRefused, scriptWriteAt: actScriptWriteIn === currentGeneration() ? actScriptWriteAt : 0 }) });
+      const actWitness = { listening, workers: workerEvents, binding: actBinding, documentWrites: actDocumentWrites, otherWrites: actOtherWrites, getNavigations: actGetNavigations, navigationStarts: actNavigationStarts, starts: Object.freeze([...actStarts]),
+        scriptWrites: actScriptWrites, scriptRefused: actScriptRefused, scriptWriteAt: actScriptWriteIn === currentGeneration() ? actScriptWriteAt : 0 };
+      Object.defineProperty(result, 'actWrites', { value: Object.freeze(actWitness) });
       // The private witness is read explicitly by the automatic recorder. A
       // public spread or JSON serialization retains the explicit replay ABI.
       if (mode === 'always') {

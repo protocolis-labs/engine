@@ -11,6 +11,26 @@ const preflight = new Set(['invalid_parameters', 'invalid_command', 'session_lea
 // What the session program saw the act do rides on its reply (src/apc-act-write.mjs); a reply without it is judged by
 // the operation and the words alone, as every reply was before.
 const factsOf = payload => payload?.[ACT_WRITE_FACTS] ?? payload?.result?.[ACT_WRITE_FACTS] ?? null;
+const DIGEST = /^[a-f0-9]{64}$/iu;
+// A digest is trusted only when noteForm installed it. An enumerable formDigest
+// can arrive from the agent's JSON and must not create a fresh repeat key.
+const FORM_DIGEST_NOTE = Symbol('apc.formDigestNote');
+const writeDigest = command => command?.[FORM_DIGEST_NOTE] === true
+  && Object.getOwnPropertyDescriptor(command, 'formDigest')?.enumerable === false
+  && typeof command.formDigest === 'string' && DIGEST.test(command.formDigest)
+  ? command.formDigest.toLowerCase() : null;
+const writeKey = command => {
+  const base = actWriteKey(command), digest = writeDigest(command);
+  return base === null || digest === null ? base : `${base}#${digest}`;
+};
+const sameWriteKey = (left, right) => {
+  if (left === right) return true;
+  if (typeof left !== 'string' || typeof right !== 'string') return false;
+  const base = value => value.split('#', 1)[0];
+  // A caller that cannot provide the current form digest must fail closed: it
+  // cannot distinguish another record from a repeat of the held one.
+  return !left.includes('#') && base(left) === base(right);
+};
 // A reply may also carry word of an earlier press whose write was only seen after its own reply (a page that sends
 // its purchase late): it is counted once, with the reply that brings the word.
 const LATE_WRITE = Symbol.for('apc.lateWrite');
@@ -219,12 +239,19 @@ export function createWriteEvidence({ clock = Date.now } = {}) {
         return mark;
       } catch { return null; }
     },
+    // The form's identity rides on the command unseen: it is this guard's own note, no parameter of the agent's. A member
+    // the recorder can see makes it drop the whole recording (`parameters`), and it would enter every log and digest.
+    noteForm(command, digest) {
+      if (typeof digest !== 'string' || !DIGEST.test(digest)) return;
+      Object.defineProperty(command, FORM_DIGEST_NOTE, { value: true, enumerable: false, configurable: true });
+      Object.defineProperty(command, 'formDigest', { value: digest.toLowerCase(), enumerable: false, configurable: true, writable: true });
+    },
     // How long a repeat of a purchase-named press should still wait, in ms: the first press was seen to send nothing,
     // the page has sent nothing since, and the moment in which it might is not over. 0 where nothing is waited for.
     pause(task, command) {
       try {
         const late = tasks.get(task)?.late;
-        if (!late || !fenced.has(command?.op) || actWriteKey(command) !== late.key) return 0;
+        if (!late || !fenced.has(command?.op) || !sameWriteKey(writeKey(command), late.key)) return 0;
         if (actLateSeen(late.from, typeof pageNow === 'function' ? pageNow() : null) !== 'none') return 0;
         return Math.max(0, late.at + LATE_WRITE_WAIT_MS - clock());
       } catch { return 0; }
@@ -236,8 +263,10 @@ export function createWriteEvidence({ clock = Date.now } = {}) {
       const state = tasks.get(task);
       settle(state, fenced.has(command?.op) || LEAVES.has(command?.op), !LOOKS.has(command?.op));
       if (!state || !fenced.has(command?.op)) return null;
-      const key = actWriteKey(command);
-      if (!state.held.has(key) && state.open?.key !== key) return null;
+      const key = writeKey(command);
+      const heldMatch = [...state.held].some(held => sameWriteKey(key, held));
+      const openMatch = state.open?.key !== undefined && sameWriteKey(key, state.open.key);
+      if (!heldMatch && !openMatch) return null;
       return told(state, { ok: false, acted: false, sentAgain: false, code: 'write_outcome_unknown',
         error: 'Nothing was pressed this time: an earlier write may have taken effect.',
         next: 'Check the intended account, record and attempt by an authorized read. Do not repeat an unresolved write.',
@@ -269,13 +298,13 @@ export function createWriteEvidence({ clock = Date.now } = {}) {
     note(task, command, reply) {
       // (A reply that only brings word of an earlier press is no act of its own.)
       if (!fenced.has(command?.op) || reply?.[LATE_WRITE] === true) return reply;
-      const facts = factsOf(reply), verdict = actWriteVerdict(command, facts), key = verdict.key;
+      const facts = factsOf(reply), verdict = actWriteVerdict(command, facts), key = writeKey(command);
       if (verdict.late === true && facts?.from && actAnswerable(reply) && !actOutcomeSeen(reply, facts) && !actShownByControl(reply)) {
         // Named for a purchase, seen to send nothing and show nothing, on a page that keeps quiet by itself: kept
         // until the agent's next act, with what it would be if the page sends its request late.
         const state = tasks.get(task) ?? { held: new Set() };
-        const lateKey = actWriteKey(command), delivery = inputOf(command, reply, { write: true });
-        if (lateKey !== null && !state.held.has(lateKey) && delivery !== null && delivery !== 'withheld') {
+        const lateKey = writeKey(command), delivery = inputOf(command, reply, { write: true });
+        if (lateKey !== null && ![...state.held].some(held => sameWriteKey(lateKey, held)) && delivery !== null && delivery !== 'withheld') {
           const write = written(reply), { evidence, uncertain } = judged({ ...state, ...write }, reply, delivery);
           if (uncertain) { state.late = { key: lateKey, from: facts.from, at: clock(), write, evidence }; tasks.set(task, state); }
         }
@@ -301,15 +330,35 @@ export function createWriteEvidence({ clock = Date.now } = {}) {
       // see (a new page arrived, its effect was read), it is as it always was: no mark, no hold. Only one the page
       // showed nothing for is an unresolved write. What was fenced before keeps its stricter rule below.
       const answerable = verdict.hold !== 'always';
-      if (answerable && (delivery === 'withheld' || actOutcomeSeen(reply, facts) || (verdict.by === 'script_request' && actShownByControl(reply)))) return reply;
+      const getOnlyNavigation = verdict.by === 'name' && facts?.documentWrites === 0 && facts?.otherWrites === 0
+        && facts?.getNavigations > 0;
+      // A page that arrived is no answer where the caller named the words it had to show and they did not come.
+      const missedConfirmation = reply?.unconfirmed === true || reply?.confirm?.met === false;
+      const strictOutcome = !missedConfirmation && (facts?.committed === true
+        || reply?.download?.received === true
+        || reply?.landed !== undefined && reply?.landed !== null);
+      const outcomeSeen = !getOnlyNavigation && (verdict.hold === 'always' ? strictOutcome
+        : actOutcomeSeen(reply, facts) || (verdict.by === 'script_request' && actShownByControl(reply)));
+      if (answerable && (delivery === 'withheld' || outcomeSeen)) return reply;
       const state = tasks.get(task) ?? { held: new Set() };
       if (delivery !== 'withheld') Object.assign(state, written(reply));
-      const { evidence, uncertain } = judged(state, reply, delivery);
+      const { evidence, uncertain: judgedUncertain } = judged(state, reply, delivery);
+      // A strict commit is still protected after a clear answer, but only for
+      // this form's digest. That lets a task continue with another booking or
+      // transfer without weakening the unchanged-form repeat guard.
+      if (verdict.hold === 'always' && outcomeSeen) {
+        state.last = evidence;
+        state.held.add(key);
+        tasks.set(task, state);
+        // The mark stays, as in every release: a page that arrived is no proof of the write (it can say "rejected").
+        return { ...reply, writeEvidence: evidence };
+      }
+      const uncertain = judgedUncertain || (verdict.hold === 'always' && delivery !== 'withheld');
       // An operation that names no control has nothing a repeat could be compared with: marked, never refused.
       const holdKey = verdict.hold === 'noted' ? null : key;
       // A page can still answer only an act that was given and did not fail or miss its own named confirmation.
       // (One watch at a time: another write to watch leaves an earlier one that is still waiting held.)
-      const watch = answerable && uncertain && actAnswerable(reply) && !state.held.has(key);
+      const watch = answerable && uncertain && actAnswerable(reply) && ![...state.held].some(held => sameWriteKey(key, held));
       if (watch && state.open) { settle(state, true); if (state.open) { if (state.open.key !== null) state.held.add(state.open.key); delete state.open; } }
       const prior = state.last;
       if (delivery !== 'withheld' || !state.last) { state.last = evidence; if (state.open) state.open.last = false; }

@@ -47,7 +47,14 @@ function closeWriteHistory(writer, command, summary, result, { env, address = nu
 export async function runSiteOperation(command, { env = process.env, runtimeFactory = null } = {}) {
   const site = siteName(command?.site);
   const operation = typeof command?.operation === 'string' && command.operation.length <= 128 ? command.operation : null;
-  if (!site || operation === null) return { ok: false, code: 'invalid_parameters', error: 'site takes a site and operation name' };
+  // A code (T5): the agent hands in what the ask waiting for, and names that ask. With an operation the sign-in is continued
+  // and the task run; with none, the sign-in is all. The code is in no reply, no log and no History row (History keeps a
+  // member named code as [typed]; the failure log digests it as that marker).
+  const code = typeof command?.code === 'string' && /^[A-Za-z0-9-]{3,32}$/u.test(command.code) ? command.code : null;
+  const challenge = typeof command?.challenge === 'string' && /^[A-Za-z0-9_-]{8,64}$/u.test(command.challenge) ? command.challenge : null;
+  if (command?.code !== undefined && code === null) return { ok: false, code: 'invalid_parameters', error: 'code is 3 to 32 letters or digits' };
+  if (code !== null && challenge === null) return { ok: false, code: 'invalid_parameters', error: 'a code is handed in with the challenge it answers (the reference of the ask)' };
+  if (!site || (operation === null && code === null)) return { ok: false, code: 'invalid_parameters', error: 'site takes a site and operation name' };
   const input = command?.input === undefined ? {} : command.input;
   if (input === null || typeof input !== 'object' || Array.isArray(input)) return { ok: false, code: 'invalid_parameters', error: 'site input is an object' };
   const runtime = runtimeFactory
@@ -55,6 +62,16 @@ export async function runSiteOperation(command, { env = process.env, runtimeFact
     : await (await import('./apc-mapped-site-cli.mjs')).openSiteRuntime({ env });
   let history = null, signInHistory = null, summary = null, preflight = null, dispatched = false, agentWrite = null;
   try {
+    if (code !== null && operation === null) {
+      // The sign-in alone, with the code: recorded in History as the sign-in before a task is.
+      const login = typeof command.login === 'string' ? command.login : null;
+      summary = runtime.show(site, { login });
+      signInHistory = await openWriteHistory({ operation: 'signIn' }, summary, { env, address: summary.credentialOrigins?.[0] ?? summary.origins?.[0] ?? null, action: 'site.signIn' });
+      dispatched = true;
+      const answer = await runtime.signIn(site, { login, otp: code, challenge });
+      closeWriteHistory(signInHistory, { operation: 'signIn' }, summary, answer, { env, address: summary.credentialOrigins?.[0] ?? summary.origins?.[0] ?? null, action: 'site.signIn' });
+      return answer;
+    }
     preflight = runtime.preflight(site, operation, input, { ...(typeof command.login === 'string' ? { login: command.login } : {}) });
     summary = runtime.show(site, { login: typeof command.login === 'string' ? command.login : null });
     if (preflight.operation.kind === 'write') {
@@ -74,9 +91,12 @@ export async function runSiteOperation(command, { env = process.env, runtimeFact
     const answer = await runtime.run(site, operation, input, {
       ...(typeof command.login === 'string' ? { login: command.login } : {}),
       ...(command.autoSignIn === false ? { autoSignIn: false } : {}),
+      ...(command.continueRun === true ? { continueRun: true } : {}),
+      ...(typeof (command.downloadPath ?? command.out) === 'string' ? { downloadPath: command.downloadPath ?? command.out } : {}),
       guardWrites: true,
       ...(agentWrite?.guard?.token ? { guardToken: agentWrite.guard.token } : {}),
       ...(command.again === true ? { again: true } : {}),
+      ...(code !== null ? { code, challenge } : {}),
     });
     if (preflight.operation.kind === 'write' && answer.sent === undefined) {
       answer.sent = answer.outcome === 'unknown' ? 'unknown'

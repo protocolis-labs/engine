@@ -24,6 +24,7 @@ import { insideVaultKeyStore } from './apc-protected-paths.mjs';
 import { VaultKey } from './apc-vault-key.mjs';
 import { ADDRESS_PLACE_PARTS, planCardBillingAddresses } from './pure/address-suggestions.mjs';
 import { acquireVaultWriteLock, assertVaultFence, vaultFenceTarget } from './apc-vault-fence.mjs';
+import { TOTP_SEED_DERIVE } from './apc-totp-custody.mjs';
 import { DOCUMENTATION, DOCUMENT_KIND_FIELD, documentImageName, documentKind, isDocumentType, PROFILE_FOLDER,
   MAX_PROFILE_DOCUMENT_BYTES, PROFILE_PURGED_FIELD, PROFILE_TYPE, latestProfileEvents, nextProfileEventAt, parseProfileMarker, profileEntryFloor, isProfileType, profileDocument,
   profileDocumentKey, profileDocumentName, profileDocumentOf, profileMarkerText, profileMimeOf, pruneProfileEvents, removedProfileKeys } from './pure/profile-schema.mjs';
@@ -1287,6 +1288,26 @@ export class ApCBrokerVault {
    * write of this handle is saved at once, so there is nothing of its own to
    * merge; a file that cannot be read or opened leaves the handle as it was.
    */
+  async discardPendingChanges() {
+    this.#requireOpen();
+    try {
+      const bytes = this.#loadedBytes.slice(0);
+      const db = await loadBrokerDatabase(bytes, this.#credentials);
+      this.#db = db;
+      guardVaultDatabaseReads(this.#db);
+      this.#originDecisions = this.#readOriginDecisions();
+      this.#changedOriginDecisions.clear();
+      this.#changedSiteLockDecisions.clear();
+      this.#siteLockDecisions = this.#readSiteLockDecisions();
+      this.#siteLockDecisionsStamp = null;
+      this.#syncSiteLockDecisions();
+      return true;
+    } catch {
+      this.lock();
+      return false;
+    }
+  }
+
   async refresh({ requireReadable = false, discardPending = false } = {}) {
     this.#requireOpen();
     const stamp = this.#stampOf();
@@ -1566,6 +1587,52 @@ export class ApCBrokerVault {
     while (backups.length > 10) unlinkSync(path.join(backupDir, backups.shift()));
   }
 
+  #rollbackImportedEntries(ids, foldersBefore) {
+    const wanted = new Set(ids);
+    const root = this.#db.getDefaultGroup();
+    const walk = (group, prefix) => {
+      for (let index = group.entries.length - 1; index >= 0; index -= 1) {
+        if (wanted.has(group.entries[index].uuid.id)) group.entries.splice(index, 1);
+      }
+      for (let index = group.groups.length - 1; index >= 0; index -= 1) {
+        const child = group.groups[index], name = prefix ? `${prefix}/${child.name}` : child.name;
+        walk(child, name);
+        if (!foldersBefore.has(name) && child.entries.length === 0 && child.groups.length === 0) group.groups.splice(index, 1);
+      }
+    };
+    walk(root, '');
+  }
+
+  /** Whether the bound file changed outside this open handle. This checks only bytes and preserves any in-memory edits. */
+  revisionChanged() {
+    this.#requireOpen();
+    try { return this.#digestOf(readFileSync(this.#filePath)) !== this.#loadedDigest; } catch { return true; }
+  }
+
+  /** Internal agent import boundary. The planner callback receives a custody-only port and never escapes it.
+   * A write creates entries in memory and lets the caller publish one atomic vault save. */
+  agentImport({ build, entryOf: makeEntry, planId = null, write = false } = {}) {
+    this.#requireOpen();
+    if (typeof build !== 'function' || typeof makeEntry !== 'function') fail('broker_input_invalid', 'Invalid password import planner.');
+    const current = build(this.#importPort());
+    if (!current || typeof current.planId !== 'string' || !current.plan || !current.reply
+      || (planId !== null && current.planId !== planId)) {
+      return { ok: false, code: 'import_plan_changed', error: 'The file or vault changed since the summary. Nothing was saved.' };
+    }
+    if (!write) return current.reply;
+    const counts = current.plan.counts, made = [], foldersBefore = new Set(this.list().folders);
+    try {
+      for (const add of current.plan.adds) made.push(this.createEntry(makeEntry(add)).entry.id);
+    } catch (error) {
+      this.#rollbackImportedEntries(made, foldersBefore);
+      throw error;
+    }
+    return { ok: true, write: made.length > 0,
+      rollback: () => this.#rollbackImportedEntries(made, foldersBefore),
+      reply: { ok: true, imported: counts.new + counts.different, marked: counts.different, skipped: counts.same,
+        unread: counts.unread, noSite: counts.noSite, noPassword: counts.noPassword, left: current.reply.left } };
+  }
+
   // What bringing a person's file of logins in may know of this vault and do to it: which logins and cards are there
   // (a name, its sites and a user name each; never a secret), whether a value it holds is the saved one, and new
   // entries of the person's own. It changes no entry that exists, and what it reads stays in the engine.
@@ -1588,7 +1655,7 @@ export class ApCBrokerVault {
       byId.set(entry.uuid.id, entry);
       held.push(frozen({ id: entry.uuid.id, kind, title: this.#plainField(entry, 'Title') ?? '', site: this.#plainField(entry, 'URL') ?? '',
         sites: frozen([...entry.fields.keys()].filter(label => /^KP2A_URL(?:_\d+)?$/u.test(label)).map(label => this.#plainField(entry, label) ?? '')),
-        user: kind === 'login' ? read(entry, 'UserName') : '' }));
+        user: kind === 'login' ? read(entry, 'UserName') : '', agentOrigin: this.#plainField(entry, ORIGIN_PROVENANCE_FIELD) === 'agent' }));
     }
     let numbers = null;
     return frozen({
@@ -2505,7 +2572,8 @@ export class ApCBrokerVault {
     const valueText = boundedString(value, 8_192, 'value');
     // Personal details never become plain KDBX custom fields, even when a
     // generic field editor or caller requests unprotected storage.
-    if (this.#personalType(entry) || this.#keySecretField(entry, label)) secret = true;
+    if (this.#personalType(entry) || this.#keySecretField(entry, label)
+      || (this.#plainField(entry, 'APC Type') === 'totp-seed' && /^(?:(?:totp|otp|authenticator)[\s_-]*)?(?:setup[\s_-]*)?(?:seed|secret|key)$/iu.test(label))) secret = true;
     entry.fields.set(label, secret ? protectedValue(valueText) : valueText);
     entry.times.update();
     return frozen({ schema: APC_BROKER_VAULT_SCHEMA, field: label, secret: secret === true });
@@ -2703,7 +2771,8 @@ export class ApCBrokerVault {
       fail('broker_field_absent', `field "${label}" does not exist — use addFieldToEntry`);
     }
     const valueText = boundedString(value, 8_192, 'value');
-    if (this.#personalType(entry) || this.#keySecretField(entry, label)) secret = true;
+    if (this.#personalType(entry) || this.#keySecretField(entry, label)
+      || (this.#plainField(entry, 'APC Type') === 'totp-seed' && /^(?:(?:totp|otp|authenticator)[\s_-]*)?(?:setup[\s_-]*)?(?:seed|secret|key)$/iu.test(label))) secret = true;
     const wasProtected = previous instanceof kdbxweb.ProtectedValue;
     const previousEmpty = typeof previous?.byteLength === 'number' ? previous.byteLength === 0 : String(previous).length === 0;
     if (pushed !== true && (wasProtected || secret !== false) && !previousEmpty) this.#pushHistory(entry);
@@ -2929,6 +2998,13 @@ export class ApCBrokerVault {
     const descriptor = this.#descriptor(entry);
     siteLockDecision(descriptor, destination);
     const value = entry.fields.get(fieldLabel);
+    // A TOTP seed is never a generic vault value. Only the broker's gated
+    // derivation path receives the process-local custody mark; all terminal,
+    // extension, identity, TUI and generic broker callers fail before bytes
+    // are decoded. Non-secret TOTP metadata remains descriptor-readable.
+    if (descriptor.type === 'totp-seed' && isProtectedField(value) && custody !== TOTP_SEED_DERIVE) {
+      fail('broker_totp_seed_unreleasable', 'A TOTP seed may only be used inside the broker code-derivation path.');
+    }
     if (value === undefined) fail('broker_field_absent', `field "${fieldLabel}" does not exist`);
     const text = typeof value?.getText === 'function' ? value.getText() : String(value);
     if (destination?.pageOrigin && descriptor.type === 'card' && descriptor.capturedFields.includes(fieldLabel)

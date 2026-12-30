@@ -7,6 +7,7 @@ Help: `{"op":"help","topic":"OP"}`.
 1. `{"op":"navigate","url":"…","task":"<task, word for word>","then":"describe"}`.
 <!-- apc-feature:site-operations -->
    If APC offers named operations for the site, run one with `{"op":"site","site":"…","operation":"…","input":{…}}`; a miss or uncertain write is never repeated.
+   Tasks done here before: `apc site drafts`; offer a ready one once, only the person adds it (`help drafts`).
 <!-- /apc-feature:site-operations -->
 2. Use page words, every step you can name in ONE call: fill, check, clickPhrase,
    search, refine act where they land; others need a look:
@@ -58,3 +59,5 @@ Also: back, forward, hover, drag, upload, waitFor, verify (help OP).
   `extract {"where":{"date":{"min":"YYYY-MM-DD"}}}` or `"sort":"-date"` on records read.
 - Secrets: never read them (`help broker`); cards, addresses: `help personal`.
 - Sign in with `signIn`; no `eval` on a sign-in page first; no window unless the person asks.
+- A passwords file: never open it (`help brokerImportPlan`).
+- The person's app: `apc desktop`, or `apc viewer` in a browser.

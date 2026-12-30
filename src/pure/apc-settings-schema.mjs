@@ -47,7 +47,7 @@ export const PASSKEY_CAPTURE_MODES = Object.freeze(['on-request', 'automatic']);
 export const SETTINGS_FIELDS = Object.freeze({
   settings: ['schema', 'engine', 'broker', 'siteAccounts'],
   engine: ['idleTimeoutMs', 'claimIdleMs', 'stateRoot', 'knowledgeRoot', 'agentModel', 'taskDone', 'handoff', 'challenge', 'signIn', 'sites', 'closeAfterMs', 'siteKnowledge', 'accountLane', 'presentation', 'verification', 'fast', 'agentMode', 'apcCloud', 'proxy', 'replies', 'browser', 'cookieBanners', 'cardFill', 'entryHints', 'stealth', 'captchaVision'],
-  broker: ['transferMode', 'paymentMode', 'paymentSiteCheck', 'siteBinding', 'pinSalt', 'pinHash', 'pinEnabled', 'classifier', 'sobrietyPolicy', 'sobrietyEscalation', 'oauth', 'addressSave', 'passkeyCapture'],
+  broker: ['transferMode', 'paymentMode', 'paymentSiteCheck', 'agentImport', 'siteBinding', 'pinSalt', 'pinHash', 'pinEnabled', 'classifier', 'sobrietyPolicy', 'sobrietyEscalation', 'oauth', 'addressSave', 'passkeyCapture'],
   // OAUTH16 (16 Nov 2026): per provider, the account sign-in offers lead with (an identityId) and whether, when the agent's
   // user asked to log in, the agent signs in with it without asking (use) or suggests it and asks (ask, the default).
   'broker.oauth': ['google', 'microsoft', 'github'],
@@ -98,6 +98,8 @@ export const BROKER_POLICY_FIELDS = Object.freeze({
   // AGENTPAYS01431 (the owner, 4 Dec 2026: "You can add that switch there, but by default, I shouldn't be getting blocked
   // anywhere"): refuse a payment on a lookalike, international or redirecting site. Off unless the person turns it on.
   paymentSiteCheck: new Set(['off', 'on']),
+  // Password-file import by an agent is person-enabled by default and can be switched off in Broker settings.
+  agentImport: new Set(['on', 'off']),
   sobrietyPolicy: new Set(['model', 'tiered', 'human']),
   sobrietyEscalation: new Set(['model', 'human', 'model-or-human', 'none']),
   // ADDRESSSAVE: a broker word with closed choices, validated and written as these are (no default in the shape below).
@@ -605,6 +607,7 @@ export function validatedSettings(value) {
       // Absence retains the historical interaction of transferMode and sobriety for wallet releases.
       ...(broker.paymentMode && broker.paymentMode !== 'legacy' ? { paymentMode: broker.paymentMode } : {}),
       siteBinding: broker.siteBinding ?? false,
+      ...(Object.hasOwn(broker, 'agentImport') ? { agentImport: broker.agentImport } : {}),
       sobrietyPolicy: broker.sobrietyPolicy ?? BROKER_POLICY_DEFAULTS.sobrietyPolicy,
       sobrietyEscalation: broker.sobrietyEscalation ?? BROKER_POLICY_DEFAULTS.sobrietyEscalation,
       pinSalt: broker.pinSalt,
@@ -627,6 +630,7 @@ export function validatedSettings(value) {
 export function compactSettings(value) {
   const next = structuredClone(value), engine = next.engine;
   if (engine.knowledgeRoot === null) delete engine.knowledgeRoot;
+  if (next.broker?.agentImport === 'on') delete next.broker.agentImport;
   // The defaults are not written: person agent, and rememberDevice on (D2: an explicit off is kept).
   if (engine.signIn && typeof engine.signIn === 'object') {
     if (engine.signIn.person === 'agent') { engine.signIn = { ...engine.signIn }; delete engine.signIn.person; }

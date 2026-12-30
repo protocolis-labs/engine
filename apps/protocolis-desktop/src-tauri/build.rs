@@ -12,6 +12,7 @@ fn main() {
             "close_ready",
             "remember_theme",
             "remember_preferences",
+            "update_state", "update_check", "update_start", "update_cancel", "update_defer", "update_finish",
         ]),
     ))
     .expect("failed to run tauri-build");

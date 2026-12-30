@@ -33,7 +33,7 @@ export const HISTORY_ACTION_WORDS = Object.freeze({
   brokerSignup: ['Prepared a new login', 'prepare a new login'], brokerCompleteSignup: ['Saved the new login', 'save the new login'], brokerOAuthSetup: ['Set up an account', 'set up an account'],
   brokerFill: ['Filled in saved details', 'fill in saved details'], brokerPersonalFill: ['Filled in personal details', 'fill in personal details'], brokerPrivateFill: ['Filled in a saved value', 'fill in a saved value'],
   brokerPrivateCopy: ['Took a private value from the page', 'take a private value from the page'], brokerPrivatePaste: ['Pasted a private value', 'paste a private value'],
-  brokerPrivateStore: ['Saved a private value in the vault', 'save a private value in the vault'], brokerTransferComplete: ['Completed a transfer', 'complete a transfer'],
+  brokerPrivateStore: ['Saved a private value in the vault', 'save a private value in the vault'], brokerImportWrite: ['Imported passwords into the vault', 'import passwords into the vault'], brokerTransferComplete: ['Completed a transfer', 'complete a transfer'],
   brokerConfirm: ['Changed the transfer approval setting', 'change the transfer approval setting'], brokerPasskey: ['Worked with a passkey', 'work with a passkey'],
 });
 const EVENT_WORDS = Object.freeze({

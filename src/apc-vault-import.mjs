@@ -6,8 +6,9 @@
 // plan the person was shown. So no password waits in memory here while the person reads the summary, and a
 // vault that changed meanwhile stops the import only where the change makes the summary another one.
 //
-// Both calls carry what every other change to the vault from the app carries: the viewer's token, the bound
-// vault's id and the proof that opens it. No session command and no `apc` command reaches this.
+// Both viewer calls carry what every other change to the vault from the app carries: the viewer's token, the bound
+// vault's id and the proof that opens it. The agent path wrapper uses the same parser and custody-only import port;
+// it does not call these HTTP routes or receive their unlock proof.
 //
 //   POST /v1/vault/import/plan
 //     { boundVaultId, passwordHash, name, base64, mapping? }
@@ -149,7 +150,7 @@ function requestOf(input, write) {
 //
 // One file brings at most SAME_LIMIT lines for one login or card; a real export has one, or a few.
 const SAME_LIMIT = 32;
-function planOf(read, port) {
+export function planOf(read, port) {
   const holders = new Map();
   const held = key => holders.get(key) ?? [];
   const hold = (key, holder) => { if (!holders.has(key)) holders.set(key, []); holders.get(key).push(holder); };
@@ -208,7 +209,7 @@ function planOf(read, port) {
 }
 
 // What the vault is asked to make of one line.
-function entryOf({ item, marked }) {
+export function entryOf({ item, marked }) {
   const title = marked ? `${item.title.slice(0, 128 - MARK.length)}${MARK}` : item.title;
   const tags = ['imported', ...(marked ? ['differs'] : []), ...item.tags];
   if (item.kind === 'card') return { type: 'card', title, ...(item.notes ? { notes: item.notes } : {}), tags, fields: item.fields.map(({ label, value }) => ({ label, value, secret: true })) };

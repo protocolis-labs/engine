@@ -1,0 +1,17 @@
+{
+  "schema": "apc-mapped-site.v1",
+  "site": "example-upload",
+  "title": "Loopback upload example",
+  "origins": ["http://127.0.0.1"],
+  "operations": {
+    "attachment": { "request": { "method": "GET", "url": "http://127.0.0.1/attachment" } },
+    "upload": {
+      "kind": "write",
+      "input": { "proofFile": { "type": "file", "maxBytes": 8388608, "contentTypes": ["application/pdf"] }, "attachmentId": "string" },
+      "steps": [
+        { "name": "scan", "request": { "method": "GET", "url": "http://127.0.0.1/scan" }, "expect": { "json": { "ready": true } }, "prepares": true },
+        { "name": "attach", "request": { "method": "POST", "url": "http://127.0.0.1/attach", "multipart": { "file": { "input": "proofFile", "field": "document", "maxBytes": 8388608 }, "fields": { "kind": "proof", "attachmentId": "{{input.attachmentId}}" } } }, "commit": true, "readBack": { "operation": "attachment", "expect": { "attachmentId": "{{input.attachmentId}}", "status": "attached" } } }
+      ]
+    }
+  }
+}

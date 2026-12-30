@@ -31,7 +31,7 @@ export const AGENT_OP_PARAMETERS = Object.freeze({
   // ENTRYHINTS1112: a site's map for a task (its entry pages and subdomains); needs no page.
   siteMap: 'site, for?, waitMs?',
   // Explicitly run one person-installed mapped-site operation without a browser.
-  site: 'site, operation, input?, login?, autoSignIn?, again?',
+  site: 'site, operation?, input?, login?, autoSignIn?, again?, downloadPath?, out?, code?, challenge?',
   // POPUP0104: close one kept pop-up by its id ("w1"); the working page returns to the page that opened it.
   closePopup: 'popup, identityId?',
   recipe: 'id?, requestId?, slots?, from?, lookFirst?, run?, complete?, allow?', replay: 'id?, slots?, from?, lookFirst?, allow?',
@@ -63,6 +63,7 @@ export const AGENT_OP_PARAMETERS = Object.freeze({
   brokerFind: 'words?, limit?, after?', brokerPasskey: 'action?, entryId?, transferSession?, identityId?, replace?',
   handoff: 'action?, mode?, text?, window?, picture?, personSaidYes?, personAskedAfterClose?, restart?, confirm?, identityId?, ref?',
   brokerCreateEntry: 'type, title, origin?, folder?, username?, password?, fields?, notes?, tags?, generate?, length?, classes?, passphraseWords?',
+  brokerImportPlan: 'path, select?, mapping?', brokerImportWrite: 'path, planId, select?, mapping?',
   brokerAddField: 'entryId, label, value, secret?',
   // ADDRESSSAVE: values maps an address's fields (address line 1, city, postal code, email, phone...) to their words.
   brokerSaveAddress: 'values, title?',
@@ -179,7 +180,7 @@ export const AGENT_PAGE_FREE_OPS = Object.freeze(new Set(['settings', 'session',
   'profile', 'challengeTools', 'artifacts', 'firefoxRead', 'close', 'brokerAttach', 'brokerUnlock',
   'brokerSignup', 'brokerCompleteSignup', 'brokerRemoveEntry', 'brokerUpdateEntry', 'brokerUpdateField',
   'brokerAudit', 'brokerByTitle', 'brokerConfirm', 'brokerOAuthSetup', 'brokerOAuthRef', 'brokerPersonalRef', 'brokerMarkVerified',
-  'brokerHeadlessLogin', 'brokerLock', 'brokerList', 'brokerFind', 'brokerCreateEntry', 'brokerAddField', 'brokerSaveAddress', 'brokerProposeEntryTidy', 'responses',
+  'brokerHeadlessLogin', 'brokerLock', 'brokerList', 'brokerFind', 'brokerCreateEntry', 'brokerImportPlan', 'brokerImportWrite', 'brokerAddField', 'brokerSaveAddress', 'brokerProposeEntryTidy', 'responses',
   'identityStatus', 'identitySetup', 'identityRead', 'identityLogin', 'identityConnect', 'identityRespondChallenge', 'identityObserve',
   'identityPage', 'identityTab', 'identityNavigate', 'identityClose', 'identityForget', 'identityPin', 'identityShutdown']));
 const pageOp = op => !AGENT_PAGE_FREE_OPS.has(op);

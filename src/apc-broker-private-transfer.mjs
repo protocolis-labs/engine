@@ -360,6 +360,42 @@ export function createPrivateBrokerTransfers({ pinTarget, pinSource = pinTarget,
     : /^inference_http_[1-5][0-9]{2}$/u.test(reason) ? `Reviewer unreachable: HTTP ${reason.slice(-3)}.`
     : `Release gate refused: ${reason}.`;
   const sessions = new Map();
+  // Agent password imports use the same Relay PIN verifier, but no browser
+  // transfer row or release permission. A plan approval is one-use and RAM-only.
+  const importApprovals = new Map();
+  const IMPORT_APPROVAL_MS = 15 * 60_000;
+  const importSweep = () => {
+    const now = clock();
+    for (const [id, row] of importApprovals) if (row.expiresAt <= now || row.used === true) importApprovals.delete(id);
+  };
+  const importDestination = display => ({ action: 'password-import', importApproval: true,
+    file: display?.file ?? 'the selected export', counts: display?.counts ?? {}, sites: display?.sites ?? [],
+    ...(Number.isSafeInteger(display?.siteMore) && display.siteMore > 0 ? { siteMore: display.siteMore, siteTotal: display.siteTotal } : {}),
+    existing: display?.existing ?? [], expiresAt: display?.expiresAt ?? null });
+  const importRequest = ({ planId, display } = {}) => {
+    importSweep();
+    try { if (transferMode() === 'off') return { ok: true, approved: true, bypass: true }; } catch { /* fail closed below */ }
+    if (typeof planId !== 'string' || !/^[a-f0-9]{64}$/u.test(planId)) return { ok: false, code: 'import_plan_changed', error: 'The file or vault changed since the summary. Nothing was saved.' };
+    const old = importApprovals.get(planId);
+    if (old?.approved === true) return { ok: true, approved: true, transferId: old.transferId };
+    if (old) return { ok: false, code: 'broker_import_approval_required', transferId: old.transferId,
+      expiresAt: new Date(old.expiresAt).toISOString(), next: 'Open Relay in Protocolis and approve this import with your PIN.' };
+    for (const [oldPlan, oldRow] of importApprovals) if (oldPlan !== planId && oldRow.approved !== true) importApprovals.delete(oldPlan);
+    const transferId = randomUUID();
+    const expiresAt = clock() + IMPORT_APPROVAL_MS;
+    importApprovals.set(planId, { planId, transferId, display: importDestination(display), expiresAt, approved: false, used: false });
+    try { notifyRelay({ origin: null, payment: false }); } catch { /* the reply remains authoritative */ }
+    return { ok: false, code: 'broker_import_approval_required', transferId,
+      expiresAt: new Date(expiresAt).toISOString(), message: 'Waiting for your approval in Protocolis. Open Relay and approve this password import with your PIN.',
+      next: 'Open Relay in Protocolis and approve this import, then ask the agent to continue.' };
+  };
+  const consumeImportApproval = planId => {
+    importSweep();
+    const row = importApprovals.get(planId);
+    if (!row?.approved || row.used) return false;
+    row.used = true; importApprovals.delete(planId); return true;
+  };
+  const cancelImportApproval = planId => { importApprovals.delete(planId); };
   // FRICTION23: the sources of brokerFill's billing rows (billingFillRow): rows that ask what their box says and write the
   // one part. By identity, kept only while the row lives.
   const billingPartSources = new WeakSet();
@@ -1002,6 +1038,7 @@ export function createPrivateBrokerTransfers({ pinTarget, pinSource = pinTarget,
     async reset() {
       for (const session of sessions.values()) clear(session);
       sessions.clear();
+      importApprovals.clear();
       const results = await Promise.allSettled([...disposals]);
       return results.some(result => result.status === 'rejected')
         ? { ok: false, code: 'broker_close_unconfirmed', outcome: 'unknown', retrySafe: false }
@@ -1012,6 +1049,9 @@ export function createPrivateBrokerTransfers({ pinTarget, pinSource = pinTarget,
     // the agent command handler. A PIN grants one pinned transaction; it is
     // neither a session unlock nor a bearer token returned to the agent.
     relayListen() { return api.relayList(); },
+    importApproval: importRequest,
+    consumeImportApproval,
+    cancelImportApproval,
     relayList() {
       sweep();
       const transfers = [];
@@ -1023,10 +1063,31 @@ export function createPrivateBrokerTransfers({ pinTarget, pinSource = pinTarget,
         transfers.push({ transferId, destination: row.approvalDestination ?? brokerApprovalDestination(row.destination, getVault?.()?.list?.().entries ?? [], row.siteBinding),
           expiresAt: new Date(row.expiresAt).toISOString(), approved: row.relayApproved === true });
       }
+      importSweep();
+      for (const row of importApprovals.values()) transfers.push({ transferId: row.transferId, destination: row.display,
+        expiresAt: new Date(row.expiresAt).toISOString(), approved: row.approved === true });
       return { ok: true, transfers };
+    },
+    async relayDecline(command) {
+      importSweep();
+      for (const row of importApprovals.values()) if (row.transferId === command?.transferId) {
+        importApprovals.delete(row.planId);
+        return { ok: true, declined: true, transferId: command.transferId };
+      }
+      return { ok: false, code: 'broker_transfer_invalid' };
     },
     async relayApprove(command) {
       sweep();
+      importSweep();
+      for (const importRow of importApprovals.values()) if (importRow.transferId === command.transferId) {
+        if (importRow.approved || importRow.used || importRow.expiresAt <= clock()) { importApprovals.delete(importRow.planId); return { ok: false, code: 'broker_transfer_invalid' }; }
+        try {
+          const result = await verifyRelayPin(command.pin, 'login');
+          if (!result?.allowed) return { ok: false, code: ['broker_pin_incorrect', 'broker_pin_locked'].includes(result?.code) ? result.code : 'broker_pin_unavailable' };
+          importRow.approved = true;
+          return { ok: true, approved: true, transferId: command.transferId };
+        } catch { return { ok: false, code: 'broker_pin_unavailable' }; }
+      }
       let session, row;
       for (const candidate of sessions.values()) {
         const pending = candidate.pending.get(command.transferId);

@@ -95,6 +95,7 @@ with `invalid_parameters` and a precise correction followed by the operation's h
 
 When an offer is returned, it is not an arrival (`opened:false`). Its `next` command is `navigate` with `page:true`; that explicit member opens the page instead of offering again.
 <!-- /apc-feature:site-operations -->
+
 ## navigate and describe
 
 `navigate {url, task?, budget?, today?, then?<!-- apc-feature:replay -->, record?<!-- /apc-feature:replay -->}` → `{ok, page:{url}, task?, loading?, stalled?, walled?, blocked?, lifts?}`. <!-- apc-feature:replay -->`record:true` requests a fresh recorded episode in `on-request` or `always` mode, arms the `recorded`/`notRecorded` receipt, and holds finish for the seal (up to one second); it cannot enable recording in `off` mode. <!-- /apc-feature:replay -->Returns once the document
@@ -1361,7 +1362,7 @@ recordDigest, healed}`) — and heals renamed labels against it.
 | import a key from a page open here | `brokerTransferOpen`, `brokerPrivateDiscover`, `brokerPrivateCopy`, `brokerPrivateStore` (below) |
 | import from the person's own browser, signed in there | KeeVault: `keevault_private_copy {target: {tabId, origin, selector}, mode}`, then `keevault_private_store {slot, ref, fieldLabel}` into the entry, when APC's vault is the KeeVault file (`apc status`: broker.vaultBound); APC reads the file again at its next broker op: no second sign-in |
 | import with no extension | the person: `apc broker`, the entry, `a` (add field), the label, paste (hidden), ⏎ |
-| create an entry | `brokerCreateEntry {type, title, origin?}`, then import into it |
+| create an entry | `brokerCreateEntry {type, title, origin?}`, then import into it; for a password export use `brokerImportPlan {path, select?}` then `brokerImportWrite {path, planId, select?}` — never open or quote the file; the person approves that one plan once in Relay before anything is saved, unless they have turned the transfer gate off; afterwards tell them to delete the plain-text export |
 | release to a site | `brokerFill {values}` or `brokerPrivateFill`: the transfer gate decides |
 | name an entry in a ref | `broker://host/Field` is the entry saved for that host (`www.`-insensitive); `broker://@Title/Field` is the entry with that title (a whole title first, then a substring; exactly one must match); `broker://id=<encoded-id>/<encoded-field>` selects an exact id (encode each component with `encodeURIComponent`); `brokerFind {words}` returns a ready `reference` on every field; ids retain the same site binding and transfer gate |
 | a page asks for a passkey | the reply's `challenge`; the broker's own passkey for the site: `brokerPasskey {action}` (`help passkey`) |
@@ -2628,6 +2629,19 @@ Other picture checks appear as a suggestion in describe. The picture is listed a
   shows it differently from its file, it is over 2 MiB, it is positioned by a `calc()` the engine cannot read, or it
   is a kind the chat cannot show (an AVIF, HEIC, JPEG XL or animated PNG file is named).
 
+## learned tasks (drafts)
+
+With **Learn from visits** on (the person's switch, Settings, APC engine), a task a person does in the browser is kept as a
+draft. `apc site drafts` → `{ok, drafts:[{site, login, loginKey, operation, state, notReadyBecause, inputs:[name…],
+confirmation, createdAt}]}`; `state` is `ready` or `observed`, and an observed draft names why (`notReadyBecause`; each reason
+and what to do: `docs/mapped-sites.md`, "Not ready, because"). `apc site draft SITE [--login REF] [--draft OP]` → `{ok, site,
+operation, draft:{state, notReadyBecause, inputs:[{name, type, label}], confirmation:{step, text, inputs, missing?},
+signIn:{learned:true} | {learned:false, reason}, map}, proof:{by}}`: see a task's inputs before anybody runs it. Offer a ready
+draft once; only the person installs it, with `apc site add-draft SITE --login REF --draft OP` (`task_draft_not_ready` refuses an
+observed one). Never run an observed draft, and never retry a refusal. An installed task is run like any operation (`{"op":"site",…}` or `apc site run SITE OP --input JSON`) with its
+inputs named as `inputs` says: the page's box names, each with the label a person sees beside it. A wrong name is refused
+`unknown input "…": this operation takes …` (names only). A write's ok carries `confirmedBy`: `read_back`, or `site_answer`
+when APC takes the site's own answer as proof and does not look a second time.
 <!-- apc-feature:replay -->
 ## replay a recorded procedure
 

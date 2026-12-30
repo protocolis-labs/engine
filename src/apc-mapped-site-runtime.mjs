@@ -13,15 +13,22 @@ import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, re
 import path from 'node:path';
 
 import { LATCHED_OUTCOMES, checkOperationInput, checkSiteMap, getPath, insideWindow, localDay, matches, parsePath, renderJson,
-  renderString, setPath, siteMapDigest, siteMapSummary, unmet, SiteInputError, SiteMapError } from './pure/mapped-site.mjs';
-import { SiteTransportError, createJar, exchange, jarCookieCount, jarHas, jarValue, cookieValues, serializeJar } from './apc-mapped-site-http.mjs';
+  renderString, setPath, siteMapDigest, siteMapSummary, unmet, CODE_OUTCOMES, SiteInputError, SiteMapError } from './pure/mapped-site.mjs';
+import { SiteTransportError, createJar, exchange, jarCookieCount, jarHas, jarValue, cookieValues, keepCookies, serializeJar } from './apc-mapped-site-http.mjs';
 import { Cookie } from 'tough-cookie';
 import { maskSecrets, secretForms, unsafeEnvironment } from './apc-credentials-http.mjs';
+import { refOfEntryId } from './apc-credentials-cli.mjs';
+import { loadApcSettings } from './apc-settings.mjs';
 import { answerMatchesShape } from './apc-auto-map.mjs';
 import { listRecords, readRecord, writeRecord } from './apc-auto-map-store.mjs';
 
 const RECORD_VERSION = 1;
 const PENDING_LIFETIME_MS = 10 * 60_000;
+// Code tries for one challenge. Two, then APC stops and a person decides; never a third by itself (sites lock accounts).
+const CODE_TRIES = 2;
+// What the vault says when the login's one-time code cannot be made at all (a person adds or names the entry): latched with
+// the vault's revision, and cleared by a change to the entries for the site.
+const OTP_CONFIG_REASONS = ['otp_absent', 'otp_ambiguous', 'otp_unconfigured'];
 // A held lock is refreshed every LOCK_BEAT_MS; one not refreshed for LOCK_STALE_MS (its holder died or hung) is taken over.
 const LOCK_BEAT_MS = 15_000;
 const LOCK_STALE_MS = 90_000;
@@ -49,6 +56,15 @@ class Stop extends Error {
   }
 }
 const loginKey = login => createHash('sha256').update(String(login)).digest('hex').slice(0, 16);
+// The transfer gate's own word for a run without a browser. The untouched setting lets the broker sign in on the login's
+// own site; approval or PIN, set by a person, refuses. Said with the refusal, so nobody reads a bare code as the site's fault.
+const PROTECTION_NEXT = {
+  broker_relay_required: 'A person has set the transfer gate to ask before a password is used, and a run without a browser cannot ask. No password was sent. The person can change it in Settings, Transfer gate.',
+  broker_sobriety_unavailable: 'The transfer protection is on without a route that can approve a release here, so the vault gives nothing. A person can turn the transfer protection off.',
+  broker_settings_unavailable: 'The broker settings could not be read, so the vault gives nothing. Open the app once, then run again.',
+};
+const protectionNext = (outcome, reason) => outcome === 'refused' && typeof reason === 'string' && PROTECTION_REASONS.has(reason) ? PROTECTION_NEXT[reason] : null;
+const PROTECTION_REASONS = new Set(Object.keys(PROTECTION_NEXT));
 const learnedSessionDigest = map => createHash('sha256').update(JSON.stringify({ schema: map.schema, site: map.site, origins: map.origins, credential: map.credential,
   binding: map.binding, userAgent: map.userAgent, headers: map.headers, limits: map.limits, signIn: map.signIn, session: map.session })).digest('hex');
 // A challenge latches only where a map's rule asked for it (`explicit`). A challenge latch a record
@@ -69,9 +85,12 @@ function writeAtomic(file, data, mode = 0o600) {
 }
 
 /**
- * credentials: { describe(login) -> { revision } ; release(login, label, url) -> string }. release is called only for a
- * request to one of the map's credential origins, right before that request is built; it may refuse by throwing an
- * error with a `code` (the vault's gates). Nothing it returns is kept after the run.
+ * credentials: { describe(login) -> { revision } ; release(login, label, url) -> string ; oneTimeCode(login, url) -> string ;
+ * peekOneTimeCode(login, url) -> { ok, reason? } } (the last two for a sign-in whose code comes from the vault; the look is optional).
+ * release is called only for a request to one of the map's credential origins, right before that request is built; it may
+ * refuse by throwing an error with a `code` (the vault's gates). Nothing it returns is kept after the run.
+ * oneTimeCode (T5) is the same for a sign-in whose code comes from the vault: the code is made for exactly that URL, at the
+ * moment it is sent, inside the port; it is dropped as soon as the request has left.
  */
 export function createSiteRuntime({ stateDir, credentials = null, fetchImpl = undefined, now = () => Date.now(),
   sleep = sleepFor, environment = process.env, lockWaitMs = 120_000 } = {}) {
@@ -556,6 +575,77 @@ export function createSiteRuntime({ stateDir, credentials = null, fetchImpl = un
     audit({ action: 'remove', site, latchesKept, learnedRemoved: learnedFilesForSite.length });
     return { ok: true, site, sessionsRemoved: sessions, latchesKept, learnedRemoved: learnedFilesForSite.length };
   }
+  // Learned tasks, kept for the person (the recorder's drafts of a task seen done in the browser). A task becomes a
+  // map only by a person's word: never offered, never run, by itself.
+  const TASK_RECORD = 'apc-auto-map.v1';
+  // The owner knows a login as the vault's entry id; a person and the site runtime name it by its reference. The same
+  // entry under two names: shown by its reference, found by either.
+  const loginRef = value => (typeof value === 'string' && /^keevault:\/\/[A-Za-z0-9_-]{22}$/u.test(value)) ? value : null;
+  const refOfLogin = value => loginRef(value) ?? (typeof value === 'string' && /^[A-Za-z0-9+/]{22}={0,2}$/u.test(value) ? refOfEntryId(value) : null);
+  function taskDraftRecords(site, login = null, pick = null) {
+    checkSite(site);
+    const root = path.join(stateDir, 'drafts', site);
+    if (!existsSync(root)) return [];
+    return listRecords(root).filter(({ record }) => {
+      if (record?.schema !== TASK_RECORD || record.state !== 'task' || record.site !== site) return false;
+      if (pick !== null && record.operation !== pick) return false;
+      if (login === null) return true;
+      const ref = refOfLogin(record.login);
+      return loginKey(login) === record.loginKey || (ref !== null && loginKey(login) === loginKey(ref));
+    });
+  }
+  function taskDrafts() {
+    const draftsRoot = path.join(stateDir, 'drafts');
+    const rows = [];
+    if (existsSync(draftsRoot)) for (const site of readdirSync(draftsRoot).sort()) for (const { file, record } of taskDraftRecords(site)) {
+      const draft = record.task ?? {};
+      rows.push({ site, loginKey: record.loginKey, ...(refOfLogin(record.login) ? { login: refOfLogin(record.login) } : {}), operation: record.operation, state: draft.state ?? null, notReadyBecause: draft.notReadyBecause ?? [], inputs: (draft.inputs ?? []).map(field => field.name),
+        ...(draft.confirmation ? { confirmation: draft.confirmation.text } : {}), createdAt: record.createdAt ?? null, file });
+    }
+    return { ok: true, drafts: rows };
+  }
+  function taskDraft(site, { login = null, draft: pick = null } = {}) {
+    const rows = taskDraftRecords(site, login, pick);
+    if (rows.length === 0) throw new SiteRuntimeError('draft_unknown', `no task draft is kept for ${site}${login ? ' and this login' : ''}${pick ? ` named ${pick}` : ''}`);
+    if (rows.length > 1) throw new SiteRuntimeError('draft_ambiguous', `${site} keeps ${rows.length} task drafts for this login (${rows.map(row => row.record.operation).join(', ')}); name one with --draft`);
+    const { file, record } = rows[0], draft = record.task ?? {};
+    // Said before the install: a commit proven by the site's own answer rests on that answer alone (a read-back looks again).
+    const commitStep = draft.state === 'ready' ? Object.values(draft.map?.operations ?? {}).flatMap(operation => operation.steps ?? []).find(step => step.commit) : null;
+    const proof = !commitStep ? null : commitStep.readBack ? 'read_back' : 'site_answer';
+    return { ok: true, site, loginKey: record.loginKey, ...(refOfLogin(record.login) ? { login: refOfLogin(record.login) } : {}), operation: record.operation, draft: record.task, createdAt: record.createdAt ?? null, file,
+      ...(proof ? { proof: proof === 'site_answer' ? { by: proof, note: 'APC takes the site\'s own answer as proof. It does not look a second time.' } : { by: proof } } : {}) };
+  }
+  // The draft's map, added to the site's own map when there is one (its sign-in and its reads stay), else installed as
+  // it is. Not ready: refused with its reasons. An operation of that name already there: refused by name.
+  function addTaskDraft(site, { login = null, draft: pick = null, name = null } = {}) {
+    const rows = taskDraftRecords(site, login, pick);
+    if (rows.length === 0) throw new SiteRuntimeError('draft_unknown', `no task draft is kept for ${site}${login ? ' and this login' : ''}${pick ? ` named ${pick}` : ''}`);
+    if (rows.length > 1) throw new SiteRuntimeError('draft_ambiguous', `${site} keeps ${rows.length} task drafts for this login (${rows.map(row => row.record.operation).join(', ')}); name one with --draft`);
+    const { file, record } = rows[0], draft = record.task ?? {};
+    const operationName = name ?? record.operation;
+    if (!/^[A-Za-z][A-Za-z0-9_.-]{0,63}$/u.test(`${operationName ?? ''}`)) throw new SiteRuntimeError('usage', 'an operation is a name (a letter, then letters, digits, . _ -)');
+    const because = (draft.notReadyBecause ?? []).map(code => code === 'confirmation_misses_inputs' && draft.confirmation?.missing?.length ? `${code} (the proof line does not name ${draft.confirmation.missing.join(', ')})` : code).join(', ');
+    if (draft.state !== 'ready' || !draft.map?.operations?.[record.operation]) throw new SiteRuntimeError('task_draft_not_ready', `${record.operation} is not ready, because ${because || 'the task was not seen whole'}`);
+    // The person's own words, not the engine's checked copy of them: the raw source is what install takes again.
+    try { checkSiteMap(draft.map); } catch (error) { throw new SiteRuntimeError('task_draft_invalid', `the draft's map is not a valid map: ${error.message}`); }
+    const learned = draft.map.operations[record.operation];
+    let own = null;
+    try { loadInstalled(site); own = JSON.parse(readFileSync(mapFile(site), 'utf8')).source; } catch (error) { if (error?.code !== 'site_unknown') throw error; }
+    let source;
+    if (own) {
+      if (Object.hasOwn(own.operations, operationName)) throw new SiteRuntimeError('operation_exists', `${site} already has an operation ${operationName}; name another with --name`);
+      // The task's own contacts must be the person's map's; a learned sign-in stays the person's when the map has one.
+      const taskOrigins = [...new Set(Object.values(learned.steps ?? {}).flatMap(step => [step.request?.url]).filter(url => typeof url === 'string').map(url => { try { return new URL(url).origin; } catch { return null; } }).filter(Boolean))];
+      for (const origin of taskOrigins) if (!(own.origins ?? []).includes(origin)) throw new SiteRuntimeError('origin_differs', `the draft contacts ${origin}, which the map of ${site} does not name`);
+      source = { ...own, operations: { ...own.operations, [operationName]: learned } };
+    } else source = { ...draft.map, operations: { [operationName]: learned } };
+    // The installed map's login: the person's word (a reference), else the site's own map's, else the draft's by reference.
+    const chosen = [login, own?.login, record.login].map(refOfLogin).find(item => item !== null) ?? null;
+    const reply = install(source, { login: chosen });
+    audit({ action: 'addTaskDraft', site, operation: operationName, draft: path.basename(file), merged: Boolean(own) });
+    try { unlinkSync(file); } catch { /* installed all the same */ }
+    return { ...reply, added: operationName, fromTaskDraft: record.operation, merged: Boolean(own) };
+  }
   function list() {
     const sites = [];
     if (existsSync(mapsDir)) for (const name of readdirSync(mapsDir).filter(item => item.endsWith('.json')).sort()) {
@@ -572,6 +662,11 @@ export function createSiteRuntime({ stateDir, credentials = null, fetchImpl = un
       const learned = { site, title: site, operations: [...new Set(rows.flatMap(({ record }) => Object.keys(record.source.operations ?? {})))], learned: true,
         states: Object.fromEntries(rows.map(({ record }) => record.state).map(state => [state, (rows.filter(({ record }) => record.state === state).length)])) };
       if (installed) installed.learned = true; else sites.push(learned);
+    }
+    for (const draft of existsSync(draftsRoot) ? taskDrafts().drafts : []) {
+      let row = sites.find(item => item.site === draft.site && !item.error);
+      if (!row) { row = { site: draft.site, title: draft.site, operations: [], learned: false }; sites.push(row); }
+      (row.taskDrafts ??= []).push({ operation: draft.operation, state: draft.state, ...(draft.state === 'ready' ? {} : { notReadyBecause: draft.notReadyBecause }) });
     }
     return { ok: true, sites };
   }
@@ -714,7 +809,12 @@ export function createSiteRuntime({ stateDir, credentials = null, fetchImpl = un
     run.requestUrl = url;
     // The vault releases each value for exactly this URL, after the origin is known and checked.
     for (const name of loginNamesOf(spec)) {
-      if (run.released.has(name)) continue;
+      // A sign-in can cross several map origins. Releasing once and reusing the
+      // plaintext would let a later credential-bearing request bypass the
+      // vault's destination gate (the first request may have been on the saved
+      // login site). Cache only within the same origin; a new origin must pass
+      // the broker gate again before the value is rendered into its body.
+      if (run.released.has(name) && run.releasedOrigins?.get(name) === url.origin) continue;
       const label = map.credential?.fields[name];
       if (!label) throw new Stop('unexpected_page', { step: stepName, reason: `missing_login_${name}` });
       if (!credentials) throw new Stop('refused', { step: stepName, reason: 'no_credential_source' });
@@ -723,6 +823,17 @@ export function createSiteRuntime({ stateDir, credentials = null, fetchImpl = un
       catch (error) { throw new Stop('refused', { step: stepName, reason: [error?.code, error?.error, error?.reason].find(name => typeof name === 'string' && /^[a-z][a-z_]{2,47}$/u.test(name)) ?? 'vault_refused' }); }
       if (typeof value !== 'string' || !value) throw new Stop('refused', { step: stepName, reason: 'vault_value_empty' });
       run.released.set(name, value);
+      (run.releasedOrigins ??= new Map()).set(name, url.origin);
+    }
+    // The vault's one-time code (T5): made for exactly this URL, now that the origin is known and checked and the vault's
+    // other values are released, inside the credential port. Kept only while this request is built and sent (run.otp).
+    let derived = false;
+    if (spec.roots.includes('otp') && run.codeFrom === 'vault' && !(typeof run.otp === 'string' && run.otp)) {
+      if (!credentials?.oneTimeCode) throw new Stop('refused', { step: stepName, reason: 'no_code_source' });
+      try { run.otp = await credentials.oneTimeCode(run.login, url.href); derived = true; }
+      catch (error) { throw new Stop('refused', { step: stepName, reason: [error?.code, error?.error, error?.reason].find(name => typeof name === 'string' && /^[a-z][a-z_]{2,47}$/u.test(name)) ?? 'vault_refused' }); }
+      if (typeof run.otp !== 'string' || !run.otp) { run.otp = null; throw new Stop('refused', { step: stepName, reason: 'vault_value_empty' }); }
+      run.codeTries = (run.codeTries ?? 0) + 1;
     }
     // Header order is part of how a client looks to a site's firewall. Sent as: user-agent, accept-encoding (gzip unless
     // the map says otherwise), the map's fixed headers, the body's content-type, the step's headers in the map's order;
@@ -751,6 +862,20 @@ export function createSiteRuntime({ stateDir, credentials = null, fetchImpl = un
     } else if (spec.body !== undefined) {
       body = spec.literal ? spec.body : renderString(spec.body, resolve, { used });
       contentType = spec.contentType ?? 'text/plain; charset=UTF-8';
+    } else if (spec.multipart) {
+      const fileSpec = spec.multipart.file;
+      const filePath = run.input?.[fileSpec.input];
+      if (typeof filePath !== 'string' || !path.isAbsolute(filePath) || /[\r\n\0]/u.test(filePath)) throw new Stop('refused', { step: stepName, reason: 'upload_path_invalid' });
+      let fileBytes;
+      try { const size = statSync(filePath).size; const max = fileSpec.maxBytes ?? 64_000_000; if (size > max) throw new Stop('refused', { step: stepName, reason: 'upload_too_large' }); fileBytes = readFileSync(filePath); }
+      catch (error) { if (error instanceof Stop) throw error; throw new Stop('refused', { step: stepName, reason: 'upload_unreadable' }); }
+      const boundary = `----apc-${randomBytes(12).toString('hex')}`; const chunks = [];
+      const part = (name, value) => { chunks.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`)); };
+      for (const [name, item] of Object.entries(spec.multipart.fields ?? {})) part(name, renderString(item, resolve, { used }));
+      const filename = fileSpec.filename ? renderString(fileSpec.filename, resolve, { used }) : path.basename(filePath);
+      if (!/^[^\r\n\0"]{1,255}$/u.test(filename)) throw new Stop('refused', { step: stepName, reason: 'upload_filename_invalid' });
+      chunks.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${fileSpec.field}"; filename="${filename}"\r\nContent-Type: application/octet-stream\r\n\r\n`), fileBytes, Buffer.from(`\r\n--${boundary}--\r\n`));
+      body = Buffer.concat(chunks); contentType = `multipart/form-data; boundary=${boundary}`; fileBytes = null;
     }
     if (contentType && !Object.hasOwn(spec.headers ?? {}, 'content-type')) headers['content-type'] = contentType;
     for (const [name, item] of Object.entries(spec.headers ?? {})) {
@@ -797,7 +922,7 @@ export function createSiteRuntime({ stateDir, credentials = null, fetchImpl = un
       }
       if (error instanceof SiteTransportError) { run.requests += 1; throw new Stop('unavailable', { step: stepName, reason: error.code === 'aborted' ? 'aborted' : 'network', sent: error.sent, by: 'network' }); }
       throw error;
-    } finally { body = null; }
+    } finally { body = null; if (derived) run.otp = null; }
     run.requests += response.requests;
     run.bytes += response.bytes;
     if (run.bound) run.bound.counter.used += response.requests;
@@ -810,7 +935,7 @@ export function createSiteRuntime({ stateDir, credentials = null, fetchImpl = un
     const contentType = response.headers.get('content-type') ?? '';
     return {
       status: response.status, contentType, url: response.url, location: response.location, body: response.body,
-      truncated: response.truncated, redirectBlocked: response.redirectBlocked,
+      requests: response.requests, hops: response.hops, truncated: response.truncated, redirectBlocked: response.redirectBlocked,
       header: name => response.headers.get(name),
       text() { text ??= response.body.toString('utf8'); return text; },
       json() {
@@ -904,9 +1029,26 @@ export function createSiteRuntime({ stateDir, credentials = null, fetchImpl = un
       if (spec.from === 'body') {
         const match = new RegExp(spec.regex, 'su').exec(view.text());
         value = match ? match[spec.group ?? (match.length > 1 ? 1 : 0)] : undefined;
-      } else if (spec.from === 'json') value = getPath(view.json(), parsePath(spec.path));
-      else if (spec.from === 'html') value = hiddenInput(view.text(), spec.input);
-      else if (spec.from === 'header') value = view.header(spec.name) ?? undefined;
+      } else if (spec.from === 'json') {
+        const body = view.json();
+        if (spec.where) {
+          if (!Array.isArray(body)) throw new Stop('unexpected_page', { step: step.name, reason: `capture_${name}_not_list`, status: view.status });
+          const [field, expectedTemplate] = Object.entries(spec.where)[0];
+          const expected = typeof expectedTemplate === 'string' ? renderString(expectedTemplate, segments => resolveValue(run, segments, step.name)) : expectedTemplate;
+          const matches = body.filter(item => getPath(item, parsePath(field)) !== undefined && String(getPath(item, parsePath(field))) === String(expected));
+          if (matches.length !== 1) throw new Stop('refused', { step: step.name, reason: matches.length === 0 ? `capture_${name}_no_match` : `capture_${name}_multiple_matches`, status: view.status });
+          value = spec.path ? getPath(matches[0], parsePath(spec.path)) : matches[0];
+        } else value = getPath(body, parsePath(spec.path));
+      } else if (spec.from === 'html') {
+        const html = view.text();
+        if (spec.select) value = htmlSelect(html, spec.select);
+        else if (spec.table) {
+          const where = spec.where ? Object.fromEntries(Object.entries(spec.where).map(([field, expected]) => [field, typeof expected === 'string' ? renderString(expected, segments => resolveValue(run, segments, step.name)) : expected])) : null;
+          value = htmlTableCell(html, spec.table, spec.cell, where);
+          if (value?.__error) throw new Stop('refused', { step: step.name, reason: value.__error, status: view.status });
+        } else value = hiddenInput(html, spec.input, spec.form, { action: typeof spec.action === 'string' ? renderString(spec.action, segments => resolveValue(run, segments, step.name)) : null, button: spec.button ?? null, base: view.url,
+          fields: spec.fields && typeof spec.fields === 'object' ? Object.fromEntries(Object.entries(spec.fields).map(([field, value]) => [field, renderString(value, segments => resolveValue(run, segments, step.name))])) : null });
+      } else if (spec.from === 'header') value = view.header(spec.name) ?? undefined;
       else if (spec.from === 'cookie') value = view.cookie(spec.name, view.url.hostname) ?? undefined;
       else if (spec.from === 'url' || spec.from === 'location') {
         const url = spec.from === 'url' ? view.url : view.location;
@@ -943,7 +1085,7 @@ export function createSiteRuntime({ stateDir, credentials = null, fetchImpl = un
     try { return (await credentials.describe(login))?.revision ?? null; } catch { return null; }
   }
   /** Run the sign-in exchange inside a lock. Mutates the record; the caller saves it. */
-  async function signInLocked(installed, record, login, { otp = null, force = false, bound = null } = {}) {
+  async function signInLocked(installed, record, login, { otp = null, force = false, bound = null, challenge = null, explicit = false } = {}) {
     const { map } = installed;
     if (!map.signIn) {
       record.state = 'signed_in'; record.mapSha256 = installed.sha256; record.signedInAt = now(); record.expiresAt = null;
@@ -951,17 +1093,54 @@ export function createSiteRuntime({ stateDir, credentials = null, fetchImpl = un
     }
     // A browser-only sign-in is never attempted here: a browser signs in and the session is adopted (adopt()).
     if (!map.signIn.steps.length) return { outcome: 'login_required', decidedBy: 'apc', reason: 'browser_sign_in', browserStart: map.signIn.browser.start, requests: 0, bytes: 0 };
-    const continuing = otp !== null && record.pending && record.pending.expiresAt > now() && record.pending.mapSha256 === installed.sha256;
+    const steps = map.signIn.steps;
+    const code = typeof otp === 'string' && otp ? otp : null;
+    // The ask (T5): a parked exchange with a reference of its own. A code continues the ask it answers, and nothing else:
+    // with no live ask, or with one named that is not the live one (a new challenge began in between), the code is refused
+    // here, before any request is built. It belongs to an older challenge and would use up one of its tries.
+    const park = record.pending && record.pending.expiresAt > now() && record.pending.mapSha256 === installed.sha256 ? record.pending : null;
+    if (code !== null && !steps.some(step => step.needs === 'otp')) return { outcome: 'refused', decidedBy: 'apc', reason: 'no_code_step', requests: 0, bytes: 0 };
+    // With a stop standing (the two tries spent, or a request the site may have taken), the code is not sent and the reply is
+    // the stop's own. An ask that merely ended (its time, a sign-out) is not a stop: a code for it has expired.
+    const stopped = record.latch && record.pending === null && !(record.latch.outcome === 'mfa' && record.latch.reason === 'code_needed') ? record.latch : null;
+    if (code !== null && !park && stopped) {
+      return { outcome: stopped.outcome, decidedBy: 'apc', reason: stopped.reason ?? null, step: stopped.step ?? steps.find(step => step.needs === 'otp')?.name ?? null, ...(stopped.tries !== undefined ? { tries: stopped.tries } : {}), latched: true, requests: 0, bytes: 0 };
+    }
+    if (code !== null && !park) return { outcome: 'mfa', decidedBy: 'apc', reason: 'code_expired', step: steps.find(step => step.needs === 'otp')?.name ?? null, tries: 0, latched: false, requests: 0, bytes: 0 };
+    if (code !== null && challenge !== null && park.challenge !== challenge) return { outcome: 'mfa', decidedBy: 'apc', reason: 'code_stale', step: steps[park.step]?.name ?? null, challenge: park.challenge, tries: park.tries ?? 0, latched: false, requests: 0, bytes: 0 };
+    const continuing = code !== null && park !== null;
+    // Asked again while the ask stands (a person, an agent, a read's own sign-in): the same ask is answered again, nothing
+    // is sent, and no second challenge begins. The ask ends by its time, by a sign-out, or by a person's clear.
+    if (!continuing && park && code === null && park.step < steps.length) {
+      record.state = 'pending';
+      return { outcome: 'mfa', decidedBy: 'site', step: steps[park.step].name, reason: 'code_needed', latched: Boolean(record.latch), challenge: park.challenge,
+        ...(park.needsCode ? { needsCode: park.needsCode } : {}), requests: 0, bytes: 0 };
+    }
     dropChallengeLatch(record);
+    // A person's or an agent's own sign-in, with the ask ended (a sign-out, its ten minutes) and nothing spent: a new
+    // challenge begins. The stop after two tries is not an ask: it stands until a person clears it.
+    if (explicit && !continuing && !park && ((record.latch?.outcome === 'mfa' && record.latch.reason === 'code_needed') || record.latch?.outcome === 'unknown')) record.latch = null;
     if (record.latch && !continuing) {
-      // A refused password latches until the vault entry changes (a person saved a new one) or a person clears it.
-      const revision = record.latch.outcome === 'credential_refused' ? await revisionOf(login) : null;
+      // A refused password latches until the vault entry changes (a person saved a new one) or a person clears it; so does a
+      // missing or ambiguous one-time-code entry, until the vault's entries for the site change (a latch carrying a revision).
+      const revision = record.latch.revision != null ? await revisionOf(login) : null;
       if (!(revision !== null && record.latch.revision !== null && revision !== record.latch.revision)) {
         return { outcome: record.latch.outcome, decidedBy: 'apc', latched: true, reason: record.latch.reason ?? null, step: record.latch.step ?? null, requests: 0, bytes: 0 };
       }
       record.latch = null;
     }
     if (!continuing) {
+      // A sign-in whose code comes from the vault is looked for first: with no usable entry nothing is sent, not the password
+      // (the site would begin a challenge for a code that can never come). Said so, by name; latched until the vault changes.
+      const vaultStep = steps.find(step => step.codeFrom === 'vault');
+      if (vaultStep && typeof credentials?.peekOneTimeCode === 'function') {
+        const look = await credentials.peekOneTimeCode(login, vaultStep.request.url);
+        if (!look.ok) {
+          record.state = 'latched'; record.latch = latchOf('refused', { step: vaultStep.name, reason: look.reason, at: now(), revision: await revisionOf(login) });
+          saveRecord(record);
+          return { outcome: 'refused', decidedBy: 'apc', latched: true, step: vaultStep.name, reason: look.reason, requests: 0, bytes: 0 };
+        }
+      }
       // Every try of the last 24 hours is kept: the hour's ceiling counts the last hour's, the day's (signInsPerDay,
       // where the map has one) all of them. A try counts whatever became of it.
       record.signIns = record.signIns.filter(at => at > now() - DAY_MS);
@@ -973,69 +1152,148 @@ export function createSiteRuntime({ stateDir, credentials = null, fetchImpl = un
         return { outcome: 'budget', decidedBy: 'apc', reason: 'sign_ins_per_day', retryAfterSeconds: Math.ceil((record.signIns[0] + DAY_MS - now()) / 1000), requests: 0, bytes: 0 };
       }
       record.signIns.push(now());
-      record.jar = null; record.vars = {}; record.secrets = {}; record.pkce = null; record.random = null; record.pending = null; record.userAgent = null;
-      record.facts = {};
+      record.jar = keptJar(record, map); // only the cookies the map keeps across sessions (a remembered device) stay
+      record.vars = {}; record.secrets = {}; record.pkce = null; record.random = null; record.pending = null; record.userAgent = null;
+      record.facts = Object.fromEntries(Object.entries(record.facts ?? {}).filter(([name]) => name.startsWith('count:')));
       record.state = 'signed_out';
       saveRecord(record); // the attempt counts even if this process dies mid-exchange
     }
     // Inside a bounded read the sign-in's requests count against its bounds too.
-    const run = newRun(installed, record, login, { otp, bound });
+    const run = newRun(installed, record, login, { otp: code, bound });
     if (continuing) {
-      run.jar = createJar(record.pending.jar);
-      record.vars = record.pending.vars; record.secrets = record.pending.secrets; record.pkce = record.pending.pkce; record.random = record.pending.random;
+      run.jar = createJar(park.jar);
+      record.vars = park.vars; record.secrets = park.secrets; record.pkce = park.pkce; record.random = park.random;
     }
-    const startAt = continuing ? record.pending.step : 0;
+    const askStep = park ? steps[park.step] : null;
+    // What the page says about where the code went, as the site shows it (masked). Never a number whole: if the site shows
+    // one, APC shows nothing.
+    const needsCodeOf = step => {
+      if (!step?.sentTo) return null;
+      let shown = null;
+      try { shown = renderString(step.sentTo, segments => resolveValue(run, segments, step.name)); } catch { shown = null; }
+      return shown && !/[0-9]{5,}/u.test(shown) ? { sentTo: shown.slice(0, 120) } : null;
+    };
+    const parkNow = (index, extra = {}) => {
+      record.pending = { step: index, expiresAt: park?.expiresAt ?? now() + PENDING_LIFETIME_MS, mapSha256: installed.sha256, jar: serializeJar(run.jar),
+        vars: record.vars, secrets: record.secrets, pkce: record.pkce ?? null, random: record.random ?? null,
+        challenge: park?.challenge ?? randomBytes(12).toString('base64url'), tries: park?.tries ?? 0, ...(park?.needsCode ? { needsCode: park.needsCode } : {}), ...extra };
+      return record.pending;
+    };
     record.pending = null;
     let lastStatus = null;
+    let lastView = null; // the page the step before left the exchange on (a step's `when` is checked against it)
+    const retryOf = (step, reason) => (step?.retry?.[reason] ?? []).map(name => steps.findIndex(item => item.name === name)).filter(index => index >= 0);
+    const runStep = async index => {
+      const step = steps[index];
+      if (step.set) {
+        for (const [name, template] of Object.entries(step.set)) record.vars[name] = renderString(template, segments => resolveValue(run, segments, step.name));
+        return;
+      }
+      const view = await send(run, step.request, { follow: step.follow, maxBytes: map.limits.maxBytes, stepName: step.name });
+      lastStatus = view.status;
+      if (view.truncated) throw new Stop('unexpected_page', { step: step.name, reason: 'too_large', status: view.status, by: 'site' });
+      const render = renderFor(run, step.name);
+      const rule = firstRule(step.fail, view, render);
+      if (rule) throw new Stop(rule.outcome, { step: step.name, reason: rule.reason ?? (CODE_OUTCOMES.includes(rule.outcome) ? rule.outcome : 'rule'), status: view.status, latch: rule.latch, by: 'site' });
+      const fallback = engineRule(map, view);
+      if (fallback) throw new Stop(fallback.outcome, { step: step.name, reason: fallback.reason, status: view.status, by: 'site' });
+      lastView = view;
+      if (step.expect) {
+        const missing = unmet(step.expect, view, render);
+        // At the code step, a page that is not the one a good code lands on is the site not taking the code.
+        if (missing) throw new Stop(step.needs === 'otp' ? 'code_refused' : 'unexpected_page', { step: step.name, reason: `expected_${missing.replace(/[^A-Za-z0-9_.]+/gu, '_')}`, status: view.status, by: step.needs === 'otp' ? 'apc' : 'site' });
+      }
+      try { extractAll(run, step, view); }
+      catch (error) { if (error instanceof Stop) error.by ??= 'site'; throw error; }
+    };
     try {
-      for (let index = startAt; index < map.signIn.steps.length; index += 1) {
-        const step = map.signIn.steps[index];
-        if (step.needs === 'otp' && (typeof otp !== 'string' || !otp)) {
-          record.pending = { step: index, expiresAt: now() + PENDING_LIFETIME_MS, mapSha256: installed.sha256, jar: serializeJar(run.jar),
-            vars: record.vars, secrets: record.secrets, pkce: record.pkce ?? null, random: record.random ?? null };
+      // The plan: from the start, or from the parked step; on a retry after a refused code, first the steps a person would redo.
+      // The steps a code step names for its retries run only there, never on the way down (a resend is not part of a first sign-in).
+      const retryOnly = new Set(steps.flatMap(step => ['code_refused', 'code_expired'].flatMap(reason => step.retry?.[reason] ?? []).map(name => steps.findIndex(item => item.name === name))).filter(index => index >= 0));
+      const plan = [];
+      // After a refused code the next try begins with the steps the map names for that; after an expired one the site has been
+      // asked again already, and the next try is the code alone.
+      if (continuing && (park.tries ?? 0) > 0 && park.lastStop === 'code_refused') plan.push(...retryOf(askStep, 'code_refused'));
+      for (let index = continuing ? park.step : 0; index < steps.length; index += 1) if (!retryOnly.has(index)) plan.push(index);
+      for (const index of plan) {
+        const step = steps[index];
+        // A step that happens only where the previous one landed (the code step of a site that skips it for a remembered
+        // device). On a parked continuation the condition was met when the ask was made, or there would be no ask.
+        if (step.when && !continuing) {
+          if (!lastView) throw new Stop('unexpected_page', { step: step.name, reason: 'when_without_page', by: 'apc' });
+          if (!matches(step.when, lastView, renderFor(run, step.name))) continue;
+        }
+        if (step.needs === 'otp' && step.codeFrom !== 'vault' && !(typeof run.otp === 'string' && run.otp)) {
+          parkNow(index, { ...(step.sentTo ? { needsCode: needsCodeOf(step) } : {}) });
           throw new Stop('mfa', { step: step.name, reason: 'code_needed', by: 'site' });
         }
-        if (step.set) {
-          for (const [name, template] of Object.entries(step.set)) record.vars[name] = renderString(template, segments => resolveValue(run, segments, step.name));
+        if (step.codeFrom === 'vault') {
+          run.codeFrom = 'vault'; // send() makes the code for this one request, inside the credential port
+          // The vault's code needs nobody: refused once, one more is made (the port holds it to the next window); refused
+          // twice, that is the two tries, and a person decides.
+          for (let attempt = 1; ; attempt += 1) {
+            try { await runStep(index); break; }
+            catch (error) {
+              if (!(error instanceof Stop) || !CODE_OUTCOMES.includes(error.outcome) || attempt >= CODE_TRIES) throw error;
+              for (const again of retryOf(step, error.outcome)) await runStep(again);
+            }
+          }
           continue;
         }
-        const view = await send(run, step.request, { follow: step.follow, maxBytes: map.limits.maxBytes, stepName: step.name });
-        lastStatus = view.status;
-        if (view.truncated) throw new Stop('unexpected_page', { step: step.name, reason: 'too_large', status: view.status, by: 'site' });
-        const render = renderFor(run, step.name);
-        const rule = firstRule(step.fail, view, render);
-        if (rule) throw new Stop(rule.outcome, { step: step.name, reason: rule.reason ?? 'rule', status: view.status, latch: rule.latch, by: 'site' });
-        const fallback = engineRule(map, view);
-        if (fallback) throw new Stop(fallback.outcome, { step: step.name, reason: fallback.reason, status: view.status, by: 'site' });
-        if (step.expect) {
-          const missing = unmet(step.expect, view, render);
-          if (missing) throw new Stop('unexpected_page', { step: step.name, reason: `expected_${missing.replace(/[^A-Za-z0-9_.]+/gu, '_')}`, status: view.status, by: 'site' });
-        }
-        try { extractAll(run, step, view); }
-        catch (error) { if (error instanceof Stop) error.by ??= 'site'; throw error; }
+        await runStep(index);
       }
     } catch (error) {
-      run.released.clear();
+      run.released.clear(); run.otp = null;
       if (!(error instanceof Stop)) throw error;
       record.jar = null;
       record.state = error.outcome === 'mfa' ? 'pending' : 'signed_out';
+      // The site did not take the code (T5). A refused or expired code is not a refused password: the password is not sent
+      // again, and the challenge is kept for one more try with the login not latched. At two tries APC stops, and the login
+      // latches: a person decides whether to go on (never a third try by itself; sites lock accounts).
+      if (CODE_OUTCOMES.includes(error.outcome)) {
+        const tries = Math.max((park?.tries ?? 0) + 1, run.codeTries ?? 0);
+        const again = error.outcome === 'code_expired' ? retryOf(askStep ?? steps.find(step => step.needs === 'otp'), 'code_expired') : [];
+        const step = askStep ?? steps.find(item => item.needs === 'otp');
+        // An expired code with a way to ask the site again: APC asks once more inside the same challenge, and asks for the
+        // new code. No password again.
+        if (error.outcome === 'code_expired' && again.length && tries < CODE_TRIES && step.codeFrom !== 'vault') {
+          // If the site will not ask again either (the sign-in has ended on its side), the code's stop is the answer.
+          let askedAgain = true;
+          try { for (const index of again) await runStep(index); } catch (againError) { if (!(againError instanceof Stop)) throw againError; askedAgain = false; }
+          if (!askedAgain) return settleCodeStop(error);
+          const parked = parkNow(step === askStep ? park.step : steps.indexOf(step), { tries, needsCode: needsCodeOf(step), lastStop: 'code_expired' });
+          record.state = 'pending'; record.latch = null;
+          saveRecord(record);
+          return { outcome: 'mfa', decidedBy: 'site', step: step.name, reason: 'code_needed', status: lastStatus, latched: false, again: true, tries,
+            challenge: parked.challenge, ...(parked.needsCode ? { needsCode: parked.needsCode } : {}), requests: run.requests, bytes: run.bytes };
+        }
+        return settleCodeStop(error);
+      }
       if (error.outcome !== 'mfa') { record.vars = {}; record.secrets = {}; }
+      // A sign-in request that carried a credential may have reached the site when the connection was lost: whether the site
+      // took it is not known (a password accepted and a code sent; a code accepted and the session lost with the answer). So it
+      // is unknown, and it latches: a read's own sign-in does not send the credential again by itself. A person's or an
+      // agent's own sign-in goes on.
+      if (error.outcome === 'unavailable' && error.sent !== false && run.credentialSent) { error.outcome = 'unknown'; error.reason = 'network'; }
       // Once a vault value has gone out, any stop but a transient one latches: the next attempt would send the
       // password again into whatever the site answered.
       // A challenge is not such a stop: the next try is held back by the sign-in ceiling, not a latch.
       if (run.credentialSent && !['unavailable', 'rate_limited', 'budget', 'challenge'].includes(error.outcome)) error.latch = true;
       if (error.latch) {
         record.latch = latchOf(error.outcome, { step: error.step, reason: error.reason, at: now(),
-          revision: error.outcome === 'credential_refused' ? await revisionOf(login) : null });
+          revision: error.outcome === 'credential_refused' || OTP_CONFIG_REASONS.includes(error.reason) ? await revisionOf(login) : null });
       }
+      const protection = protectionNext(error.outcome, error.reason);
       return { outcome: error.outcome, decidedBy: error.by ?? 'apc', step: error.step, reason: error.reason, status: error.status ?? lastStatus,
-        latched: error.latch, requests: run.requests, bytes: run.bytes };
+        latched: error.latch, ...(error.sent !== undefined ? { sent: error.sent } : {}), ...(protection ? { next: protection } : {}),
+        ...(error.outcome === 'mfa' && record.pending ? { challenge: record.pending.challenge, ...(record.pending.needsCode ? { needsCode: record.pending.needsCode } : {}) } : {}),
+        requests: run.requests, bytes: run.bytes };
     }
     // Values other than the password (a user name, an account code) are kept, encrypted with the session, so later
     // results can be masked for them; the password is never kept.
     // Decided by the vault field, not the placeholder name: only the entry's UserName is kept.
     record.maskValues = [...run.released.entries()].filter(([name]) => map.credential?.fields[name] === 'UserName').map(([, value]) => value);
-    run.released.clear();
+    run.released.clear(); run.otp = null;
     record.jar = serializeJar(run.jar);
     record.state = 'signed_in';
     record.latch = null;
@@ -1044,7 +1302,32 @@ export function createSiteRuntime({ stateDir, credentials = null, fetchImpl = un
     record.signedInAt = now();
     record.expiresAt = sessionExpiry(map, record);
     return { outcome: 'signed_in', requests: run.requests, bytes: run.bytes, expiresAt: record.expiresAt };
+
+    function settleCodeStop(stop) {
+      const tries = Math.max((park?.tries ?? 0) + 1, run.codeTries ?? 0);
+      const step = askStep ?? steps.find(item => item.needs === 'otp');
+      const spent = tries >= CODE_TRIES;
+      record.vars = {}; record.secrets = {};
+      if (!spent && stop.outcome === 'code_refused') {
+        // One more try in the same challenge: the same cookies as now (the site may have set some on its refusal page).
+        parkNow(park.step, { tries, lastStop: 'code_refused' });
+        record.state = 'pending'; record.latch = null;
+        saveRecord(record);
+        return { outcome: 'mfa', decidedBy: stop.by ?? 'site', step: stop.step, reason: 'code_refused', status: stop.status ?? lastStatus, latched: false, tries,
+          challenge: record.pending.challenge, ...(record.pending.needsCode ? { needsCode: record.pending.needsCode } : {}), requests: run.requests, bytes: run.bytes };
+      }
+      // The challenge is over: two tries spent (a person decides whether to go on: latched), or an expired code with no way
+      // to ask again inside this challenge (not latched: a new sign-in asks again, the password and all).
+      record.pending = null;
+      if (!spent) { record.state = 'signed_out'; record.latch = null; }
+      else { record.state = 'latched'; record.latch = latchOf('mfa', { step: stop.step, reason: stop.reason, at: now(), revision: null, tries }); }
+      saveRecord(record);
+      return { outcome: 'mfa', decidedBy: stop.by ?? 'site', step: stop.step, reason: stop.reason ?? 'code_refused', status: stop.status ?? lastStatus, latched: spent, tries,
+        requests: run.requests, bytes: run.bytes };
+    }
   }
+  // The jar a new sign-in starts from: nothing, but for the cookies the map keeps across sessions (T5: a remembered device).
+  function keptJar(record, map) { return keepCookies(record.jar, map.session?.keepCookies ?? [], now()); }
   function sessionExpiry(map, record) {
     if (map.session.expiresFrom) {
       const [root, name] = parsePath(map.session.expiresFrom);
@@ -1060,7 +1343,7 @@ export function createSiteRuntime({ stateDir, credentials = null, fetchImpl = un
   const historyKey = (operation, input) => (operation.limits?.key
     ? `${operation.name}#${createHash('sha256').update(JSON.stringify(operation.limits.key.map(name => input?.[name] ?? null))).digest('hex').slice(0, 16)}`
     : operation.name);
-  function operationBudget(operation, record, input) {
+  function operationBudget(operation, record, input, { again = false } = {}) {
     const limits = operation.limits;
     if (!limits) return null;
     const history = record.operations[historyKey(operation, input)] ?? { times: [] };
@@ -1080,6 +1363,8 @@ export function createSiteRuntime({ stateDir, credentials = null, fetchImpl = un
       const today = localDay(zone, now());
       if (times.filter(at => localDay(zone, at) === today).length >= limits.perDay) return { reason: 'per_day' };
     }
+    if (operation.steps && !again && limits.perSession && !(record.pendingTask?.operation === operation.name && JSON.stringify(record.pendingTask.input) === JSON.stringify(input))
+      && (record.facts?.[`count:${historyKey(operation, input)}`] ?? 0) >= limits.perSession) return { reason: 'per_session' };
     return null;
   }
   function noteOperation(operation, record, input) {
@@ -1106,6 +1391,11 @@ export function createSiteRuntime({ stateDir, credentials = null, fetchImpl = un
     if (operation.result.as === 'bytes') {
       if (view.truncated) throw new Stop('unexpected_page', { reason: 'too_large', status: view.status });
       const sha256 = createHash('sha256').update(view.body).digest('hex');
+      if (run.downloadPath !== undefined) {
+        if (typeof run.downloadPath !== 'string' || !path.isAbsolute(run.downloadPath) || existsSync(run.downloadPath) || /[\r\n\0]/u.test(run.downloadPath)) throw new Stop('refused', { reason: 'download_path_invalid' });
+        try { writeAtomic(run.downloadPath, view.body, 0o600); } catch { throw new Stop('refused', { reason: 'download_write_failed' }); }
+        return { download: { path: run.downloadPath, sha256, size: view.body.length, contentType } };
+      }
       return { document: { bytes: view.body, sha256, size: view.body.length, contentType } };
     }
     const masked = maskSecrets(view.text(), maskForms(run));
@@ -1117,15 +1407,139 @@ export function createSiteRuntime({ stateDir, credentials = null, fetchImpl = un
     if (value === undefined) throw new Stop('unexpected_page', { reason: 'select_missing', status: view.status });
     return { result: value, contentType, credentialMasked: masked.masked };
   }
-  async function runOperationLocked(installed, record, login, operation, input, { autoSignIn, persist = true, bound: parentBound = null }) {
+  function mappedPaymentNeedsBrowser(operation) {
+    if (!operation.money) return false;
+    try { return (loadApcSettings({ env: environment }).broker?.paymentMode ?? 'off') !== 'off'; }
+    catch { return true; }
+  }
+  async function settleReadBack(installed, record, login, step, input, run) {
+    if (!step.readBack || !installed.map.operations[step.readBack.operation]) return { status: 'not_read' };
+    let read;
+    try { read = await runOperationLocked(installed, record, login, installed.map.operations[step.readBack.operation], input, { autoSignIn: true, persist: false, bound: run.bound }); }
+    catch { return { status: 'not_read' }; }
+    if (read.outcome !== 'ok') return { status: 'not_read', read };
+    const actual = read.result;
+    const view = { status: 200, contentType: 'application/json', url: new URL('http://127.0.0.1/'), location: null,
+      header: () => null, text: () => JSON.stringify(actual), json: () => actual, hasCookie: () => false };
+    try { return { status: matches({ json: step.readBack.expect }, view, renderFor(run, step.name)) ? 'proven' : 'different', read }; }
+    catch { return { status: 'not_read', read }; }
+  }
+  function confirmationMatches(answer, view, render) {
+    if (answer.json && !matches({ json: answer.json }, view, render)) return false;
+    if (answer.text) {
+      const expected = render(answer.text);
+      if (!view.text().includes(expected)) return false;
+    }
+    return true;
+  }
+  async function runStepsLocked(installed, record, login, operation, input, { autoSignIn, continueRun = false, restart = false, persist = true, downloadPath = undefined, bound: parentBound = null, code = null, challenge = null }) {
+    const map = installed.map;
+    const totals = { requests: 0, bytes: 0 };
+    if (!continueRun && !restart) {
+      record.facts ??= {};
+      const sessionCountKey = `count:${historyKey(operation, input)}`;
+      if (operation.limits?.perSession) record.facts[sessionCountKey] = (record.facts[sessionCountKey] ?? 0) + 1;
+      noteOperation(operation, record, input);
+      if (persist) saveRecord(record);
+    }
+    if (map.signIn && (!map.session.reuse || !sessionUsable(record, installed))) {
+      if (!autoSignIn) return { outcome: 'login_required', decidedBy: 'apc', reason: 'no_session', ...totals };
+      const signedIn = await signInLocked(installed, record, login, { otp: code, challenge, bound: boundFor(parentBound, operation) });
+      totals.requests += signedIn.requests ?? 0; totals.bytes += signedIn.bytes ?? 0;
+      if (signedIn.outcome !== 'signed_in') return { ...signedIn, ...totals };
+      saveRecord(record);
+    }
+    const prior = record.pendingTask;
+    let start = 0;
+    if (continueRun) {
+      if (!prior || prior.expiresAt <= now() || prior.operation !== operation.name || JSON.stringify(prior.input) !== JSON.stringify(input)) return { outcome: 'refused', decidedBy: 'apc', reason: 'continue_without_matching_review', requests: 0, bytes: 0 };
+      start = prior.step;
+      record.vars = prior.vars; record.secrets = prior.secrets; record.jar = prior.jar; record.pendingTask = null;
+    } else if (prior && prior.expiresAt > now() && prior.operation === operation.name) return { outcome: 'review', decidedBy: 'apc', reason: 'review_pending', review: prior.review, requests: 0, bytes: 0 };
+    const run = newRun(installed, record, login, { input, downloadPath, bound: boundFor(parentBound, operation) });
+    let lastView = null, confirmedBy = null; // how a commit was proven: a read-back, else the site's own answer
+    const safeValue = value => typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? value : value === null ? null : undefined;
+    for (let index = start; index < operation.steps.length; index += 1) {
+      const step = operation.steps[index];
+      if (step.needs === 'browser') return { outcome: 'needs_browser', decidedBy: 'apc', step: step.name, reason: 'step_requires_browser', ...totals };
+      if (step.set) { for (const [name, template] of Object.entries(step.set)) record.vars[name] = renderString(template, segments => resolveValue(run, segments, step.name)); continue; }
+      let view;
+      try { view = await send(run, step.request, { follow: step.follow, maxBytes: operation.maxBytes ?? map.limits.maxBytes, stepName: step.name }); }
+      catch (error) {
+        totals.requests += run.requests; totals.bytes += run.bytes;
+        if (!(error instanceof Stop)) throw error;
+        const outcome = step.commit && error.sent !== false ? 'unknown' : error.outcome;
+        return { outcome, decidedBy: error.by ?? 'network', reason: error.reason, step: step.name, ...totals };
+      }
+      totals.requests = run.requests; totals.bytes = run.bytes;
+      lastView = view;
+      const base = { status: view.status, statusClass: statusClass(view.status), contentType: view.contentType.split(';')[0].trim().toLowerCase() || null, step: step.name };
+      const rule = firstRule(step.fail, view, renderFor(run, step.name));
+      if (rule) return { outcome: step.commit ? 'unknown' : rule.outcome, decidedBy: 'site', reason: rule.reason ?? 'rule', ...base, ...totals };
+      const ruled = engineRule(map, view, { write: !!step.commit });
+      if (ruled) return { outcome: step.commit ? 'unknown' : ruled.outcome, decidedBy: 'site', reason: ruled.reason, ...base, ...totals };
+      if (map.signIn && map.session.loginRequired.some(matcher => matches(matcher, view, renderFor(run, step.name)))) {
+        record.state = 'signed_out';
+        if (step.commit) {
+          if (view.requests === 1 && view.status === 401) return { outcome: 'login_required', decidedBy: 'site', reason: 'session_ended_at_commit', ...base, ...totals };
+          const settled = await settleReadBack(installed, record, login, step, input, run);
+          totals.requests += settled.read?.requests ?? 0; totals.bytes += settled.read?.bytes ?? 0;
+          if (settled.status === 'proven') return { outcome: 'ok', decidedBy: 'site', reason: 'commit_settled_by_read_back', confirmedBy: 'read_back', ...base, ...totals };
+          return { outcome: 'unknown', decidedBy: 'site', reason: 'session_ended_after_commit', ...base, ...totals };
+        }
+        if (!autoSignIn || restart) return { outcome: 'login_required', decidedBy: 'site', reason: restart ? 'task_session_ended' : 'session_ended', ...base, ...totals };
+        const signedIn = await signInLocked(installed, record, login, { otp: code, challenge, bound: run.bound });
+        totals.requests += signedIn.requests ?? 0; totals.bytes += signedIn.bytes ?? 0;
+        if (signedIn.outcome !== 'signed_in') return { ...signedIn, ...totals };
+        return runStepsLocked(installed, record, login, operation, input, { autoSignIn, restart: true, persist, downloadPath, bound: parentBound, code, challenge });
+      }
+      if (step.expect) { const missing = unmet(step.expect, view, renderFor(run, step.name)); if (missing) return { outcome: step.commit ? 'unknown' : 'unexpected_page', decidedBy: 'site', reason: `expected_${missing.replace(/[^A-Za-z0-9_.]+/gu, '_')}`, ...base, ...totals }; }
+      try { extractAll(run, step, view); } catch (error) { if (!(error instanceof Stop)) throw error; return { outcome: step.commit ? 'unknown' : error.outcome, decidedBy: error.by ?? 'site', reason: error.reason, ...base, ...totals }; }
+      if (step.review && !continueRun) {
+        const review = { fields: step.review.fields.map(name => ({ name, value: safeValue(getPath(record.vars, parsePath(name))) ?? safeValue(getPath(input, parsePath(name))) ?? null })) };
+        record.pendingTask = { operation: operation.name, input, step: index + 1, expiresAt: now() + PENDING_LIFETIME_MS, vars: record.vars, secrets: record.secrets, jar: serializeJar(run.jar), review };
+        return { outcome: 'review', decidedBy: 'apc', review, ...totals };
+      }
+      if (step.commit) {
+        if (step.confirm && !confirmationMatches(step.confirm.answer, view, renderFor(run, step.name))) return { outcome: 'unknown', decidedBy: 'site', reason: 'confirmation_mismatch', ...base, ...totals };
+        if (step.readBack && !map.operations[step.readBack.operation]) return { outcome: 'unknown', decidedBy: 'apc', reason: 'read_back_unknown', ...base, ...totals };
+        if (step.readBack) {
+          const settled = await settleReadBack(installed, record, login, step, input, run);
+          totals.requests += settled.read?.requests ?? 0; totals.bytes += settled.read?.bytes ?? 0;
+          if (settled.status !== 'proven') return { outcome: 'unknown', decidedBy: 'site', reason: settled.status === 'different' ? 'read_back_mismatch' : 'read_back_missing', readBack: settled.status, ...base, ...totals };
+        }
+        // The reply says what the ok rests on: a read-back looked a second time; the site's own answer (a line of its page, its JSON) did not.
+        confirmedBy = step.readBack ? 'read_back' : 'site_answer';
+      }
+    }
+    record.pendingTask = null;
+    if (operation.kind !== 'write' && lastView) {
+      const values = Object.fromEntries((operation.captureNames ?? []).filter(name => Object.hasOwn(record.vars, name)).map(name => [name, record.vars[name]]));
+      try {
+        const result = operation.resultDeclared || Object.keys(values).length === 0 ? resultOf(run, operation, lastView) : {};
+        return { outcome: 'ok', ...(Object.keys(values).length ? { values } : {}), ...result, ...totals };
+      }
+      catch (error) { if (error instanceof Stop) return { outcome: error.outcome, decidedBy: 'site', reason: error.reason, ...totals }; throw error; }
+    }
+    return { outcome: 'ok', ...(confirmedBy ? { confirmedBy } : {}), ...totals };
+  }
+  // A code handed in with the command (T5) goes to the sign-in this run needs, and names the ask it answers.
+  async function runOperationLocked(installed, record, login, operation, input, { autoSignIn, continueRun = false, again = false, persist = true, downloadPath = undefined, bound: parentBound = null, code = null, challenge = null }) {
     const { map } = installed;
+    if (mappedPaymentNeedsBrowser(operation)) return { outcome: 'needs_browser', decidedBy: 'apc', reason: 'payment_mode_requires_browser', next: 'open_the_site_in_a_browser_session', requests: 0, bytes: 0 };
     const totals = { requests: 0, bytes: 0, signedIn: false };
-    // A stop held from earlier: APC refuses before sending anything (the original decision is in latch.step/reason).
+    // A stop held from earlier: APC refuses before sending anything (the original decision is in latch.step/reason). A code
+    // handed in with the task is the answer to the ask the latch holds: the sign-in takes it and goes on (and with a stop
+    // that is not an ask, the sign-in answers with the stop and sends nothing).
     dropChallengeLatch(record);
-    if (record.latch) return { outcome: record.latch.outcome, decidedBy: 'apc', latched: true, step: record.latch.step ?? null, reason: record.latch.reason ?? null, ...totals };
-    const budget = operationBudget(operation, record, input);
+    // For an ask, the reply is the ask: its reference and what the page said, so the agent has what it must name.
+    const park = code === null && record.pending && record.pending.expiresAt > now() ? record.pending : null;
+    if (record.latch && code === null) return { outcome: record.latch.outcome, decidedBy: 'apc', latched: true, step: record.latch.step ?? null, reason: record.latch.reason ?? null,
+      ...(park && record.latch.outcome === 'mfa' && record.latch.reason === 'code_needed' ? { challenge: park.challenge, ...(park.needsCode ? { needsCode: park.needsCode } : {}) } : {}), ...totals };
+    const budget = operationBudget(operation, record, input, { again });
     if (budget) return { outcome: 'budget', decidedBy: 'apc', ...budget, ...totals };
     const bound = boundFor(parentBound, operation);
+    if (operation.steps) return runStepsLocked(installed, record, login, operation, input, { autoSignIn, continueRun, persist, downloadPath, bound: parentBound, code, challenge });
     if (operation.combine) return runCombinedLocked(installed, record, login, operation, input, { autoSignIn, persist, totals, bound });
     let noted = false;
     const factKey = (name, keyNames, values) => `${name}#${createHash('sha256').update(JSON.stringify(keyNames.map(item => values?.[item] ?? null))).digest('hex').slice(0, 16)}`;
@@ -1135,7 +1549,7 @@ export function createSiteRuntime({ stateDir, credentials = null, fetchImpl = un
       if (map.signIn && (!reuse || !sessionUsable(record, installed))) {
         if (!autoSignIn) return { outcome: 'login_required', decidedBy: 'apc', reason: 'no_session', ...totals };
           if (totals.signedIn) return { outcome: 'login_required', decidedBy: 'site', reason: 'session_not_kept', ...totals };
-          const signedIn = await signInLocked(installed, record, login, { bound });
+          const signedIn = await signInLocked(installed, record, login, { otp: code, challenge, bound });
           totals.requests += signedIn.requests; totals.bytes += signedIn.bytes;
           if (signedIn.outcome !== 'signed_in') { const { requests: _r, bytes: _b, ...rest } = signedIn; return { ...rest, signIn: true, ...totals }; }
           totals.signedIn = true;
@@ -1145,7 +1559,7 @@ export function createSiteRuntime({ stateDir, credentials = null, fetchImpl = un
       // Allowed only after the named operation answered as stated, in this session, for the same key; used once.
       const needed = operation.requires ? factKey(operation.name, operation.requires.key, input) : null;
       if (needed && record.facts[needed] !== true) return { outcome: 'refused', decidedBy: 'apc', reason: `requires_${operation.requires.operation}`, ...totals };
-      if (operation.limits?.perSession) {
+      if (operation.limits?.perSession && !again) {
         const counted = `count:${historyKey(operation, input)}`;
         if ((record.facts[counted] ?? 0) >= operation.limits.perSession) return { outcome: 'budget', decidedBy: 'apc', reason: 'per_session', ...totals };
         record.facts[counted] = (record.facts[counted] ?? 0) + 1;
@@ -1155,7 +1569,7 @@ export function createSiteRuntime({ stateDir, credentials = null, fetchImpl = un
       if (!noted) { noteOperation(operation, record, input); noted = true; }
       // The use is on disk before anything is sent: a process that dies mid-write still counts it.
       if (persist) saveRecord(record);
-      const run = newRun(installed, record, login, { input, bound });
+      const run = newRun(installed, record, login, { input, downloadPath, bound });
       const render = renderFor(run);
       if (operation.pages) {
         const retry = !(operation.once || !autoSignIn || totals.signedIn || attempt > 0);
@@ -1396,12 +1810,12 @@ export function createSiteRuntime({ stateDir, credentials = null, fetchImpl = un
       throw error;
     }
   }
-  async function signIn(site, { login = null, otp = null, force = false } = {}) {
+  async function signIn(site, { login = null, otp = null, challenge = null, force = false } = {}) {
     const installed = loadInstalled(site);
     const chosen = resolveLogin(installed, login);
     return guarded('signin', site, chosen, null, () => withLock(site, chosen, async () => {
       const record = loadRecord(site, chosen);
-      const result = await signInLocked(installed, record, chosen, { otp, force });
+      const result = await signInLocked(installed, record, chosen, { otp, challenge, force, explicit: true });
       saveRecord(record);
       return finish('signin', site, chosen, null, result);
     }));
@@ -1420,7 +1834,7 @@ export function createSiteRuntime({ stateDir, credentials = null, fetchImpl = un
     }
     return { installed, operation, chosen, origin };
   }
-  async function run(site, operationName, input = {}, { login = null, autoSignIn = true, again = false, guardWrites = false, guardToken = null } = {}) {
+  async function run(site, operationName, input = {}, { login = null, autoSignIn = true, again = false, guardWrites = false, guardToken = null, continueRun = false, downloadPath = undefined, code = null, challenge = null } = {}) {
     const installed = loadForOperation(site, operationName, login);
     const operation = installed.map.operations[operationName];
     if (!operation || !Object.hasOwn(installed.map.operations, operationName)) throw new SiteRuntimeError('operation_unknown', `${site} has no operation ${operationName}`);
@@ -1441,8 +1855,8 @@ export function createSiteRuntime({ stateDir, credentials = null, fetchImpl = un
       return withLock(site, chosen, async () => {
       const record = loadRecord(site, chosen);
       const result = learnedAnswerGuard(installed, operationName,
-        await runOperationLocked(boundToLearnedAccount(installed, chosen, record.learnedAccount), record, chosen, operation, checked, { autoSignIn }));
-      if (!installed.map.session.reuse) { record.state = 'signed_out'; record.jar = null; record.vars = {}; record.secrets = {}; }
+        await runOperationLocked(boundToLearnedAccount(installed, chosen, record.learnedAccount), record, chosen, operation, checked, { autoSignIn, continueRun, again, downloadPath, code, challenge }));
+      if (!installed.map.session.reuse) { record.state = 'signed_out'; record.jar = keptJar(record, installed.map); record.vars = {}; record.secrets = {}; }
       saveRecord(record);
       return finish('run', site, chosen, operationName, result);
       });
@@ -1497,7 +1911,8 @@ export function createSiteRuntime({ stateDir, credentials = null, fetchImpl = un
     const chosen = resolveLogin(installed, login);
     return withLock(site, chosen, async () => {
       const record = loadRecord(site, chosen);
-      Object.assign(record, { state: 'signed_out', jar: null, vars: {}, secrets: {}, pending: null, signedInAt: null, expiresAt: null });
+      // A sign-out ends the session and any ask; the cookies the map keeps across sessions (a remembered device) stay.
+      Object.assign(record, { state: 'signed_out', jar: keptJar(record, installed.map), vars: {}, secrets: {}, pending: null, signedInAt: null, expiresAt: null });
       saveRecord(record);
       return finish('signout', site, chosen, null, { outcome: 'ok', requests: 0, bytes: 0 });
     });
@@ -1624,7 +2039,7 @@ export function createSiteRuntime({ stateDir, credentials = null, fetchImpl = un
       return finish('clear', site, chosen, null, { outcome: 'ok', cleared: had, requests: 0, bytes: 0 });
     });
   }
-  return Object.freeze({ install, allow, bind, remove, list, offer, show, preflight, signIn, run, runProvisionalDraft, send: sendDirect, status, signOut, clearLatch, adopt,
+  return Object.freeze({ install, allow, bind, remove, list, offer, show, preflight, signIn, run, runProvisionalDraft, send: sendDirect, status, signOut, clearLatch, adopt, taskDrafts, taskDraft, addTaskDraft,
     beginAgentWrite: (site, login, operation, input, options) => beginAgentWriteGuard(site, login, operation, input, options),
     settleAgentWrite: settleAgentWriteGuard });
 }
@@ -1632,15 +2047,78 @@ export function createSiteRuntime({ stateDir, credentials = null, fetchImpl = un
 function loginNamesOf(spec) {
   return [...new Set([...JSON.stringify(spec).matchAll(/\{\{\s*login\.([A-Za-z_][A-Za-z0-9_]*)/gu)].map(match => match[1]))];
 }
-function hiddenInput(html, name) {
-  for (const tag of html.matchAll(/<input\b[^>]*>/giu)) {
+function htmlDecode(value) {
+  return String(value).replace(/&quot;/gu, '"').replace(/&#39;/gu, "'").replace(/&lt;/gu, '<').replace(/&gt;/gu, '>').replace(/&amp;/gu, '&');
+}
+function htmlAttrs(tag) {
+  const out = {};
+  for (const match of String(tag).matchAll(/([A-Za-z_:][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gu)) out[match[1].toLowerCase()] = htmlDecode(match[2] ?? match[3] ?? match[4]);
+  return out;
+}
+function htmlSelect(html, name) {
+  const wanted = new RegExp(`<select\\b[^>]*\\bname\\s*=\\s*(?:"${escapeRegExp(name)}"|'${escapeRegExp(name)}'|${escapeRegExp(name)})(?:[^>]*)>([\\s\\S]*?)</select>`, 'iu').exec(html)?.[1];
+  if (wanted === undefined) return undefined;
+  const options = [...wanted.matchAll(/<option\b([^>]*)>([\s\S]*?)<\/option>/giu)].map(match => {
+    const attrs = htmlAttrs(match[1]); const label = htmlDecode(match[2].replace(/<[^>]+>/gu, '').trim()); return { value: attrs.value ?? label, label };
+  });
+  return options.length ? options : undefined;
+}
+function htmlTableCell(html, table, cell, where = null) {
+  const tableText = new RegExp(`<table\\b[^>]*\\b(?:id|class)\\s*=\\s*(?:"${escapeRegExp(table)}"|'${escapeRegExp(table)}'|${escapeRegExp(table)})(?:[^>]*)>([\\s\\S]*?)</table>`, 'iu').exec(html)?.[1] ?? html;
+  const rows = [...tableText.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/giu)].map(match => [...match[1].matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/giu)].map(item => htmlDecode(item[1].replace(/<[^>]+>/gu, '').replace(/\s+/gu, ' ').trim())));
+  if (!rows.length) return undefined;
+  const headers = rows[0];
+  let selected = rows.slice(1);
+  if (where) {
+    const [field, expected] = Object.entries(where)[0]; const index = headers.findIndex(item => item.toLowerCase() === field.toLowerCase());
+    const matches = selected.filter(items => index >= 0 && String(items[index] ?? '') === String(expected));
+    if (matches.length !== 1) return { __error: matches.length === 0 ? 'html_table_no_match' : `html_table_multiple_matches_${matches.length}` };
+    selected = matches;
+  }
+  if (cell && typeof cell === 'string') { const row = selected.find(items => items.some(item => item === cell || item.includes(cell))); return row?.join(' | '); }
+  return selected;
+}
+function escapeRegExp(value) { return String(value).replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'); }
+// The hidden input of one form: by the form's id or name, or by the form's action and its button (the form a person
+// pressed, among the page's forms: a page with a form per row has a token per form). The action is compared as an
+// address, a relative action resolved against the page. Not exactly one form answers: nothing is found.
+function hiddenInput(html, name, form = null, { action = null, button = null, base = null, fields = null } = {}) {
+  let source;
+  if (action) {
+    const forms = [...html.matchAll(/<form\b[^>]*>([\s\S]*?)<\/form>/giu)].map(match => ({ tag: match[0].slice(0, match[0].indexOf('>') + 1), body: match[1] }));
+    const answering = forms.filter(item => {
+      const attribute = /\baction\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/iu.exec(item.tag), raw = attribute?.[1] ?? attribute?.[2] ?? attribute?.[3];
+      let address; try { address = new URL(raw === undefined ? base ?? '' : htmlDecode(raw), base ?? 'http://localhost/').href.split('#')[0]; } catch { return false; }
+      if (address !== action.split('#')[0]) return false;
+      if (fields) {
+        // The form's own inputs hold the given values (a hidden record number that tells rows apart).
+        const holds = Object.entries(fields).every(([field, value]) => [...item.body.matchAll(/<input\b[^>]*>/giu)].some(tag => {
+          const nameMatch = /\bname\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/iu.exec(tag[0]), valueMatch = /\bvalue\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/iu.exec(tag[0]);
+          return (nameMatch?.[1] ?? nameMatch?.[2] ?? nameMatch?.[3]) === field && htmlDecode(valueMatch?.[1] ?? valueMatch?.[2] ?? valueMatch?.[3] ?? '') === value;
+        }));
+        if (!holds) return false;
+      }
+      if (!button) return true;
+      // A form's controls that press it: a button's words, or a submit input's value, compared as the page shows them.
+      const controls = [...item.body.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>|<input\b[^>]*\btype\s*=\s*(?:"(?:submit|image|button)"|'(?:submit|image|button)'|(?:submit|image|button)(?=[\s>]))[^>]*>/giu)];
+      const wanted = button.normalize('NFKC').replace(/\s+/gu, ' ').trim().toLowerCase();
+      return controls.some(control => {
+        const tag = control[0];
+        const text = /^<button/iu.test(tag) ? /<button[^>]*>([\s\S]*?)<\/button>/iu.exec(tag)?.[1] ?? '' : /\bvalue\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/iu.exec(tag)?.[1] ?? '';
+        return htmlDecode(text).normalize('NFKC').replace(/\s+/gu, ' ').trim().toLowerCase() === wanted;
+      });
+    });
+    if (answering.length !== 1) return undefined;
+    source = answering[0].body;
+  } else source = form ? new RegExp(`<form\\b[^>]*\\b(?:id|name)\\s*=\\s*(?:"${escapeRegExp(form)}"|'${escapeRegExp(form)}'|${escapeRegExp(form)})(?:[^>]*)>([\\s\\S]*?)</form>`, 'iu').exec(html)?.[1] ?? '' : html;
+  for (const tag of source.matchAll(/<input\b[^>]*>/giu)) {
     const text = tag[0];
     const nameMatch = /\bname\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/iu.exec(text);
     const found = nameMatch?.[1] ?? nameMatch?.[2] ?? nameMatch?.[3];
     if (found !== name) continue;
     const valueMatch = /\bvalue\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/iu.exec(text);
     const raw = valueMatch?.[1] ?? valueMatch?.[2] ?? valueMatch?.[3];
-    return raw === undefined ? undefined : raw.replace(/&quot;/gu, '"').replace(/&#39;/gu, '\'').replace(/&lt;/gu, '<').replace(/&gt;/gu, '>').replace(/&amp;/gu, '&');
+    return raw === undefined ? undefined : htmlDecode(raw);
   }
   return undefined;
 }

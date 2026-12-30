@@ -2270,7 +2270,7 @@ function RelayTab({ c, layout, snapshot, error, sheet, openRequest, managePaymen
     else if (key.upArrow || input === 'k') act('previous');
     else if (key.return) act('approve');
     else if (input === 'm' && snapshot.rememberedPayments?.length && !error) managePayments();
-    else if (input === 'd' && row?.display.tidy === true && !error) declineRequest?.(row);
+    else if (input === 'd' && (row?.display.tidy === true || row?.display.import) && !error) declineRequest?.(row);
     else if (input === 'u' && snapshot.entryChanges?.some(item => item.undoableHere) && !error) undoChange?.();
     else if (key.pageDown) act('down');
     else if (key.pageUp) act('up');
@@ -2301,7 +2301,7 @@ function RelayTab({ c, layout, snapshot, error, sheet, openRequest, managePaymen
     note(`Expires: ${new Date(relayExpiry(row)).toLocaleTimeString()}`);
     if (!error && canReview(snapshot, row)) lines.push({ node: h(Chip, { c, k: '⏎', label: row.display.tidy === true ? (row.display.pinRequired === false ? 'Confirm this change…' : 'Approve this change with PIN…')
       : row.display.pinRequired === false ? 'Review payment approval…' : 'Approve this request with PIN…', run: () => openRequest(row), button: true }) });
-    if (!error && row.display.tidy === true) lines.push({ node: h(Chip, { c, k: 'd', label: 'Decline this change (nothing is changed)', run: () => declineRequest?.(row), button: true }) });
+    if (!error && (row.display.tidy === true || row.display.import)) lines.push({ node: h(Chip, { c, k: 'd', label: row.display.import ? 'Not now (nothing is saved)' : 'Decline this change (nothing is changed)', run: () => declineRequest?.(row), button: true }) });
   } else if (requests.length) note('Select a request to review its source, destination and risk before approving.');
   // PET0912: what agents changed in the person's saved entries, with the exact before and after, and Undo.
   if (snapshot.entryChanges?.length) {
@@ -4405,9 +4405,9 @@ function BrokerTui({ initialVaultPath, initialSection, bus, sessionsBackend, his
         defaultChoice: 'off', choices: [['off', 'Off'], ['on', 'On']], value: loadSiteRouterSettings().enabled === 'on' ? 'On' : 'Off (default)',
         explanation: 'Runs the operations of a site you installed (apc site add) without opening a browser. A site that needs a browser to sign in opens one briefly for that. Off: agents use the browser as before.' },
       { id: 'auto-map', group: 'APC engine', kind: 'choice', setting: 'autoMap', field: 'enabled', key: 'engine.autoMap.enabled',
-        label: 'Learn site reads from visits', current: loadAutoMapSettings().enabled, effective: loadAutoMapSettings().enabled,
+        label: 'Learn from visits', current: loadAutoMapSettings().enabled, effective: loadAutoMapSettings().enabled,
         defaultChoice: 'off', choices: [['off', 'Off'], ['on', 'On']], value: loadAutoMapSettings().enabled === 'on' ? 'On' : 'Off (default)',
-        explanation: 'APC remembers which reads a site answers while you or an agent use it, and sends the site a few requests of its own to check them. It keeps your sign-in for those sites, encrypted on this computer, to run them later without a browser. See or delete what it learned: apc site list, apc site remove.' },
+        explanation: 'APC remembers which reads a site answers while you or an agent use it, and sends the site a few requests of its own to check them. It also keeps a task it saw you do there as a draft: a draft sends nothing by itself and runs only after you have added it (apc site drafts, apc site add-draft). It keeps your sign-in for those sites, encrypted on this computer, to run them later without a browser. See or delete what it learned: apc site list, apc site remove.' },
     ] : [])], [settings, keySlots, proxyAuthSet, oauthAccounts]);
   // The cursor walks the settings rows, then the failure-log switch, then the failure classes; ⏎ on the switch
   // turns the log on or off (off asks first and says what it does), ⏎ on a class shows or hides its detail.
@@ -5821,7 +5821,7 @@ function BrokerTui({ initialVaultPath, initialSection, bus, sessionsBackend, his
             await relayPort.approve({ id: request.id, expect: request.expect, ...input });
             setRelay(value => ({ ...value, requests: value.requests.filter(row => relayRequestKey(row) !== relayRequestKey(request)) }));
             setSheet(current => current?.kind === 'relaypin' && relayRequestKey(current.request) === relayRequestKey(request) ? null : current);
-            toast(request.display.tidy === true ? '✓ Change made to the saved entry' : '✓ Selected relay request approved', 'ok');
+            toast(request.display.import ? '✓ Approved. The agent finishes the import now.' : request.display.tidy === true ? '✓ Change made to the saved entry' : '✓ Selected relay request approved', 'ok');
           } finally { relayActing.current = false; setRelayBusy(false); }
         } }) };
     }
@@ -5864,7 +5864,7 @@ function BrokerTui({ initialVaultPath, initialSection, bus, sessionsBackend, his
       if (relayActing.current || relayError || !relayLive(request) || typeof relayPort.decline !== 'function') return;
       relayActing.current = true; setRelayBusy(true);
       Promise.resolve(relayPort.decline({ id: request.id, expect: request.expect }))
-        .then(() => { setRelay(value => ({ ...value, requests: value.requests.filter(row => relayRequestKey(row) !== relayRequestKey(request)) })); toast('✓ Change declined. Nothing was changed.', 'ok'); })
+        .then(() => { setRelay(value => ({ ...value, requests: value.requests.filter(row => relayRequestKey(row) !== relayRequestKey(request)) })); toast(request.display.import ? '✓ Import refused. Nothing was saved.' : '✓ Change declined. Nothing was changed.', 'ok'); })
         .catch(() => toast('Could not decline this change. Review the current list.', 'warn'))
         .finally(() => { relayActing.current = false; setRelayBusy(false); });
     },

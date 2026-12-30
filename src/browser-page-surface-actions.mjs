@@ -5227,12 +5227,17 @@ async function revealFrameByWheel(page, frame, deadlineAtMs) {
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
   const view = await viewSizeOf(page);
   let box = await frameShown(page, frame, { width: 40, height: 20 });
+  let still = 0;
   for (let turn = 0; box !== null && view && (box.y + box.height <= 0 || box.y >= view.height) && turn < 12 && Date.now() < deadlineAtMs - 150; turn += 1) {
     const down = box.y >= view.height;
     await page.mouse.move(Math.max(8, Math.min(view.width - 8, view.width / 2)), Math.max(8, Math.min(view.height - 8, view.height / 2)), { steps: 2 });
     await page.mouse.wheel(0, (down ? 1 : -1) * Math.min(100_000, Math.max(view.height * 0.8, Math.abs(box.y - view.height / 2))));
     await pause(80);
-    box = await frameShown(page, frame, { width: 40, height: 20 });
+    // X3 (1.0.26): a page can swallow a whole first wheel, so one turn that moves the frame nothing is tried again; the
+    // second in a row that moves it nothing (the document's end) ends the turns, as the image op's own turns end.
+    const rested = await frameShown(page, frame, { width: 40, height: 20 });
+    if (rested && box && Math.abs(rested.y - box.y) < 1) { if (++still >= 2) { box = rested; break; } } else still = 0;
+    box = rested;
   }
   return box;
 }
@@ -10475,12 +10480,14 @@ function phraseMissSource({ words, phrase }) {
   // The existing exact rung's comparison, deliberately without vocabulary folding.
   const exactWords = text => `${text ?? ''}`.normalize('NFKC').replace(/\s+/gu, ' ').trim().toLowerCase();
   const imageMap = __APC_IMAGE_MAP__;
-  const shown = node => {
-    if (node.tagName === 'AREA') return imageMap.shown(node);
-    const box = node.getBoundingClientRect();
-    return box.width > 0 && box.height > 0 && (typeof node.checkVisibility !== 'function'
-      || node.checkVisibility({ visibilityProperty: true, opacityProperty: false }));
-  };
+  // Use the same composed-tree visibility contract as the action inventory.
+  // The old local checkVisibility probe disagreed with the main reader on
+  // browser/account pages (notably clipped rail and footer anchors), so the
+  // miss-only candidate pass discarded real named links before it could report
+  // them. This reader is diagnostic only; sharing the contract cannot broaden
+  // what the action inventory itself considers clickable.
+  const shown = node => node.tagName === 'AREA' ? imageMap.shown(node)
+    : __APC_ELEMENT_VISIBLE__(node, { labelledNative: true });
   const late = () => performance.now() - began >= 300;
   const selector = 'a[href], area[href], button, [role~="button"], [role~="link"], [role~="tab"], [role~="menuitem"], [role~="menuitemcheckbox"], [role~="menuitemradio"], input[type="submit"], input[type="button"], input[type="reset"], input[type="image"]';
   const nodes = document.querySelectorAll(selector);

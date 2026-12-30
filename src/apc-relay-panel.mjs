@@ -47,9 +47,27 @@ export function relayTidyDisplay(tidy) {
 export function relayTransferDisplay(transfer) {
   const destination = transfer.destination;
   if (destination.action === 'entry-tidy' && destination.tidy) return relayTidyDisplay(destination.tidy);
-  const action = destination.action === 'passkey-register' ? 'Add a new broker passkey to your account'
+  const action = destination.importApproval === true ? `Import ${['new', 'same', 'different', 'unread'].reduce((sum, key) => sum + (Number(destination.counts?.[key]) || 0), 0)} logins?`
+    : destination.action === 'passkey-register' ? 'Add a new broker passkey to your account'
     : destination.action === 'passkey-sign-in' ? 'Sign in once with the broker’s passkey'
     : destination.paymentApproval === 'confirm' ? 'Approve payment details' : 'Approve private transfer';
+  if (destination.importApproval === true) {
+    const siteWord = value => { try { const url = new URL(value); return url.protocol === 'http:' ? `http://${url.host} (not encrypted)` : url.host; } catch { return text(value); } };
+    const known = new Set((destination.existing ?? []).flatMap(row => row.sites ?? []));
+    const other = (destination.sites ?? []).filter(site => !known.has(site)).map(siteWord);
+    const existing = (destination.existing ?? []).map(row => ({ title: text(row.title), sites: (row.sites ?? []).map(siteWord) }));
+    const importDisplay = Object.freeze({ file: text(destination.file ?? 'passwords.csv'), session: text(transfer.session ?? 'the agent'),
+      total: ['new', 'same', 'different', 'unread'].reduce((sum, key) => sum + (Number(destination.counts?.[key]) || 0), 0),
+      newCount: Number(destination.counts?.new) || 0, knownCount: existing.length, unreadCount: Number(destination.counts?.unread) || 0,
+      existing: Object.freeze(existing), otherSites: Object.freeze(other.slice(0, 64)), otherTotal: Math.max(other.length, Number(destination.siteMore) + other.length),
+      siteMore: Number(destination.siteMore) || 0 });
+    const lines = [`From ${importDisplay.file}, asked for by an agent in session "${importDisplay.session}". Nothing is saved until you approve.`,
+      `${importDisplay.newCount} new · ${importDisplay.knownCount} for sites you already have · ${importDisplay.unreadCount} could not be read`,
+      ...(existing.length ? ['You already have a login for these. Yours stays. The new one is added beside it and marked.', ...existing.map(row => `  ${row.title}  ${row.sites.join(', ')}`)] : []),
+      `Other sites (${importDisplay.otherTotal}) ${other.slice(0, 12).join(', ')}${other.length > 12 ? ', and more' : ''}`,
+      'Choose a four-digit PIN to approve this import.'];
+    return Object.freeze({ action, lines: Object.freeze(lines), rememberLabel: null, import: importDisplay });
+  }
   const lines = [`Destination: ${origin(destination.origin)}`];
   if (destination.humanSources) lines.push(`Saved entry: ${text(destination.humanSources)}`);
   if (destination.fields?.length) lines.push(`Fields: ${destination.fields.map(text).join(', ')}`);
@@ -155,7 +173,7 @@ export function createRelayPanel({ env = process.env, sessionsRoot = resolveLega
       const expect = hash([id, transfer]);
       rows.push({ socketPath: session.socketPath, view: Object.freeze({ id, expect, session: session.label,
         transferId: transfer.transferId, destination: transfer.destination, expiresAt: transfer.expiresAt,
-        display: relayTransferDisplay(transfer) }) });
+        display: relayTransferDisplay({ ...transfer, session: session.label }) }) });
     }
     rows.push(...await pendingWrites());
     return { sessions: available.map(row => ({ label: row.label, pending: rows.filter(item => item.view.session === row.label).length })), rows, available };
@@ -205,7 +223,7 @@ export function createRelayPanel({ env = process.env, sessionsRoot = resolveLega
     // PET0912: the owner declines a pending entry change (nothing is written), or undoes an applied one.
     async decline(input) {
       const row = await chosen(input);
-      if (row.write || row.view.display.tidy !== true) fail(400, 'invalid_request', 'Only a change to a saved entry can be declined here.');
+      if (row.write || (row.view.display.tidy !== true && row.view.destination?.importApproval !== true)) fail(400, 'invalid_request', 'Only a pending entry change or password import can be declined here.');
       const proof = ownerProof(row.socketPath, `tidy-decline-${row.view.transferId}`);
       let result = null;
       try { if (proof !== null) result = await request({ socketPath: row.socketPath, request: { op: 'decline', transferId: row.view.transferId, ownerProof: proof }, timeoutMs: 5000 }); }

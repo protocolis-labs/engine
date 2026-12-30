@@ -27,7 +27,8 @@ export async function serveRequest(request, { runtimeFactory }) {
     if (action === 'status') return reply(runtime.status(request.site, { login }));
     if (action === 'signout') return reply(await runtime.signOut(request.site, { login }));
     if (action === 'signin') return reply(await runtime.signIn(request.site, { login }));
-    const result = await runtime.run(request.site, request.operation, request.input ?? {}, { login, autoSignIn: request.autoSignIn !== false });
+    const result = await runtime.run(request.site, request.operation, request.input ?? {}, { login, autoSignIn: request.autoSignIn !== false,
+      continueRun: request.continueRun === true, downloadPath: request.downloadPath ?? request.out });
     if (result.document) {
       const { bytes, ...document } = result.document;
       return reply({ ...result, document: { ...document, base64: bytes.toString('base64') } });
@@ -92,6 +93,6 @@ export function siteClient(socketPath) {
         socket.on('error', error => { clearTimeout(timer); reject(error); });
       });
     },
-    run(site, operation, { login = null, input = {}, autoSignIn = true } = {}) { return this.request({ action: 'run', site, operation, login, input, autoSignIn }); },
+    run(site, operation, { login = null, input = {}, autoSignIn = true, continueRun = false } = {}) { return this.request({ action: 'run', site, operation, login, input, autoSignIn, continueRun }); },
   };
 }

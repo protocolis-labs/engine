@@ -78,6 +78,12 @@ export function protectedCookieValues(jar, now = Date.now()) {
   return liveCookies(jar, now).filter(cookie => cookie.httpOnly && typeof cookie.value === 'string' && cookie.value.length >= 8).map(cookie => cookie.value);
 }
 export const jarCookieCount = (jar, now = Date.now()) => liveCookies(jar, now).length;
+/** A serialized jar holding only the named cookies (T5: a remembered device), or null when none of them is there. */
+export function keepCookies(serialized, names, now = Date.now()) {
+  if (!serialized || !names?.length) return null;
+  const store = { ...serialized, cookies: (serialized.cookies ?? []).filter(cookie => names.includes(cookie.key) && (!cookie.expires || cookie.expires === 'Infinity' || Date.parse(cookie.expires) > now)) };
+  return store.cookies.length ? store : null;
+}
 
 async function readCapped(response, maxBytes) {
   if (!response.body) return { body: Buffer.alloc(0), truncated: false };

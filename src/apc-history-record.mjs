@@ -23,7 +23,7 @@ const LOOKS = new Set([...WRITE_EVIDENCE_LOOKS,
   'identityObserve', 'identityRead', 'identityStatus',
   // what the vault holds, and the bookkeeping of its gate
   'brokerAudit', 'brokerByTitle', 'brokerFind', 'brokerList', 'brokerOAuthRef', 'brokerPersonalRef', 'brokerPrivateDiscover',
-  'brokerTransferClose', 'brokerTransferOpen', 'brokerTransferRelease',
+  'brokerImportPlan', 'brokerTransferClose', 'brokerTransferOpen', 'brokerTransferRelease',
   // the session itself (`replay` answers only that it is not carried out this way)
   'claim', 'close', 'compact', 'recipe', 'release', 'replay', 'sessionAuth', 'sessions', 'settings', 'siteMap', 'taskContract']);
 LOOKS.delete('finish');

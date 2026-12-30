@@ -5,6 +5,19 @@ schemas, storage paths, signed-capability domains, and `KVUWC001` packets remain
 byte-compatible internal ABI so persisted state, broker packets, and frozen
 research evidence continue to work. They are not a second engine.
 
+## Find and open the app
+
+The installed front door makes both graphical interfaces discoverable:
+
+```text
+apc desktop [--help]  Open the native desktop app when this install includes it
+apc viewer            Open the local web interface at the URL it prints
+apc help desktop      Explain the desktop command without opening anything
+apc help viewer       Explain the viewer command without starting a server
+```
+
+`apc desktop` uses the same local vault and settings as the CLI. Its first successful launch creates a per-user Windows Start-menu shortcut, Linux Applications entry, or macOS `~/Applications/Protocolis.app`; `apc desktop --menu off` removes the entry. It uses the stable `apc desktop` command and never replaces a launcher it did not create. The entry is not created silently by `npm install`. If the app is absent or the machine has no graphical session, use `apc viewer`.
+
 ## Current warm-owner front door
 
 For ordinary browser, account, and broker work in this Engine checkout, use the
@@ -60,14 +73,35 @@ refuse an existing file unless `--force` is given. JSONL keeps the engine's own 
 with exit codes 0, 3, 4 and 5. It finds a changed or removed row. Someone who controls the whole computer could still
 rewrite the entire record or cut its newest rows, so keep an export elsewhere if you need one that cannot change.
 
+### Mapped sites and learned tasks
+
+`apc site` runs a person-installed map of a site without a browser, and keeps what APC learns from visits when
+**Learn from visits** is on (Settings, APC engine). The task verbs:
+
+```text
+apc site drafts                                       the tasks APC saw done in the browser, kept for the person
+apc site draft SITE [--login REF] [--draft OP]        one draft: its steps, its reasons, its map, what its ok rests on
+apc site add-draft SITE [--login REF] [--draft OP] [--name OP]   make a ready draft part of the site's map, by the person's word only
+apc site run SITE OP [--input JSON | --input-file FILE] [--login REF]   run it without a browser; a write's ok says confirmedBy
+apc site list | show SITE | remove SITE | signout SITE [--login REF]     see and delete what is kept
+```
+
+A draft is only kept: it sends nothing by itself and runs only after the person has added it. The whole story, each
+not-ready reason and what is kept: `docs/mapped-sites.md`, "Letting APC learn from visits".
+
 ## Importing passwords
 
-Import is in the app (`apc viewer`, then **Import passwords**), and only a person can do it: there is no `apc` command and
-no agent operation for it. It takes the unencrypted exports of Chrome, Edge, Brave, Firefox, Safari, Bitwarden (`.csv` or
-`.json`), 1Password (`.csv`) and LastPass. For any other `.csv` it asks what each column is. You see a summary first, and
-everything is saved in one step or not at all. Nothing in your vault is overwritten: a login you already have is skipped,
-and one with a different password is added beside yours and marked. Passkeys are not brought over. A KeePass or KeePassXC
-vault needs no import: `apc broker bind --vault FILE.kdbx`.
+Import is in the app (`apc viewer`, then **Import passwords**) and, when **Agent password import** is on (the default), an
+agent can ask for the same operation with `brokerImportPlan {path, select?}` followed by `brokerImportWrite {path, planId, select?}`.
+The shell form is `apc broker import plan PATH` and `apc broker import write PATH --plan-id PLAN`. APC reads the ordinary
+file itself; the agent must not open it. The plan shows no password, code seed, note or file line. A person approves the exact
+file, selection, mapping and vault revision once in Relay with the Relay PIN; without that approval nothing is written. With
+the transfer gate turned off nobody is asked. Turn **Agent password import** off for app-only imports. The operation takes the unencrypted exports of Chrome, Edge, Brave, Firefox, Safari,
+Bitwarden (`.csv` or `.json`), 1Password (`.csv`) and LastPass. For any other `.csv` it asks what each column is. You see a
+summary first, and everything is saved in one step or not at all. Nothing in your vault is overwritten: a login you already
+have is skipped, and one with a different password is added beside yours and marked. Passkeys are not brought over. A KeePass
+or KeePassXC vault needs no import: `apc broker bind --vault FILE.kdbx`. Afterward delete the export: it holds your passwords
+in plain text. Hosted APC does not offer agent password import.
 
 ## Optional host adapters and status
 
