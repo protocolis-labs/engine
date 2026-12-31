@@ -75,7 +75,9 @@ export function collectClientOutput({ json, env, onLine = null, agentReplies = f
           replies = entries.map(finalFinishCollectedReply);
         } catch { replies = []; nativeTexts = []; }
       }
-      return { replies, text, ...(nativeTexts ? { nativeTexts } : {}), ...(driveHeld ? { driveHeld: true } : {}), ...(driveStartTrimmed ? { driveStartTrimmed: true } : {}),...(hellos.length ? { hello, hellos } : {}), ...(driveStopped ? { driveStopped, driveCompleted } : {}), ms: Date.now() - startedAt, exit };
+      return { replies, text, ...(nativeTexts ? { nativeTexts } : {}), ...(driveHeld ? { driveHeld: true } : {}), ...(driveStartTrimmed ? { driveStartTrimmed: true } : {}),...(hellos.length ? { hello, hellos } : {}), ...(driveStopped ? { driveStopped, driveCompleted } : {}),
+        ...(diagnostics.includes('APC_REUSE_CALLER_COMMAND_SENT') ? { reuseCallerCommandSent: true } : {}),
+        ...(diagnostics.includes('APC_REUSE_PRE_ADMISSION_REFUSED') ? { preAdmissionRefused: true } : {}), ms: Date.now() - startedAt, exit };
     },
   };
 }

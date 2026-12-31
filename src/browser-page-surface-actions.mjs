@@ -19,7 +19,7 @@ import { COMMIT as MAIN_COMMIT } from './pure/fast-surface.mjs';
 const NAMED_CLICK_COMMIT = new RegExp(`${MAIN_COMMIT.source}|\\b(?:transfer|post)\\b`, 'iu');
 import { readNamedClickSurface, namedClickCandidates, namedClickHit } from './browser-page-named-click.mjs';
 import { compactChoice } from './browser-page-compact-choice.mjs';
-import { rememberFormField, formChanged } from './browser-page-form-guard.mjs';
+import { rememberFormField, rememberFormChoice, formChanged } from './browser-page-form-guard.mjs';
 import { nativeEquivalence } from './pure/native-equivalence.mjs';
 import { structuredDisplay } from './pure/structured-display.mjs';
 import { suggestionReplyMemory, suggestionReplyPick, suggestionPickIndex } from './browser-page-suggestion-pick.mjs';
@@ -2682,7 +2682,10 @@ export async function pressWatchingSubmit(target, press, { deadlineAtMs, signal 
   if (preflight) {
     if (signal?.aborted || left() <= 0) return { activated: false, reason: 'op_ended' };
     const changed = await within(target.evaluate(formChanged).catch(() => null), Math.min(500, left()), null);
-    if (changed !== false) return { activated: false, reason: changed ? 'form_changed' : 'form_unconfirmed' };
+    // (nothing has been pressed yet: the answer says so, and which box the page changed)
+    if (changed !== false) return { activated: false, reason: changed ? 'form_changed' : 'form_unconfirmed', notPressed: true, ...(changed?.now ? { changedBox: { ...(changed.field ? { field: changed.field } : {}), now: changed.now } } : {}),
+      next: changed?.now === 'rewritten' ? 'Nothing was pressed: the page rewrote this box after it was filled. Look at it; if it is still right, fill it with exactly what it shows, then press.'
+        : 'Nothing was pressed: the form is not as it was filled. Look at it, fill or check what changed, then press.' };
   }
   // POINTERFIX1512: `witness` (the widget read found this control stateless: pressWidget's markStateless) arms the click
   // witness in the same single arm call, under a token for this one press, and reads it in the same single read.
@@ -12116,6 +12119,8 @@ export async function checkByLabel(page, input = {}, options = {}) {
       }).catch(() => null);
       if (stated !== null) now = checked;
     }
+    if (now === checked && options?.isolatedView === true && ['checkbox', 'radio'].includes(field.type))
+      await within(target.evaluate(rememberFormChoice, { checked, said: typeof input.phrase === 'string' ? input.phrase.slice(0, 128) : null }).catch(() => null), Math.min(500, remaining()), null);
     return frozen({ ...base, toggled: now === checked, matched: 1, checked: now, ...described,
       ...(stated !== null ? { confirmedBy: 'menu_closed_on_choice', statedBy: stated } : {}),
       ...(pressed?.via ? { via: pressed.via } : {}), ...(pressed?.coveredBy ? { coveredBy: pressed.coveredBy } : {}),
@@ -12555,7 +12560,7 @@ export async function fillByLabel(page, input = {}, options = {}) {
     };
     const remember = async (value, compact = false) => {
       if (options.isolatedView === true && kind === null && !input.typeOnly && !input.targetElement) {
-        await target.evaluate(rememberFormField, { value, compact }).catch(() => {});
+        await target.evaluate(rememberFormField, { value, compact, said: typeof input.label === 'string' ? input.label.slice(0, 128) : null }).catch(() => {});
       }
     };
     const slider = field.type === 'range' || field.type === 'slider';

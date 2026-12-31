@@ -62,9 +62,11 @@ Once the board is open, the agent can ask for a move using the labels printed on
 Your agent needs to sign in. It does not need your password. The Broker keeps logins, cards, addresses, API keys, passkeys and one-time-code secrets in an encrypted vault on your computer, and fills them into the page itself. Your agent asks for a login by name and gets back what the page shows next, not the password.
 
 - **In your terminal or in a window.** `apc broker` runs the whole vault in your terminal, with no window needed. `apc viewer` and `apc desktop` open the same vault as an app.
+- **Secrets for terminal commands.** `apc credentials fill` hands a saved password or key straight to a command, on its standard input or typed at the prompt it shows. Your agent only learns whether the command worked: the secret is not in the command line, the environment or the reply. For now this needs the transfer gate set to Off in Settings. With it on, nothing is handed over.
 - **Cards too.** At a checkout your agent picks a saved card and address by name and never sees the card number or security code. By default it can pay without asking you. To approve each purchase once, set **Payment details release** to **Ask me once per purchase**.
 - **You set the rules.** Choose who approves the release of a secret: nobody, a review by rules or a model, or you with a PIN. A login can be locked to its own site.
 - **Codes.** On a [mapped site](#sites-it-already-knows), a one-time code can come from your vault, or your agent asks you for the one the site sent.
+- **Already signed in? Your agent uses it.** If a session on the same site is signed in and no other agent is using it, your agent goes on there instead of signing in again. If somebody else's login is open, it starts a session of its own. Turn it off with **Use an open session that is free** in Settings.
 - **Bring what you have.** Import from Chrome, Edge, Brave, Firefox, Safari, Bitwarden, 1Password or LastPass. A KeePass or KeePassXC vault opens as it is, and you can export again whenever you like.
 
 To look around first, run `apc viewer` and choose **Demo**.
@@ -112,9 +114,12 @@ The install also brings the default models: the challenge solver and the documen
 
 Once the CLI is installed, run `apc --accept-terms` to review the [license](LICENSE) and [CLI terms](TERMS.md). Then run `apc setup`, which downloads the pinned browsers the engine drives (about 850 MB with the account browser) and the default models; a machine without them cannot open a page. Choose either interface for the same local vault.
 
+On a bare Linux, a server or a container, Chrome needs a few system libraries first: `npx playwright install-deps chromium` (asks for sudo).
+
 | Command | What opens |
 | --- | --- |
 | `apc broker` | The Broker in your terminal |
+| `apc credentials` | Hand a saved secret to a terminal command without showing it to your agent |
 | `apc viewer` | A local web interface at the URL printed by the command |
 | `apc desktop` | The same in a window of its own (Windows x64, Linux x64, Apple silicon) |
 | `apc history` | What your agent did: list, show, export and check |

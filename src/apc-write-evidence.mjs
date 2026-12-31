@@ -375,6 +375,12 @@ export function createWriteEvidence({ clock = Date.now } = {}) {
       settle(tasks.get(task), true, true);
       return told(tasks.get(task), evidence.finished(task, reply), { op: 'finish' });
     },
+    reusable(task) {
+      const state = tasks.get(task);
+      if (!state) return true;
+      try { settle(state, false, false); } catch { return false; }
+      return !state.open && !state.held?.size && !state.late && !state.cleared;
+    },
     finished(task, reply) {
       const last = tasks.get(task)?.last;
       if (!last || reply.ok !== true || !reply.shown || reply.end === 'finish_reported' || reply.taskDone) return reply;

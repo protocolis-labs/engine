@@ -3729,7 +3729,10 @@ export class BrowserKernelPlaywrightRuntime {
   // popup blocker held back — no window opened for them — at the last ask.
   #windowOpens = [];
   #heldLog = [];
-  #networkJournal = [];
+  #networkJournalReads = [];
+  #networkJournalWrites = [];
+  #networkJournalDropped = { reads: 0, writes: 0 };
+  #networkJournalSequence = 0;
   // S3: optional, session-local request identity recorder. Inert unless enabled.
   #autoMapRecorder = null;
   #autoMapRequestKeys = new WeakMap();
@@ -5487,12 +5490,15 @@ export class BrowserKernelPlaywrightRuntime {
                 ? { requestPayload: postData.slice(0, 16_384) } : {}),
               observedAtMs: this.#clock(),
             };
-            this.#networkJournal.push(entry);
-            // Over the bound, the oldest read goes first: a write a flow's
-            // verdict depends on is not evicted by polling.
-            if (this.#networkJournal.length > 48) {
-              const read = this.#networkJournal.findIndex(item => ['GET', 'HEAD'].includes(item.method));
-              this.#networkJournal.splice(read >= 0 ? read : 0, 1);
+            Object.defineProperty(entry, '_journalSequence', { value: ++this.#networkJournalSequence });
+            const journal = isWrite ? this.#networkJournalWrites : this.#networkJournalReads;
+            const dropped = isWrite ? 'writes' : 'reads';
+            journal.push(entry);
+            // Keep polling reads from evicting writes, and writes from evicting
+            // reads. A dropped row remains counted for this page session.
+            if (journal.length > 48) {
+              journal.shift();
+              this.#networkJournalDropped[dropped] += 1;
             }
             response.text().then(body => {
               entry.body = body.slice(0, 65_536);
@@ -15595,7 +15601,7 @@ export class BrowserKernelPlaywrightRuntime {
       // isolated world), the page's own evaluate only where that cannot tell
       // — each read within the check's time (the op's).
       return await this.#actionBound(signal => checkByLabel(this.#view(), this.#surfaceActionInput({ ...input, signal }, 'check'), { readAt: (point, words, until) => readWidgetAt(
-        (fn, argument, deadline) => this.#isolatedOnlyRead(fn, argument, deadline), point, words, until) }), input, 'check');
+        (fn, argument, deadline) => this.#isolatedOnlyRead(fn, argument, deadline), point, words, until), isolatedView: this.#viewIsolated() }), input, 'check');
     } catch (error) {
       if (error instanceof PageSurfaceActionError) fail('browser_kernel_playwright_readback_input_invalid', error.message);
       throw error;
@@ -20018,6 +20024,9 @@ export class BrowserKernelPlaywrightRuntime {
     return this.#downloadSlot?.current?.({ deadlineAtMs }) ?? null;
   }
 
+  downloadBusy() { return this.#downloadSlot?.busy?.() === true; }
+  downloadHeld() { return this.#downloadSlot?.hasHeld?.() === true; }
+
   async documentNavigation({ deadlineAtMs } = {}) {
     if (!this.#page || !this.#context || typeof this.#context.newCDPSession !== 'function') return null;
     let session = null;
@@ -20196,6 +20205,14 @@ export class BrowserKernelPlaywrightRuntime {
   // The open context's cookies for a mapped site's own addresses, and the page's user agent, for an
   // in-process handover to the mapped-sites runtime (src/apc-mapped-site-runtime.mjs adopt). The owner's siteAdopt op
   // passes them on and answers counts only: never journaled, never returned to an agent.
+  // The names and values of the cookies one site keeps in this session, for the owner's own marks (src/apc-sign-in-proof.mjs).
+  async siteCookieEntries(site) {
+    if (!this.#context || typeof site !== 'string' || site === '') return null;
+    const host = site.replace(/:\d+$/u, '').toLowerCase();
+    return (await this.#context.cookies()).filter(cookie => { const domain = `${cookie.domain ?? ''}`.replace(/^\./u, '').toLowerCase(); return domain === host || domain.endsWith(`.${host}`); })
+      .map(cookie => [cookie.name, `${cookie.domain}|${cookie.path}`, cookie.value]);
+  }
+
   async siteSessionCookies(input = {}) {
     if (!this.#context) fail('browser_kernel_playwright_context_unavailable', 'siteAdopt requires an open context');
     const urls = (Array.isArray(input.urls) ? input.urls : []).filter(item => typeof item === 'string' && /^https?:\/\/[^/\s]+\/$/u.test(item)).slice(0, 20);
@@ -20268,11 +20285,16 @@ export class BrowserKernelPlaywrightRuntime {
     const sinceMs = Number.isSafeInteger(input.sinceMs) ? input.sinceMs : 0;
     const filter = typeof input.urlContains === 'string' && input.urlContains.length > 0
       ? input.urlContains.toLowerCase() : null;
-    const entries = this.#networkJournal.filter(entry =>
-      entry.observedAtMs >= sinceMs
-      && (filter === null || entry.url.toLowerCase().includes(filter)));
+    const entries = [...this.#networkJournalReads, ...this.#networkJournalWrites]
+      .filter(entry => entry.observedAtMs >= sinceMs
+        && (filter === null || entry.url.toLowerCase().includes(filter)))
+      .sort((a, b) => a.observedAtMs - b.observedAtMs || a._journalSequence - b._journalSequence);
+    const dropped = this.#networkJournalDropped;
     return frozen({ schema: 'apc-browser-kernel-network-journal.v1',
       entries: Object.freeze(entries.map(entry => Object.freeze({ ...entry }))),
+      ...(dropped.reads || dropped.writes ? { dropped: Object.freeze({ reads: dropped.reads, writes: dropped.writes }) } : {}),
+      ...(filter !== null && entries.length === 0 && dropped.reads > 0
+        ? { next: 'earlier answers of this page were dropped (the last 48 are kept): open the page again and ask right after it has loaded' } : {}),
       candidateOnly: true });
   }
 

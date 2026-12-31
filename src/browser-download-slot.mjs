@@ -345,6 +345,7 @@ export function createDownloadSlot(directory, { supersededMs = Number(process.en
   function close() { closed = true; clear(); }
 
   function busy() { return !closed && (active !== null || pending.size > 0 || latest?.receipt?.pending === true); }
+  function hasHeld() { return !closed && held !== null; }
 
   // DOCREAD0105: what the slot holds now, for readDocument to read in place (never copied, never saved): the file and its
   // facts, waited for while the latest download still arrives (to the caller's deadline, 10 s at most); null when nothing
@@ -363,7 +364,7 @@ export function createDownloadSlot(directory, { supersededMs = Number(process.en
     return { path: slot, bytes: held.bytes, suggestedFilename: held.suggestedFilename, fromAct: held.fromAct, url, token: held.token };
   }
 
-  return { beginAct, endAct, receive, wait, invalidate, clear, hold: (download, options) => receive(download, options).done, save, close, busy, current };
+  return { beginAct, endAct, receive, wait, invalidate, clear, hold: (download, options) => receive(download, options).done, save, close, busy, hasHeld, current };
 }
 
 // Runtime replacement keeps the session's file. Owner exit is the session's

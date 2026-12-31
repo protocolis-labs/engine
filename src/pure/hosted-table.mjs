@@ -34,6 +34,7 @@ export const HOSTED_SETTINGS = Object.freeze({
   engine: Object.freeze({
     idleTimeoutMs: 21_600_000, // the stock default (required by the schema)
     claimIdleMs: null, // no session claims or account tabs hosted
+    useOpenSession: false, // SAFETY: a hosted copy never goes on in another session
     stateRoot: null, // EXP239_STATE_ROOT, set by the starter, is where state lives
     knowledgeRoot: null,
     agentModel: null,
@@ -100,7 +101,7 @@ const ALLOWED = ['hello', 'ping', 'status', 'taskReport', 'closePopup', 'challen
   'find', 'document', 'refine', 'clickPhrase', 'primeOrigin', 'holdChallenge', 'check', 'fill', 'submit', 'press', 'back', 'forward',
   'search', 'hover', 'explore', 'scroll', 'verify', 'finish', 'dismiss', 'drag', 'waitFor', 'advance', 'readDocument',
   'handoff']; // handoff: only in the forms HOSTED_ALLOWED_FORMS gives it (M2)
-const REFUSED = ['settings', 'session', 'taskContract', 'sessions', 'close', 'recipe', 'replay', 'claim', 'release', 'firefoxRead',
+const REFUSED = ['settings', 'session', 'taskContract', 'sessions', 'close', 'recipe', 'replay', 'claim', 'release', 'reuse', 'firefoxRead',
   'profile', 'brokerAttach', 'brokerUnlock', 'brokerSignup', 'brokerCompleteSignup', 'brokerRemoveEntry', 'brokerPersonalRef',
   'brokerPersonalFill', 'brokerTransferOpen', 'brokerTransferClose', 'brokerTransferRelease', 'brokerPrivateDiscover',
   'brokerPrivateCopy', 'brokerPrivatePaste', 'brokerPrivateFill', 'brokerPrivateStore', 'brokerTransferComplete', 'brokerUpdateEntry',

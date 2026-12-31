@@ -323,7 +323,8 @@ const historyRecord = () => historyRecordMade ??= createHistoryRecord({ dir: () 
   enabled: () => !viewLaneHosted() && loadHistorySettings().enabled === 'on', keepDays: () => loadHistorySettings().keepDays });
 import { personCanSolveLine } from '../../../src/pure/person-can-solve.mjs';
 import { challengeViewJournal } from '../../../src/pure/challenge-view.mjs';
-import { checkedPasskeyStep, passkeyStepSurface } from '../../../src/apc-passkey-step.mjs';
+import { createSignInProof, signInMarkCounts, signInSurface } from '../../../src/apc-sign-in-proof.mjs';
+import { checkedPasskeyPage, checkedPasskeyStep, passkeyStepSurface } from '../../../src/apc-passkey-step.mjs';
 // EXP239 — resident warm-session owner (generic, site-neutral).
 
 // Self-hosted read-lane targets (loopback origins) bypass the stealth
@@ -774,8 +775,50 @@ let lastAutoMapActAt = 0;
 // passkey capture's records end by its own fail-closed rule at the first act whose page was not looked at (a fill does
 // not look); the learning asks a simpler thing that outlives them. Noted where the fill ran, never from an agent's word.
 const autoMapSignIns = new Map();
-const autoMapNoteSignIn = (origin, entryId) => { try { const site = typeof siteOfAddress === 'function' ? siteOfAddress(origin) : null; if (typeof site === 'string' && site && typeof entryId === 'string' && entryId) autoMapSignIns.set(site, entryId); } catch { /* nothing noted */ } };
-const autoMapLoginFor = address => { try { const site = typeof siteOfAddress === 'function' ? siteOfAddress(address) : null; return typeof site === 'string' ? autoMapSignIns.get(site) ?? null : null; } catch { return null; } };
+const signInNoteDocs = new Map(); // site -> the document the broker filled
+const autoMapNoteSignIn = async (origin, entryId) => { try { const site = typeof siteOfAddress === 'function' ? siteOfAddress(origin) : null; if (typeof site === 'string' && site && typeof entryId === 'string' && entryId) { autoMapSignIns.set(site, entryId); signInNoteDocs.set(site, runtime?.pageRevision?.()?.documentGeneration ?? null); await signInProof.note(site, entryId); } } catch { /* nothing noted */ } };
+// What the site itself keeps of the sign-in, by marks (src/apc-sign-in-proof.mjs): the session is that login's while they stand.
+const signInSalt = randomBytes(16);
+const signInProof = createSignInProof({ siteNow: () => signInNoteSite(), marksNow: async site => {
+  const cookies = await runtime?.siteCookieEntries?.(site), page = await runtime?.passkeyPort?.()?.read(signInSurface, { salt: signInSalt.readInt32LE(0) }, Date.now() + 2_000);
+  if (!Array.isArray(cookies) || !page || !Array.isArray(page.marks)) return null;
+  const mark = value => createHash('sha256').update(signInSalt).update(`${value}`).digest('base64url').slice(0, 22);
+  return { origin: page.origin, signInShown: page.signInShown === true, doc: runtime?.pageRevision?.()?.documentGeneration ?? null,
+    marks: [...cookies.filter(([name]) => signInMarkCounts(name)).map(([name, place, value]) => [`c|${place}|${name}`, mark(value)]), ...page.marks.slice(0, 200)] };
+} });
+// Both have to say so: this note, which a hand at a password box ends, and the site's own marks. `reuse`: for another agent
+// that asks for this login's session; else for the task learned here.
+const autoMapLoginFor = async (address, { reuse = false } = {}) => { try { if (personHadThePage()) return null; const site = typeof siteOfAddress === 'function' ? siteOfAddress(address) : null, noted = typeof site === 'string' ? autoMapSignIns.get(site) ?? null : null; return noted !== null && await (reuse ? signInProof.proven(site) : signInProof.login(site)) === noted ? noted : null; } catch { return null; } };
+// The note ends when somebody else can have signed in, not when somebody works: a session whose task clicks and types is
+// still that login's, for the next agent that asks for it and for the task learned from it. It ends at
+//   - an act that is not the broker's while the page shows a password box (or when that cannot be read), except the acts that
+//     send the very form the broker filled, on the document it filled;
+//   - text typed into a password box by name, a recorded flow (its steps are not seen here), a sign-out control;
+//   - the broker's own passkey, which signs in as its own entry;
+//   - a person who had the page, in the live view or a window: what they do there cannot be seen.
+const SIGN_IN_HAND_ACTS = new Set(['fill', 'press', 'eval', 'submit', 'clickPhrase', 'click', 'advance', 'dispatch', 'runFlow', 'brokerPasskey']);
+const SIGN_IN_SENDING_ACTS = new Set(['submit', 'clickPhrase', 'click', 'advance']);
+const PASSWORD_BOX_NAME = /pass\s?-?(?:word|code|phrase)|\bpwd\b|\bpin\b/iu;
+const personHadThePage = () => { try { return typeof viewControl === 'object' && viewControl?.personHadPage?.() === true; } catch { return true; } };
+const signInNoteSite = () => { try { return typeof siteOfAddress === 'function' ? siteOfAddress(runtime?.currentAddress?.()) : null; } catch { return null; } };
+const signInNoteAtStake = (command, brokerPermit) => autoMapSignIns.size > 0 && brokerPermit === null && command?.identityId === undefined
+  && SIGN_IN_HAND_ACTS.has(command?.op) && autoMapSignIns.has(signInNoteSite());
+async function judgeSignInNote(command) {
+  const site = signInNoteSite(), end = () => { autoMapSignIns.delete(site); signInNoteDocs.delete(site); signInProof.end(site); };
+  const words = [command.phrase, command.label, command.target?.name].filter(word => typeof word === 'string').join(' ');
+  if (command.op === 'runFlow' || (command.op === 'brokerPasskey' && command.action === 'sign-in')) return end();
+  if (command.op === 'brokerPasskey') return undefined;
+  if (command.op === 'fill' && PASSWORD_BOX_NAME.test(words)) return end();
+  if (WARM_SIGN_OUT.test(words)) return end();
+  const doc = runtime?.pageRevision?.()?.documentGeneration ?? null;
+  let page = null;
+  try { page = checkedPasskeyPage(await runtime?.passkeyPort?.()?.read(passkeyStepSurface, { password: true }, Date.now() + 2_000)); } catch { page = null; }
+  if (page?.passwordShown === false) return undefined;
+  const sending = SIGN_IN_SENDING_ACTS.has(command.op) || (command.op === 'press' && ['Enter', 'Tab'].includes(command.key));
+  const filled = signInNoteDocs.get(site) ?? null;
+  if (page !== null && filled !== null && filled === doc && (sending || command.op === 'fill')) return undefined;
+  return end();
+}
 const autoMapInputs = Object.create(null);
 if (autoMapRecordingEnabled) {
   try {
@@ -1502,6 +1545,7 @@ localHandoff = createLocalHandoff({ requested: handoffRequest, operatorHeaded, g
     // runtime page's sign-in records end now, not at the next read (a hide right after it would come too late).
     // (and when it is hidden again: a fill made while it was shown is no sign-in this record can vouch for)
     if (typeof passkeyCapture === 'object' && passkeyCapture) { try { passkeyCapture.forgetLane('page'); } catch { /* records only */ } }
+    if (typeof autoMapSignIns === 'object') { autoMapSignIns.clear(); signInProof.clear(); }
   },
   // H7 (19 Nov 2026): a step on the person's device, from the last observation the engine keeps (no new read).
   deviceStep: () => ({ push_wait: 'approve_on_device', otp_challenge: 'enter_code' })[lastObservation?.state] ?? null,
@@ -10506,6 +10550,8 @@ function respond(socket, payload, correlationId = null, presentation = null) {
 
 async function handle(command, { brokerPermit = null, searchTyping = false } = {}) {
   if (typeof ownerHosted === 'boolean' && ownerHosted) { const refused = hostedGate(command); if (refused !== null) return refused; } // HOSTEDSWITCH C2: every step (typeof: seam sandboxes)
+  if (typeof signInNoteAtStake === 'function' && signInNoteAtStake(command, brokerPermit)) await judgeSignInNote(command);
+  if (typeof signInProof === 'object' && autoMapSignIns.size > 0 && command?.identityId === undefined) { try { await signInProof.step(command, { own: brokerPermit !== null }); } catch { /* the proof only: never the act */ } }
   // TASKNOTICE0102: ingress marks an independent drive only after validation;
   // handle is reached after session/document admission. Ordinary negotiation
   // and same-task continuation have no mark. Consume before any nested handle.
@@ -11409,6 +11455,7 @@ async function handle(command, { brokerPermit = null, searchTyping = false } = {
       return { ok: true, replay, alive: true, ...(closing ? { closing: true } : {}), lastState: lastObservation?.state ?? null,
         ...(typeof sessionPageSummary === 'function' ? { page: sessionsTabKnownPage ?? sessionPageSummary(lastObservation, kernel.lastTopLevelUrl) } : {}), // SESSIONSTAB20
         holder: leaseView(), queueDepth, idle: idleMonitor?.status() ?? null,
+        reuse: { ...(await reuseSafety()), ...(command?.whose === true ? { auth: await reuseAuth() } : {}) },
         busyMs: busySince === null ? 0 : Date.now() - busySince,
         kernel: kernelView(), lane: laneHealth(), profile: chromeProfile(),
         // CARDPOPUP1017: said only in a session a host started to ask its own person about saved cards.
@@ -11939,7 +11986,7 @@ async function handle(command, { brokerPermit = null, searchTyping = false } = {
           const origin = typeof command.target?.origin === 'string' ? command.target.origin : runtime?.currentAddress?.() ?? null;
           passkeyCapture.noteBrokerSignIn({ lane: passkeyLaneOf(filledOn), origin, entryId: command.entryId,
             docKey: filledOn === undefined ? runtime?.pageRevision?.()?.documentGeneration ?? null : null });
-          if (filledOn === undefined) autoMapNoteSignIn(origin, command.entryId); // a private fill on the session's own page (signIn's boxes included)
+          if (filledOn === undefined) await autoMapNoteSignIn(origin, command.entryId); // a private fill on the session's own page (signIn's boxes included)
         }
         return done;
       } catch (error) {
@@ -12095,7 +12142,7 @@ async function handle(command, { brokerPermit = null, searchTyping = false } = {
                 .map(source => source.entryId))];
               if (logins.length === 1) passkeyCapture.noteBrokerSignIn({ lane: 'page', origin, entryId: logins[0],
                 docKey: runtime?.pageRevision?.()?.documentGeneration ?? null });
-              if (logins.length === 1) autoMapNoteSignIn(origin, logins[0]); // the learning's own note, made where the broker's fill ran
+              if (logins.length === 1) await autoMapNoteSignIn(origin, logins[0]); // the learning's own note, made where the broker's fill ran
             }
             // SELECTFILL01431: a dropdown whose chosen option the page put back (the read-back's word above: lost or different)
             // is never reported as filled. Read here, after the writes and their read-backs, from what they recorded.
@@ -12251,7 +12298,8 @@ async function handle(command, { brokerPermit = null, searchTyping = false } = {
               const plan = planProviderAccountSignIn({
                 context, command: cmd, vault: v, settings: st,
                 serves: (vaultArg, entry, provider, options) => loginServes(vaultArg, entry, provider, options),
-                providerFor: providerForOrigin, kernelStatus: kernelSt, rememberedAccounts: remembered, preferences, relyingOrigin,
+                providerFor: providerForOrigin, kernelStatus: kernelSt, rememberedAccounts: remembered, preferences,
+                providerRank: preferences?.providerRank ?? null, relyingOrigin,
                 hasLocalSiteLogin, hasPasswordForm: ch?.kind !== 'none',
               });
               if (!plan?.route) return null;
@@ -15164,7 +15212,9 @@ async function handle(command, { brokerPermit = null, searchTyping = false } = {
         sinceMs: command.sinceMs ?? 0,
         urlContains: command.urlContains ?? null,
       });
-      return { ok: true, entries: journal.entries };
+      return { ok: true, entries: journal.entries,
+        ...(journal.dropped ? { dropped: journal.dropped } : {}),
+        ...(typeof journal.next === 'string' ? { next: journal.next } : {}) };
     }
     case 'readDocument': {
       // DOCREAD0105 (tier 1, digital PDFs): a document's text in reading order, its tables as markdown, on demand
@@ -19286,7 +19336,7 @@ if (typeof ownerUnknownSettings === 'object' && Array.isArray(ownerUnknownSettin
 // the work: a held session that cannot say so is indistinguishable from a
 // wedged one, and that is what makes an agent start guessing. These ops read
 // no page and touch no browser, so they run off the queue, immediately.
-const OFF_QUEUE_OPS = new Set(['ping', 'hello', 'sessions', 'claim', 'release']);
+const OFF_QUEUE_OPS = new Set(['ping', 'hello', 'sessions', 'claim', 'release', 'reuse']);
 if (replaySettingWarning) appendJournalEntry('settings', { ok: false, code: replaySettingWarning });
 // A reply that overtakes an earlier one would arrive out of order on that
 // connection, and a client matching replies in order would hand it to the
@@ -21922,17 +21972,82 @@ let lease = null;
 let leaseEpoch = 0;
 let previousLeaseToken = null;
 const leaseLive = () => {
-  if (lease && !lease.working && lease.expiresAt <= Date.now()) { lease = null; leaseEpoch++; }
+  if (lease && !lease.working && lease.expiresAt <= Date.now()) {
+    if (lease.reuseReset === true && lease.used !== true) taskFinishedOnce = lease.reusePreviousFinished === true;
+    lease = null; leaseEpoch++;
+  }
   return lease !== null;
 };
 const claimIdleMs = () => {
   try { return loadEngineSettings().engine.claimIdleMs ?? LEASE_DEFAULT_MS; } catch { return LEASE_DEFAULT_MS; }
 };
-const claimActivity = command => !['ping', 'hello', 'sessions', 'session', 'settings', 'status', 'identityStatus', 'compact', 'journal', 'taskReport'].includes(command.op)
+const claimActivity = command => !['ping', 'hello', 'sessions', 'session', 'settings', 'status', 'identityStatus', 'compact', 'journal', 'taskReport', 'reuse'].includes(command.op)
   && !(command.op === 'identityTab' && ['list', 'status'].includes(command.action));
 const leaseView = () => (leaseLive()
-  ? { agent: lease.agent, expiresAt: new Date(lease.expiresAt).toISOString(),
+  ? { agent: lease.agent, expiresAt: new Date(lease.expiresAt).toISOString(), ...(lease.takenOver === true ? { takenOver: true } : {}),
     expiresInMs: Math.max(0, lease.expiresAt - Date.now()), ...(lease.working ? { working: true } : {}) } : null);
+// A reusable session is a bounded local handoff, not a claim inferred from a
+// label. Keep the safety projection value-free so passive discovery can decide
+// without reading the page or inheriting the previous task.
+async function reuseAuth() {
+  try {
+    const principal = typeof readWarmSitePrincipal === 'function' ? readWarmSitePrincipal() : undefined;
+    const parsed = typeof principal === 'string' ? JSON.parse(principal) : null;
+    const account = Array.isArray(parsed) && typeof parsed[1] === 'string' ? parsed[1] : null;
+    const address = typeof runtime?.currentAddress === 'function' ? runtime.currentAddress() : null;
+    const entryId = typeof autoMapLoginFor === 'function' ? await autoMapLoginFor(address, { reuse: true }) : null;
+    let loginTitle = null;
+    try { loginTitle = entryId && brokerVault?.isOpen ? brokerVault.list().entries.find(entry => entry.id === entryId)?.title ?? null : null; } catch { loginTitle = null; }
+    const signedIn = entryId !== null && typeof entryId === 'string' || Array.isArray(parsed) && parsed[2] === true;
+    return { signedIn: signedIn ? true : Array.isArray(parsed) ? false : null,
+      ...(typeof entryId === 'string' ? { accountKey: `broker:${entryId}`, accountId: entryId, known: true } : account ? { accountKey: sha256(account), known: true } : {}),
+      ...(typeof loginTitle === 'string' && loginTitle ? { loginTitle } : {}) };
+  } catch { return { signedIn: null }; }
+}
+async function reuseSafety({ look = false } = {}) {
+  const blockers = [];
+  // Turned off for this session, it is not lent to another agent either.
+  try { if (loadEngineSettings().engine.useOpenSession === false) blockers.push('sharing_off'); } catch { blockers.push('sharing_unknown'); }
+  try { if (viewControl?.status?.() !== null) blockers.push('person_view'); } catch { blockers.push('person_view_unknown'); }
+  try { if (challengeView?.busy?.() === true || challengeView?.hasPendingOffer?.() === true) blockers.push('verification_pending'); } catch { blockers.push('verification_unknown'); }
+  try { if ((privateBroker?.relayList?.()?.transfers ?? []).length > 0) blockers.push('transfer_pending'); } catch { blockers.push('transfer_unknown'); }
+  if (pendingBlindFills?.size > 0) blockers.push('transfer_pending');
+  try { if (taskBinding?.capture?.() !== null) blockers.push('task_proof_pending'); } catch { blockers.push('task_proof_unknown'); }
+  try { if (writeEvidence?.reusable?.(taskJournalActs) !== true) blockers.push('write_unresolved'); } catch { blockers.push('write_unknown'); }
+  if (typeof recipeRecording !== 'undefined' && recipeRecording === true) blockers.push('recording_pending');
+  try {
+    if (typeof runtime?.downloadBusy === 'function' && runtime.downloadBusy()) blockers.push('download_pending');
+    if (typeof runtime?.downloadHeld === 'function' && runtime.downloadHeld()) blockers.push('download_held');
+  } catch { blockers.push('download_unknown'); }
+  // A claim may hand the page to another process, so the safety read is made
+  // by the owner at claim time rather than inferred from the last command.
+  // Facets reports only counts (never values); a missing answer fails closed.
+  let hasHttpPage = false;
+  try {
+    const address = typeof runtime?.currentAddress === 'function' ? runtime.currentAddress() : null;
+    // A newly started owner has only about:blank and no user page to inherit;
+    // the page read is required once an HTTP(S) document exists.
+    hasHttpPage = typeof address === 'string' && /^https?:/iu.test(address);
+    if (hasHttpPage && look) {
+      const facts = typeof runtime?.facets === 'function'
+        ? await runtime.facets({ deadlineAtMs: Date.now() + 250 }) : null;
+      if (!facts || typeof facts !== 'object') blockers.push('page_state_unknown');
+      else {
+        if (Number(facts.unsent) > 0) blockers.push('unsent_form');
+        if (Number(facts.guarded) > 0) blockers.push('guarded_form');
+      }
+    }
+  } catch { blockers.push('page_state_unknown'); }
+  const idle = idleMonitor?.status?.() ?? null;
+  const lastActivityAt = Number.isSafeInteger(idle?.lastActivityAt) ? idle.lastActivityAt : null;
+  let idleMs = null, limitMs = null;
+  try { limitMs = claimIdleMs(); idleMs = lastActivityAt === null ? null : Math.max(0, Date.now() - lastActivityAt); } catch { blockers.push('idle_unknown'); }
+  const finished = taskFinishedOnce === true;
+  const expired = Number.isSafeInteger(idleMs) && Number.isSafeInteger(limitMs) && idleMs >= limitMs;
+  if (hasHttpPage && !finished && !expired) blockers.push('task_active');
+  return { free: blockers.length === 0, blockers, task: taskLedger === null ? 'none' : finished ? 'finished' : 'active',
+    ...(lastActivityAt === null ? {} : { lastActivityAt }), ...(Number.isSafeInteger(limitMs) ? { claimIdleMs: limitMs } : {}) };
+}
 // Refuses the op and says exactly which op to use instead: a caller that is
 // stale, or driving a session someone else holds, is corrected rather than
 // quietly served.
@@ -21975,6 +22090,37 @@ function hostedGate(command, { outer = false } = {}) {
 }
 // What a hosted session says about itself in status and hello (10.1 fourth proof, 10.10, C5); nothing on a person's.
 const hostedSaid = () => (typeof ownerHosted === 'boolean' && ownerHosted ? { hosted: true, hostedSettings: hostedSafetyValues() } : {});
+// Taking over a session that is not the caller's own (`reuse`: without a lease it asks for one): only when it is free, page
+// included. The look at the page waits, so what was asked before it is asked again after it: a second take-over that came
+// in meanwhile would replace the first one's lease, and neither had the session. An ordinary claim never comes here: an
+// agent holds its own session in the middle of its task.
+async function takeOverGate(command) {
+  const held = () => leaseLive() && lease.token !== command.lease
+    ? { ok: false, code: 'session_leased', error: 'session_leased: another agent holds this session', holder: leaseView() } : null;
+  const gone = () => !leaseLive() || lease.token !== command.lease
+    ? { ok: false, code: 'lease_expired', error: 'claim this session again before reusing it' } : null;
+  const reuse = typeof command.lease === 'string';
+  let refused = held() ?? (reuse ? gone() : null);
+  if (refused !== null) return refused;
+  if (reuse && command.check === true) return { ok: true, leaseValid: true };
+  const safe = await reuseSafety({ look: true });
+  if (!safe.free) return { ok: false, code: 'session_not_free', error: 'the session is not free', blockers: safe.blockers };
+  refused = held() ?? (reuse ? gone() : null);
+  if (refused !== null) return refused;
+  if (!reuse) {
+    const taken = sessionGate({ op: 'claim', agent: command.agent });
+    if (taken?.ok === true) lease.takenOver = true;
+    return taken;
+  }
+  const previousFinished = taskFinishedOnce === true;
+  if (typeof resetDriveTaskState === 'function') resetDriveTaskState('session_reuse');
+  lease.reuseReset = true;
+  lease.reusePreviousFinished = previousFinished;
+  lease.used = false;
+  taskFinishedOnce = false;
+  appendJournalEntry('reuse', { ok: true });
+  return { ok: true, reused: true };
+}
 function sessionGate(command) {
   if (typeof ownerHosted === 'boolean' && ownerHosted) { const refused = hostedGate(command, { outer: true }); if (refused !== null) return refused; } // HOSTEDSWITCH (typeof: seam sandboxes)
   const expect = command?.expect;
@@ -21997,6 +22143,7 @@ function sessionGate(command) {
     return { ok: false, code: 'person_has_page', error: 'the person has this page in a live view on this computer\'s screen;'
       + ' page actions wait until it closes. Use {"op":"handoff","action":"status"} to see when it clears, then retry.' };
   }
+  if (command?.op === 'reuse') return takeOverGate(command);
   if (command?.op === 'claim') {
     if (leaseLive() && lease.token !== command.lease) {
       return { ok: false, error: 'session_leased: another agent holds this session', code: 'session_leased',
@@ -22012,6 +22159,7 @@ function sessionGate(command) {
       token: randomUUID(),
       agent: `${command.agent ?? 'unnamed'}`.slice(0, 64),
       ttlMs, expiresAt: Date.now() + ttlMs,
+      ...(lease?.takenOver === true && command.lease === lease.token ? { takenOver: true } : {}),
     };
     previousLeaseToken = lease.token;
     appendJournalEntry('claim', { ok: true, agent: lease.agent });
@@ -22036,7 +22184,7 @@ function sessionGate(command) {
     ? { ok: false, code: 'lease_expired', error: 'claim this session again before driving it' } : null;
   if (command?.lease === lease.token) {
     // Passive discovery never keeps an abandoned session claimed.
-    if (claimActivity(command)) lease.expiresAt = Date.now() + lease.ttlMs;
+    if (claimActivity(command)) { lease.used = true; lease.expiresAt = Date.now() + lease.ttlMs; }
     return null;
   }
   if (READ_ONLY_OPS.has(command?.op)) return null;
@@ -22225,10 +22373,13 @@ const server = createServer(socket => {
         // a second or two, and a 5-second heartbeat landing inside it refused the route (real run WRF3, family 21).
         if (typeof warmRoute === 'object' && warmRoute && !warmRoute.negotiates(warmContext, immediate)
           && !['ping', 'hello', 'sessions', 'claim'].includes(immediate.op)) warmRoute.cancelOffer('off_queue_op');
-        const refusal = sessionGate(immediate);
-        if (!refusal) noteActivity(immediate);
-        Promise.resolve(refusal ?? capability.documentRefusal() ?? runWithLeverDecisions(capability.decisions, () => handle(capability.effectiveCommand), { onFire: capability.fire, onTrigger: capability.shadow }))
-          .then(response => { if (!refusal) noteActivity(immediate); return respond(socket, scrubTypedSecrets(response), immediate.id ?? null, { command: immediate, warnings: prepared.warnings, capability, mode: presentationMode }); })
+        const gated = sessionGate(immediate);
+        const answered = refusal => {
+          if (!refusal) noteActivity(immediate);
+          return Promise.resolve(refusal ?? capability.documentRefusal() ?? runWithLeverDecisions(capability.decisions, () => handle(capability.effectiveCommand), { onFire: capability.fire, onTrigger: capability.shadow }))
+            .then(response => { if (!refusal) noteActivity(immediate); return respond(socket, scrubTypedSecrets(response), immediate.id ?? null, { command: immediate, warnings: prepared.warnings, capability, mode: presentationMode }); });
+        };
+        (typeof gated?.then === 'function' ? gated.then(answered) : answered(gated))
           .catch(error => respond(socket,
             { ok: false, error: String(error?.message ?? error).slice(0, 300) }, immediate.id ?? null,
             { command: immediate, warnings: prepared.warnings, capability, mode: presentationMode }));
@@ -22390,7 +22541,7 @@ const server = createServer(socket => {
         // a relaxed page alone ends first.
         if (WINDOW_OPS.has(command?.op)) tunnel.dropRelaxed?.();
         const refusal = command === null
-          ? { ok: false, error: 'command is not JSON' } : sessionGate(command);
+          ? { ok: false, error: 'command is not JSON' } : await sessionGate(command);
         if (refusal !== null) {
           timing.refusedBeforeInput = true;
           timing.durationMs = Date.now() - timing.t0;
@@ -22730,6 +22881,14 @@ const server = createServer(socket => {
               ? { ok: false, refused: 'rate_limited', retryAfterMs: noticeToken.retryAfterMs }
               : command.op === 'download' && command.url === undefined
                 ? await handle(effectiveCommand) : await supervised(effectiveCommand);
+            // A session that was taken over is owned through its lease only: a successful finish hands it back at once; a
+            // refused one does not, so an unsent task cannot become reusable by its label. An agent's own reservation, and
+            // a session nobody reserved, stay as they are: a change of holder here would end a recording that is being made.
+            if (command.op === 'finish' && response?.ok === true && lease?.takenOver === true && lease.token === command.lease) {
+              leaseEpoch++;
+              lease = null;
+              appendJournalEntry('release', { ok: true, finished: true });
+            }
             // The page a press leaves says what the press did, now: its line is read while that page is the one in view
             // (bounded; the close reads once more for the last act). Never holds the reply up.
             if (autoMapRecordingEnabled && pageOp && response?.ok !== false && runtime?.autoMapConfirmation
@@ -22769,7 +22928,7 @@ const server = createServer(socket => {
             if (command.op === 'refine' && response?.byHand && typeof byHandReply === 'function') response = byHandReply(response); // C22: after the effect is known, once per criterion and page
             if (command.op === 'taskReport' && command.byHand !== true && typeof byHandReported === 'function') response = byHandReported(response); // C22: the counter, beside the report
             // LIVEVIEW1112: the agent's first page operation after a person had the page says so, once.
-            if (typeof viewControl === 'object' && response !== null && typeof response === 'object' && !viewControl.pageFree(command.op) && viewControl.takePersonActed()) response = { ...response, personActed: true };
+            if (typeof viewControl === 'object' && response !== null && typeof response === 'object' && !viewControl.pageFree(command.op) && viewControl.takePersonActed() && (typeof autoMapSignIns !== 'object' || (autoMapSignIns.clear(), signInProof.clear(), true))) response = { ...response, personActed: true };
           } catch (error) {
             if (error instanceof OpEndedError) throw error;
             // STATEDJOIN (R3): an automatic call that threw may have set its field all the same
@@ -24062,7 +24221,7 @@ async function joinAutoMapAtClose() {
     if (typeof address !== 'string' || !/^https?:\/\//iu.test(address)) return null;
     const site = typeof siteOfAddress === 'function' ? siteOfAddress(address) : null;
     const principal = readWarmSitePrincipal?.() ?? null;
-    const login = autoMapLoginFor(address) ?? (typeof passkeyCapture?.loginForOrigin === 'function' ? passkeyCapture.loginForOrigin(address, 'page') : null);
+    const login = await autoMapLoginFor(address);
     // The site's name is the name of the map that owns this origin (the person's own map, or one learned before),
     // so a task learned in the browser is filed where the person's map is and merges into it; a new site is learned-<hash>.
     let namedSite = null;

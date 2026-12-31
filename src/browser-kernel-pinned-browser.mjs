@@ -52,7 +52,7 @@ const CHROME_VERSION = /^\d{1,4}\.\d{1,5}\.\d{1,6}\.\d{1,6}$/u;
 // the version-named sibling directory Windows builds keep their DLLs in, and
 // `--version` elsewhere. null when it cannot be read.
 export function readChromeExecutableVersion(executablePath, {
-  platform = process.platform, readFile = readFileSync, readDirectory = readdirSync, run = execFileSync, stderr = 'pipe',
+  platform = process.platform, readFile = readFileSync, readDirectory = readdirSync, run = execFileSync, stderr = 'pipe', timeoutMs = 5_000,
 } = {}) {
   if (typeof executablePath !== 'string' || executablePath.length === 0) return null;
   try {
@@ -67,7 +67,7 @@ export function readChromeExecutableVersion(executablePath, {
       const found = readDirectory(path.win32.dirname(executablePath)).map(name => /^(\d{1,4}\.\d{1,5}\.\d{1,6}\.\d{1,6})(?:\.manifest)?$/u.exec(name)?.[1]).find(Boolean);
       return found ?? null;
     }
-    const output = `${run(executablePath, ['--version'], { encoding: 'utf8', timeout: 5_000,
+    const output = `${run(executablePath, ['--version'], { encoding: 'utf8', timeout: timeoutMs,
       // Explicit stderr prevents the synchronous probe from echoing into the caller.
       stdio: ['ignore', 'pipe', typeof stderr === 'function' ? stderr(executablePath) : stderr] })}`;
     const version = /(\d{1,4}\.\d{1,5}\.\d{1,6}\.\d{1,6})/u.exec(output)?.[1];

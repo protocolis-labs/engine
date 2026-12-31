@@ -12,6 +12,12 @@ export const providerLoginPaths = Object.freeze({
   apple: /^\/(?:signin|(?:appleauth\/)?auth(?:\/.*)?|account\/login)\/?$/iu,
 });
 const names = Object.fromEntries(Object.values(OAUTH_PROVIDER_DESCRIPTORS).map(({ id, label }) => [id, label]));
+export function orderedProviders(offered, rank = null) {
+  const page = [...new Set((Array.isArray(offered) ? offered : []).filter(provider => typeof provider === 'string'))];
+  if (!Array.isArray(rank)) return page;
+  const position = new Map(rank.map((provider, index) => [provider, index]));
+  return page.sort((a, b) => (position.get(a) ?? Infinity) - (position.get(b) ?? Infinity));
+}
 const brand = provider => new RegExp(`\\b${provider}\\b`, 'iu');
 const signIn = /\b(?:sign[ -]?in|log[ -]?in|se connecter|connexion|iniciar sesi[oó]n|acceder|anmelden|einloggen|entrar|acessar)\b|ログイン|サインイン|登录|登入/iu;
 const accountKind = '(?:personal|work(?:\\s+or\\s+school)?|school)';
@@ -101,12 +107,13 @@ const countWord = n => n === 1 ? 'one' : n === 2 ? 'two' : String(n);
 // "use without asking") is set only when the top account itself is offered (6.1 point 4); when it is not, the next available
 // account in the order leads as `suggested`, and is asked. With a default or an order, each offered account carries its
 // `position` in the order and the one that leads says why (`leads`: default, remembered or suggested, 6.9).
-export function accountOffer({ classified, rows, remembered, unindexedCount = 0, vault, preferences, siteLogin = null } = {}) {
+export function accountOffer({ classified, rows, remembered, unindexedCount = 0, vault, preferences, siteLogin = null, providerRank = null } = {}) {
   if (!classified?.page || !Array.isArray(classified.providers) || !classified.providers.length) return {};
   const unavailable = !Array.isArray(rows);
   const vaultOpen = vault?.available === true;
   const aliases = vaultOpen && vault.aliases && typeof vault.aliases === 'object' ? vault.aliases : {};
-  const providers = classified.providers.filter(p => names[p]).map(provider => {
+  const effectiveProviderRank = Array.isArray(providerRank) ? providerRank : null;
+  const providers = orderedProviders(classified.providers.filter(p => names[p]), effectiveProviderRank).map(provider => {
     const selected = unavailable ? [] : rows.filter(row => row?.provider === provider && typeof row.identityId === 'string');
     const id = rememberedId(remembered, provider);
     const preference = preferences && PREFERENCE_PROVIDERS.has(provider) ? preferences[provider] ?? null : null;
@@ -139,7 +146,7 @@ export function accountOffer({ classified, rows, remembered, unindexedCount = 0,
       ...(suggestedId === row.identityId ? { suggested: true } : {}),
       ...(ordering && position(row.identityId) !== null ? { position: position(row.identityId) } : {}),
       ...(row.resume ? { resume: row.resume } : {}) }));
-    const block = { provider, count: unavailable ? null : selected.length, saved, more: unavailable ? null : Math.max(0, selected.length - saved.length) };
+    const block = { provider, ...(effectiveProviderRank ? { rank: orderedProviders(classified.providers.filter(p => names[p]), effectiveProviderRank).indexOf(provider) + 1 } : {}), count: unavailable ? null : selected.length, saved, more: unavailable ? null : Math.max(0, selected.length - saved.length) };
     let defaultLogin = null, suggestedLogin = null;
     if (vault !== undefined) {
       if (vaultOpen) {
@@ -178,6 +185,13 @@ export function accountOffer({ classified, rows, remembered, unindexedCount = 0,
     }
     return block;
   });
+  const rememberedProvider = providers.find(provider => provider.saved?.some(row => row.remembered))?.provider ?? null;
+  if (rememberedProvider && effectiveProviderRank) providers.sort((a, b) => Number(b.provider === rememberedProvider) - Number(a.provider === rememberedProvider));
+  const firstSilent = rememberedProvider ?? providers.find(provider => provider.mode === 'use' && provider.default)?.provider ?? null;
+  for (const provider of providers) {
+    if (!provider.default || provider.mode !== 'use' || provider.provider === firstSilent) continue;
+    provider.yields = { to: firstSilent, why: rememberedProvider ? 'remembered' : 'rank' };
+  }
   const accounts = { page: classified.page, providers, ...(unavailable ? { unavailable: true, reason: text(rows?.reason) || 'Account status is unavailable.',
     ...(rows?.recovery !== undefined ? { recovery: rows.recovery } : {}) } : {}) };
   const vaultWords = () => {
@@ -200,6 +214,8 @@ export function accountOffer({ classified, rows, remembered, unindexedCount = 0,
     ? ` The default ${names[p.provider]} account (${p.suggested.instead}) is not available; ${p.suggested.label} is next in your user's order. Suggest it and ask your user: "Should I use ${p.suggested.label}, or another account?"`
     : ` The default ${names[p.provider]} account (${p.defaultUnavailable}) is not available now: ask your user which account to use.`).join('');
   const defaultWords = () => suggestedWords() + providers.filter(p => p.default).map(p => {
+    if (p.yields?.why === 'remembered') return ` Default ${names[p.provider]} account: ${p.default.label}. This site remembers a ${names[p.yields.to]} account: do not sign in with ${names[p.provider]} here without asking your user.`;
+    if (p.yields?.why === 'rank') return ` Default ${names[p.provider]} account: ${p.default.label}. ${names[p.yields.to]} comes first for your user: use ${names[p.provider]} only if they ask for it.`;
     // One instruction: on a site that remembers another account, that account wins here; the default is only named.
     const site = p.saved.find(row => row.remembered && row.identityId !== p.default.identityId);
     if (site) return ` A default ${names[p.provider]} account (${p.default.label}) exists, but this site remembers ${site.label}: continue as ${site.label} here.`;

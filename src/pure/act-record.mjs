@@ -427,6 +427,8 @@ export function actRefusedBeforeInput(op, reply, witness) {
   if (witness?.refusedBeforeInput === true) return true;
   if (reply.ok !== false) return false;
   if (reply.code === 'stale_target' || reply.sentAgain === false) return true;
+  // The form was compared with what was filled BEFORE the press, and the press was left out: nothing was sent by it.
+  if (reply.notPressed === true && reply.activated !== true && ['form_changed', 'form_unconfirmed'].includes(reply.reason)) return true;
   if (gesture(op) && positionPreflight.has(reply.refused)) return true;
   // The concrete match/guard verdict and the whole operation's zero input count are independent.
   // A miss after input, a partial receipt and a missing counter each leave the attempt unresolved.
@@ -437,6 +439,9 @@ export function actRefusedBeforeInput(op, reply, witness) {
       && !reply.refused && !reply.code && (reply.candidateOnly === true || Array.isArray(reply.candidates)
         || op === 'press' && (reply.notAField === 'control' || reply.notAField === 'link'))) return true;
   }
+  // A submit that found no control to press, in an operation whose own count says that nothing was typed or pressed.
+  if (op === 'submit' && delivered(witness) === false && reply.sent === false && reply.activated === false && reply.matched === 0
+    && !reply.cut && !reply.truncated && !reply.framesUnread && !reply.error && !reply.reason && !reply.refused && !reply.code) return true;
   if (op === 'drag' && reply.dragged === false && reply.dropped === false && count(reply.matched)
     && reply.grid === undefined && reply.reached === undefined) return true;
   if (op === 'check' && reply.refused === 'radio_cannot_be_unchecked' && reply.toggled === false) return true;

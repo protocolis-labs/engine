@@ -58,7 +58,7 @@ import { ADDRESS_PLACE_PARTS, NEW_ADDRESS_KEY, addressFieldTarget, addressPartWr
 import { PROFILE_TYPE, PROFILE_FOLDER, PROFILE_SECTIONS, PROFILE_DOCUMENTS, PROFILE_FIELD_LABELS, MAX_PROFILE_DOCUMENT_BYTES,
   profileSectionRows, profileDisplayName, profileInitials, profileDocumentOf, profileMimeOf, profileOtherDocumentName, detailFolderPath } from './pure/profile-schema.mjs';
 import { BROKER_OAUTH_PROVIDERS, createBrokerOAuthFlow } from './apc-broker-oauth-flow.mjs';
-import { canonicalSiteOrigin, loadApcSettings, loadReplaySettings, setReplaySettings, setEngineSettings, setBrokerSettings, listSiteAccounts, rememberSiteAccount, setFastKey, fastKeySlots, setOpenRouterKey, proxyAuthConfigured, setProxyAuth, readCloudSettings, setCloudKey, moveAccountOrder, forgetAccountsInOrder, apcSettingsPath, apcAccountOrderPath } from './apc-settings.mjs';
+import { canonicalSiteOrigin, loadApcSettings, loadReplaySettings, setReplaySettings, setEngineSettings, setBrokerSettings, listSiteAccounts, rememberSiteAccount, setFastKey, fastKeySlots, setOpenRouterKey, proxyAuthConfigured, setProxyAuth, readCloudSettings, setCloudKey, moveAccountOrder, forgetAccountsInOrder, moveProviderRank, apcSettingsPath, apcAccountOrderPath, apcProviderRankPath } from './apc-settings.mjs';
 import { accountOrderRegistryRows, accountOrderView, forgetRemovedEntry, vaultOrderIds } from './apc-account-order.mjs';
 
 const PACKAGE_VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
@@ -4283,19 +4283,77 @@ function BrokerTui({ initialVaultPath, initialSection, bus, sessionsBackend, his
       .map(login => ({ identityId: login.identityId, provider: login.provider, label: `${login.usernameMasked || login.title || 'Saved login'} (vault login)` }));
     return placedLogins.length ? accountOrderView({ accounts: [...listed, ...placedLogins], aliases: orderVault.aliases, present: orderVault.present }) : first;
   }, [orderShown, accounts, orderVault, settings, orderTick]);
-  // One row list for the cursor: every provider that has an account, in provider order.
-  const orderRowsFlat = useMemo(() => (orderView?.providers ?? []).flatMap(group => group.rows.map((row, index) => ({ ...row, provider: group.provider, index, group }))), [orderView]);
+  // One row list for the cursor: the provider headings first, then each account under its provider.
+  const providerRows = useMemo(() => (orderView?.providers ?? []).map((group, index) => ({ kind: 'provider', provider: group.provider, name: group.name, index, group })), [orderView]);
+  const orderRowsFlat = useMemo(() => (orderView?.providers ?? []).flatMap(group => [
+    { kind: 'provider', provider: group.provider, name: group.name, group },
+    ...group.rows.map((row, index) => ({ ...row, kind: 'account', provider: group.provider, index, group })),
+  ]), [orderView]);
   const orderAt = clamp(orderCursor, 0, Math.max(0, orderRowsFlat.length - 1));
   const orderFollow = useRef(null);
+  const orderPlaced = useRef(false);
   useEffect(() => {
     const follow = orderFollow.current;
-    if (!follow) return;
-    orderFollow.current = null;
-    const index = orderRowsFlat.findIndex(item => item.provider === follow.provider && item.identityId === follow.identityId);
-    if (index >= 0) setOrderCursor(index);
+    if (follow) {
+      orderFollow.current = null;
+      const index = follow.kind === 'provider'
+        ? orderRowsFlat.findIndex(item => item.kind === 'provider' && item.provider === follow.provider)
+        : orderRowsFlat.findIndex(item => item.kind === 'account' && item.provider === follow.provider && item.identityId === follow.identityId);
+      if (index >= 0) { setOrderCursor(index); return; }
+    }
+    // Once per opening, the cursor starts on the first account, if there is one. After that the keys reach every row,
+    // the provider headings too.
+    if (orderRowsFlat.length === 0) { orderPlaced.current = false; return; }
+    if (orderPlaced.current) return;
+    orderPlaced.current = true;
+    const firstAccount = orderRowsFlat.findIndex(item => item.kind === 'account');
+    if (firstAccount >= 0) setOrderCursor(firstAccount);
   }, [orderRowsFlat]);
+  const moveProvider = useCallback(async (row, move) => {
+    if (!row || orderView?.available === false) return;
+    const providers = providerRows;
+    const at = providers.findIndex(item => item.provider === row.provider);
+    if (at < 0) return;
+    let result = null, error = null;
+    for (let attempt = 0; attempt <= ORDER_RETRIES; attempt += 1) {
+      try { result = moveProviderRank({ provider: row.provider, ...move }); error = null; break; }
+      catch (caught) {
+        error = caught;
+        if (caught?.code !== 'apc_settings_busy' || attempt === ORDER_RETRIES) break;
+        toast('order not saved: settings busy · trying again', 'warn');
+        await new Promise(resolve => setTimeout(resolve, ORDER_RETRY_MS));
+      }
+    }
+    setOrderTick(tick => tick + 1);
+    if (!result) { toast(`order not saved${error?.code === 'apc_settings_busy' ? ': settings busy' : `: ${String(error?.message ?? error).slice(0, 60)}`}`, 'danger'); return; }
+    toast('✓ order saved', 'ok');
+    orderFollow.current = { kind: 'provider', provider: row.provider };
+  }, [orderView, providerRows, toast]);
+  const moveProviderBy = useCallback(delta => {
+    const row = orderRowsFlat[orderAt];
+    if (row?.kind !== 'provider') return;
+    const at = providerRows.findIndex(item => item.provider === row.provider);
+    if (delta < 0) {
+      if (at <= 0) { toast('already at the top', 'info'); return; }
+      void moveProvider(row, { before: providerRows[at - 1].provider });
+    } else {
+      if (at < 0 || at >= providerRows.length - 1) { toast('already at the end', 'info'); return; }
+      void moveProvider(row, { after: providerRows[at + 1].provider });
+    }
+  }, [orderRowsFlat, orderAt, providerRows, moveProvider, toast]);
+  const setProviderMode = useCallback(row => {
+    if (row?.kind !== 'provider') return;
+    const next = row.group.mode === 'use' ? 'ask' : 'use';
+    const words = next === 'use' ? 'Use without asking' : 'Ask first';
+    try {
+      setSettings(setBrokerSettings({ oauth: { [row.provider]: { mode: next } } }));
+      setSettingsError(null);
+      setOrderTick(tick => tick + 1);
+      toast(`✓ ${row.name}: ${words}`, 'ok');
+    } catch (error) { saveFailed(error); }
+  }, [toast, saveFailed]);
   const moveOrder = useCallback(async (row, move) => {
-    if (!row) return;
+    if (!row || row.kind === 'provider') return;
     if (!vault?.isOpen) { toast('unlock the vault to arrange the sign-in order', 'warn'); return; }
     const group = row.group;
     // The accounts this tab lists that were never placed: placed only as far as this one move needs.
@@ -4347,7 +4405,7 @@ function BrokerTui({ initialVaultPath, initialSection, bus, sessionsBackend, his
   }, [toast]);
   const moveOrderBy = useCallback(delta => {
     const row = orderRowsFlat[orderAt];
-    if (!row) return;
+    if (!row || row.kind === 'provider') return;
     const rows = row.group.rows;
     if (delta < 0) {
       if (row.index === 0) { toast('already at the top', 'info'); return; }
@@ -4373,7 +4431,7 @@ function BrokerTui({ initialVaultPath, initialSection, bus, sessionsBackend, his
     if (!orderShown) return undefined;
     const stamp = () => {
       try {
-        const files = [apcSettingsPath(), apcAccountOrderPath()];
+        const files = [apcSettingsPath(), apcAccountOrderPath(), apcProviderRankPath()];
         return files.map(file => { try { const s = statSync(file); return `${s.mtimeMs}:${s.size}:${s.ino}`; } catch { return '-'; } }).join('|');
       } catch { return ''; }
     };
@@ -4390,7 +4448,7 @@ function BrokerTui({ initialVaultPath, initialSection, bus, sessionsBackend, his
   const dropOrder = useCallback(target => {
     const from = orderDrag.current;
     orderDrag.current = null;
-    if (!from || !target || from.identityId === target.identityId) return;
+    if (!from || !target || from.kind === 'provider' || target.kind === 'provider' || from.identityId === target.identityId) return;
     if (from.provider !== target.provider) { toast('accounts move within their own provider', 'info'); return; }
     const rows = target.group.rows;
     const fromIndex = rows.findIndex(item => item.identityId === from.identityId);
@@ -5425,21 +5483,34 @@ function BrokerTui({ initialVaultPath, initialSection, bus, sessionsBackend, his
         orderDrag.current = null;
         if (input === 'a' && selected) { chooseOAuthView('account'); return; }
         if (orderRowsFlat.length === 0) return;
+        const here = orderRowsFlat[orderAt];
         const moveTo = next => {
           const index = clamp(next, 0, orderRowsFlat.length - 1);
           setOrderCursor(index);
           const line = lineOf(index);
           setDetailView(view => ({ id: detailId, top: keepVisible(view.id === detailId ? view.top : 0, line, detailVisible) }));
         };
+        if (here?.kind === 'provider') {
+          if (input === 'K' || (key.shift && key.upArrow)) { moveProviderBy(-1); return; }
+          if (input === 'J' || (key.shift && key.downArrow)) { moveProviderBy(1); return; }
+          if (input === 'j' || key.downArrow) { moveTo(orderAt + 1); return; }
+          if (input === 'k' || key.upArrow) { moveTo(orderAt - 1); return; }
+          if (input === 'g' || key.home) { moveTo(Math.max(0, orderRowsFlat.findIndex(item => item.kind === 'account'))); return; }
+          if (input === 'G' || key.end) { moveTo(orderRowsFlat.length - 1); return; }
+          if (input === 'T') { void moveProvider(here, { to: 'top' }); return; }
+          if (input === 'E') { void moveProvider(here, { to: 'end' }); return; }
+          if (input === 'U') { setProviderMode(here); return; }
+          return;
+        }
         if (input === 'K' || (key.shift && key.upArrow)) { moveOrderBy(-1); return; }
         if (input === 'J' || (key.shift && key.downArrow)) { moveOrderBy(1); return; }
         if (input === 'j' || key.downArrow) { moveTo(orderAt + 1); return; }
         if (input === 'k' || key.upArrow) { moveTo(orderAt - 1); return; }
-        if (input === 'g' || key.home) { moveTo(0); return; }
+        if (input === 'g' || key.home) { moveTo(Math.max(0, orderRowsFlat.findIndex(item => item.kind === 'account'))); return; }
         if (input === 'G' || key.end) { moveTo(orderRowsFlat.length - 1); return; }
-        if (input === 'T') { void moveOrder(orderRowsFlat[orderAt], { to: 'top' }); return; }
-        if (input === 'E') { void moveOrder(orderRowsFlat[orderAt], { to: 'end' }); return; }
-        if (input === 'F') { void forgetOrderRow(orderRowsFlat[orderAt]); return; }
+        if (input === 'T') { void moveOrder(here, { to: 'top' }); return; }
+        if (input === 'E') { void moveOrder(here, { to: 'end' }); return; }
+        if (input === 'F') { void forgetOrderRow(here); return; }
         return;
       }
       if (oauthView === 'defaults') {
@@ -5598,7 +5669,15 @@ function BrokerTui({ initialVaultPath, initialSection, bus, sessionsBackend, his
       { k: 'Tab', label: 'entries', run: () => setFocus('list') },
     ];
   } else if (focus === 'detail' && category === 'oauth' && oauthView === 'order') {
-    hints = [
+    const onProvider = orderRowsFlat[orderAt]?.kind === 'provider';
+    hints = onProvider ? [
+      { k: 'K/J', label: 'move up/down', run: () => moveProviderBy(-1), disabled: providerRows.length === 0 },
+      { k: 'T', label: 'to top', run: () => void moveProvider(orderRowsFlat[orderAt], { to: 'top' }), disabled: providerRows.length === 0 },
+      { k: 'E', label: 'to end', run: () => void moveProvider(orderRowsFlat[orderAt], { to: 'end' }), disabled: providerRows.length === 0 },
+      { k: 'U', label: orderRowsFlat[orderAt]?.group?.mode === 'use' ? 'Ask first' : 'Use without asking', run: () => setProviderMode(orderRowsFlat[orderAt]), disabled: providerRows.length === 0 },
+      { k: 'v', label: 'view', run: () => cycleOAuthView(1) },
+      { k: 'Esc', label: 'back', run: () => setFocus('list') },
+    ] : [
       { k: 'K/J', label: 'move up/down', run: () => moveOrderBy(-1), disabled: orderRowsFlat.length === 0 },
       { k: 'T', label: 'to top (default)', run: () => void moveOrder(orderRowsFlat[orderAt], { to: 'top' }), disabled: orderRowsFlat.length === 0 },
       { k: 'E', label: 'to end', run: () => void moveOrder(orderRowsFlat[orderAt], { to: 'end' }), disabled: orderRowsFlat.length === 0 },
@@ -5710,7 +5789,7 @@ function BrokerTui({ initialVaultPath, initialSection, bus, sessionsBackend, his
     if (kind === 'activitydetail') return { node: h(SessionDetailSheet, { c, width: layout.sheetW, height: Math.min(layout.rows - 4, 38), item: { kind: 'text', lines: sheet.text.split('\n') }, onClose: closeSheet }) };
     if (kind === 'settingmenu') return { node: h(MenuSheet, { c, width: layout.sheetW, title: sheet.title, note: sheet.note, closeOnPick: false, onClose: closeSheet, items: sheet.items, onPick: sheet.pick }) };
     if (kind === 'sessiondefaults') return { node: h(MenuSheet, { c, width: layout.sheetW, title: 'Session defaults', closeOnPick: false, onClose: closeSheet,
-      items: [{ id: 'idle', label: 'Close idle sessions after…' }, { id: 'life', label: 'Close all sessions after…' }], onPick: item => item.id === 'life' ? openSheet({ kind: 'lifetime' }) : openSheet({ kind: 'settingmenu', title: 'Session idle limit',
+      items: [{ id: 'idle', label: 'Close idle sessions after…' }, { id: 'life', label: 'Close all sessions after…' }, { id: 'reuse', label: 'Use an open session that is free…' }], onPick: item => item.id === 'reuse' ? openSheet({ kind: 'settingmenu', title: 'Use an open session that is free', items: [{ id: 'on', label: 'On', value: true }, { id: 'off', label: 'Off', value: false }], pick: choice => { writePersonSetting({ useOpenSession: choice.value }); closeSheet(); } }) : item.id === 'life' ? openSheet({ kind: 'lifetime' }) : openSheet({ kind: 'settingmenu', title: 'Session idle limit',
         items: [...IDLE_CHOICES, { id: 'custom', label: 'Custom…' }], pick: item => { if (item.id === 'custom') openSheet({ kind: 'idleminutes' }); else { writeIdleLimit(item.ms); closeSheet(); } } }) }) };
     if (kind === 'sessionnotice') return { node: h(Sheet, { c, width: layout.sheetW, title: 'Close timers', onClose: closeSheet,
       footer: [{ k: 'Esc', label: 'close', run: closeSheet }] }, T(null, sheet.text)) };
@@ -6157,16 +6236,30 @@ function BrokerTui({ initialVaultPath, initialSection, bus, sessionsBackend, his
         if (locked) note('o1', 'Unlock the vault to arrange the sign-in order.');
         else if (orderView?.available === false) {
           note('o1', `Settings unreadable: ${orderView.error ?? ''}`, 'danger');
-        } else if (orderRowsFlat.length === 0) {
+        } else if (!orderView?.providers?.length) {
           note('o1', 'No sign-in accounts yet. Add a Google, Microsoft or GitHub account with n.');
         } else {
           if (orderView?.file === 'damaged' || orderView?.file === 'unreadable') note('odmg', 'The saved order could not be read, so there is none: your next move starts a new one.', 'warn');
+          gap('ph-gap');
+          add('ph-title', T({ bold: true }, fit('  Sign-in providers', rowW)));
           let flat = 0;
           for (const group of orderView.providers) {
+            const headingAt = flat;
+            flat += 1;
+            const headingHere = headingAt === orderAt;
+            rowLines[headingAt] = lines.length;
+            const useWords = group.mode === 'use' ? 'Use without asking' : 'Ask first';
+            const listed = group.rows.filter(row => row.shown && !row.gone);
+            const chosen = listed.find(row => row.default) ?? null;
+            const pickHeading = () => { setFocus('detail'); setOrderCursor(headingAt); };
+            add(`ogh:${group.provider}`, T({ inverse: headingHere && detailFocused && c.mono },
+              T({ ...c(headingHere ? 'focus' : 'mute') }, headingHere ? '  \u258c ' : '    '),
+              T({ bold: true }, fit(group.name, Math.max(1, rowW - 6)))),
+            pickHeading);
+            add(`ouse:${group.provider}`, T({ ...c(headingHere ? 'focus' : 'mute') }, fit(`      ${useWords}`, rowW)), pickHeading);
+            if (listed.length) add(`odef:${group.provider}`, T({ ...c(headingHere ? 'focus' : 'mute') }, fit(`      Default account: ${chosen ? chosen.label : 'None'}`, rowW)), pickHeading);
             if (!group.rows.length) continue;
-            gap(`og:${group.provider}`);
-            add(`ogh:${group.provider}`, T(null, T({ bold: true }, fit(`  ${group.name}`, Math.min(rowW, textWidth(group.name) + 2)))));
-            if (!group.rows[0]?.default) note(`onone:${group.provider}`, group.top);
+            if (!group.rows[0]?.default) note(`onone:${group.provider}`, group.top, 'mute', 6);
             const numberW = String(group.rows.length).length;
             group.rows.forEach((row, index) => {
               const at = flat;
@@ -6187,10 +6280,17 @@ function BrokerTui({ initialVaultPath, initialSection, bus, sessionsBackend, his
             });
           }
           gap('o2');
-          note('o3', 'K/J or shift+↑/↓ moves the selected account · T puts it on top: the default · E to the end · with the mouse, press an account and release it on another.');
-          note('o4', 'Whether the default is used without asking is set in Engine › Sign-in accounts.');
+          note('o3', 'On a provider: K/J moves it, T to the top, E to the end, U Ask first or Use without asking. On an account: K/J moves it, T makes it the default account, E to the end.');
+          note('o5', 'With the mouse, press an account and release it on another of the same provider.');
         }
-        footer = fitActions([
+        const onProvider = orderRowsFlat[orderAt]?.kind === 'provider';
+        footer = fitActions(onProvider ? [
+          { id: 'up', k: 'K', label: 'up', keep: 4, disabled: providerRows.length === 0, run: () => { setFocus('detail'); moveProviderBy(-1); } },
+          { id: 'down', k: 'J', label: 'down', keep: 4, disabled: providerRows.length === 0, run: () => { setFocus('detail'); moveProviderBy(1); } },
+          { id: 'top', k: 'T', label: 'to top', short: 'top', keep: 3, disabled: providerRows.length === 0, run: () => { setFocus('detail'); void moveProvider(orderRowsFlat[orderAt], { to: 'top' }); } },
+          { id: 'end', k: 'E', label: 'to end', short: 'end', keep: 2, disabled: providerRows.length === 0, run: () => { setFocus('detail'); void moveProvider(orderRowsFlat[orderAt], { to: 'end' }); } },
+          { id: 'use', k: 'U', label: orderRowsFlat[orderAt]?.group?.mode === 'use' ? 'Ask first' : 'Use without asking', short: 'use', keep: 5, disabled: providerRows.length === 0, run: () => { setFocus('detail'); setProviderMode(orderRowsFlat[orderAt]); } },
+        ] : [
           { id: 'up', k: 'K', label: 'up', keep: 4, disabled: orderRowsFlat.length === 0, run: () => { setFocus('detail'); moveOrderBy(-1); } },
           { id: 'down', k: 'J', label: 'down', keep: 4, disabled: orderRowsFlat.length === 0, run: () => { setFocus('detail'); moveOrderBy(1); } },
           { id: 'top', k: 'T', label: 'to top (default)', short: 'top', keep: 3, disabled: orderRowsFlat.length === 0, run: () => { setFocus('detail'); void moveOrder(orderRowsFlat[orderAt], { to: 'top' }); } },

@@ -8,7 +8,8 @@ export const PERSON_REMEDY = 'the person changes this in the APC TUI, Engine tab
 const entries = [
   ['engine.siteKnowledge.remember', 'agent', 'remember what APC learns itself; applies from the next command', 'true or false; absent means true'],
   ['engine.siteKnowledge.use', 'agent', 'use site knowledge from any source; applies from the next command', 'true or false; absent means true'],
-  ['engine.claimIdleMs', 'person', 'release idle claims without closing the browser', '1 to 60 minutes'],
+  ['engine.claimIdleMs', 'person', 'release idle agent claims without closing the browser', '1 to 60 minutes'],
+  ['engine.useOpenSession', 'person', 'use an open session that is free', 'true or false; absent means true'],
   ['engine.idleTimeoutMs', 'agent', 'session life', '60 seconds to 2147483647 milliseconds; never or keep'],
   ['engine.closeAfterMs', 'agent', 'session life', '60 seconds to 2147483647 milliseconds; never (absent means never)'],
   ['engine.sites', 'agent', 'session life', 'rows with canonical origin and idle (duration or keep), closeAfter (duration or never), or both'],

@@ -56,7 +56,7 @@ function loadOwnerLoginSiteLogic() {
 }
 import { brokerProfileSiteLock } from './apc-broker-site-lock-settings.mjs';
 import { changeBrokerPin } from './apc-broker-pin-settings.mjs';
-import { moveAccountOrder, forgetAccountsInOrder } from './apc-settings.mjs';
+import { moveAccountOrder, forgetAccountsInOrder, moveProviderRank, readProviderRank, PROVIDER_RANK_SCHEMA } from './apc-settings.mjs';
 import { accountOrderRegistryRows, accountOrderView, orderIdsForEntry, vaultOrderIds } from './apc-account-order.mjs';
 
 const ENGINE_VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
@@ -381,6 +381,9 @@ export function settingsView(options = {}) {
     { id: 'claimIdle', group: 'Session defaults', key: 'engine.claimIdleMs', label: 'Release idle agent claims after',
       current: settings.engine.claimIdleMs ?? 300_000, value: durationWords(settings.engine.claimIdleMs ?? 300_000),
       choices: [{ id: 'm1', label: '1 minute', ms: 60_000 }, ...IDLE_CHOICES.filter(row => row.ms && row.ms <= 3_600_000)] },
+    { id: 'useOpenSession', group: 'Session defaults', key: 'engine.useOpenSession', label: 'Use an open session that is free',
+      current: settings.engine.useOpenSession, value: settings.engine.useOpenSession === false ? 'Off' : 'On',
+      choices: [['true', 'On'], ['false', 'Off']], defaultChoice: 'true' },
     { id: 'life', group: 'Session defaults', key: 'engine.closeAfterMs', label: 'Close all sessions after',
       inputScale: 60000, inputUnit: 'minutes', current: settings.engine.closeAfterMs ?? null, value: durationWords(settings.engine.closeAfterMs), choices: null },
     { id: 'replay', group: 'Procedures', key: 'replay.mode', label: 'Replay', current: replay.mode,
@@ -723,6 +726,7 @@ export async function startViewerApi({ env = process.env, backend = createSessio
     '/v1/site-profiles/draft': ['POST'], '/v1/site-profiles/reviewed-map': ['PUT', 'DELETE'],
     '/v1/site-profiles': ['GET'], '/v1/site-memory/forget': ['POST'], '/v1/procedures/forget': ['POST'], '/v1/accounts/sites': ['GET'],
     '/v1/accounts/order': ['GET'], '/v1/accounts/order/view': ['POST'], '/v1/accounts/order/move': ['POST'], '/v1/accounts/order/forget': ['POST'],
+    '/v1/accounts/providers': ['GET'], '/v1/accounts/providers/move': ['POST'],
     '/v1/settings/graphical': ['GET', 'PATCH'], '/v1/settings': ['GET', 'PATCH'], '/v1/settings/pin': ['PUT'], '/v1/settings/fast-key': ['PUT'], '/v1/settings/fast-key-check': ['POST'], '/v1/settings/openrouter-key': ['PUT'], '/v1/settings/openrouter-key-check': ['POST'], '/v1/settings/handback-models': ['GET'], '/v1/settings/proxy-auth': ['PUT'], '/v1/settings/cloud-key': ['PUT'], '/v1/settings/cloud-check': ['POST'], '/v1/relay': ['GET'], '/v1/relay/approve': ['POST'], '/v1/relay/decline': ['POST'], '/v1/relay/forget-payment': ['POST'],
     ...(ApCBrokerVault.supportsOwnerLoginSites ? { '/v1/vault/login-sites': ['POST'] } : {}),
     ...(ApCBrokerVault.supportsDocumentation ? { '/v1/vault/document': ['POST'] } : {}),
@@ -1027,6 +1031,27 @@ export async function startViewerApi({ env = process.env, backend = createSessio
         if (req.url !== route) throw failure(400, 'invalid_request', 'Account sites take no query parameters.');
         const binding = loadBinding({ env });
         return reply(res, 200, { links: binding.vaultPath ? listSiteAccounts(loadApcSettings(settingsOptions), binding.vaultPath) : [] });
+      }
+      if (route === '/v1/accounts/providers' || route === '/v1/accounts/providers/move') {
+        res.setHeader('Cache-Control', 'no-store');
+        if (req.url !== route) throw failure(400, 'invalid_request', 'Provider order takes no query parameters.');
+        const cloud = readCloudSettings(settingsOptions).route === 'cloud';
+        if (isHosted() || cloud) {
+          if (route.endsWith('/move')) throw failure(409, 'rank_not_here', 'The order of sign-in providers applies to the engine on this computer.');
+          return reply(res, 200, { schema: PROVIDER_RANK_SCHEMA, control: false,
+            line: 'The order of sign-in providers applies to the engine on this computer.', rank: [] });
+        }
+        if (route.endsWith('/move')) {
+          if (!object(input) || Object.keys(input).some(key => !['provider', 'before', 'after', 'to'].includes(key))
+            || typeof input.provider !== 'string' || [input.before, input.after, input.to].filter(value => value !== undefined).length > 1
+            || (input.before !== undefined && typeof input.before !== 'string') || (input.after !== undefined && typeof input.after !== 'string')
+            || (input.to !== undefined && !['top', 'end'].includes(input.to)))
+            throw failure(400, 'invalid_request', 'Send provider and one before, after, top or end target.');
+          try { moveProviderRank({ provider: input.provider, before: input.before, after: input.after, to: input.to }, settingsOptions); }
+          catch (error) { if (error?.code === 'apc_settings_busy') throw failure(409, 'settings_busy', error.message); throw failure(400, 'invalid_request', error.message); }
+        }
+        return reply(res, 200, { schema: PROVIDER_RANK_SCHEMA, control: true,
+          rank: readProviderRank(settingsOptions) ?? [...OAUTH_DEFAULT_PROVIDERS] });
       }
       // ACCOUNTORDER (the owner, 30 Nov 2026; ACCOUNT-ORDER-DESIGN.md v2): the sign-in order per provider. The engine
       // supplies every identity and row (6.6: the app never computes one); a change is ONE move applied under the settings

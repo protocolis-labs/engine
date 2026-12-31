@@ -20,6 +20,7 @@ import { ownerCannotStartMessage, socketPathRefusal } from './pure/owner-start.m
 import { standingOwnerStartFailure } from './owner-start-record.mjs';
 import { readCapabilityStatus } from './apc-capability-status.mjs';
 import { browserCliPaths, browserSessionStatus, probe, runningBrowserSessions, validReplayStatus, browserProcessAlive as alive, browserClientArgv, clientEnvironment, requireRequestedReplayMode } from './apc-browser-session-status.mjs';
+import { acquireReusableSession, claimSessionRoute, routeToSession, markSessionRouteAnnounced, clearSessionRoute, stripFreshAndRoute, reuseClientNoticeEnv } from './apc-session-reuse.mjs';
 export { browserCliPaths, browserSessionStatus, runningBrowserSessions, browserClientArgv, clientEnvironment } from './apc-browser-session-status.mjs';
 import { agentHelp, fastHelpLine } from './apc-agent-command.mjs';
 import { loadApcSettings, loadEngineSettings, readFastSettings, readStealth, resolveReplayMode } from './apc-settings.mjs';
@@ -123,7 +124,9 @@ function recordNamesGoneOwner(paths) {
   catch { return false; }
 }
 
-export async function ensureBrowserSession(paths, { env = process.env, timeoutMs = 60000, onVerified, launch = spawn } = {}, continuation) {
+export async function ensureBrowserSession(paths, { env = process.env, timeoutMs = 60000, onVerified, launch = spawn, seen = null } = {}, continuation) {
+  // The caller has just seen it ready: it is not asked a second time.
+  if (seen?.state === 'ready') return requireRequestedReplayMode(seen, paths, env);
   // OWNERSTART0105 A: a socket path this system cannot hold is refused before anything is made or launched.
   const socketRefused = socketPathRefusal({ socketPath: paths.socketPath, platform: process.platform, temporaryDirectory: tmpdir(), label: paths.label });
   if (socketRefused !== null) fail(socketRefused.code, socketRefused.error);
@@ -466,7 +469,19 @@ export async function runBrowserCli(argv, { siteRuntimeFactory = null, stdout = 
     label = args[index + 1]; args.splice(index, 2);
     if (args.includes('--session')) fail('usage_error', 'Pass --session only once.');
   }
-  const paths = browserCliPaths({ label });
+  let paths = browserCliPaths({ label });
+  const reuseFinder = typeof acquireReusableSession === 'function' ? acquireReusableSession : async () => null;
+  const routeFinder = typeof routeToSession === 'function' ? routeToSession : async () => null;
+  const markRoute = typeof markSessionRouteAnnounced === 'function' ? markSessionRouteAnnounced : () => {};
+  const clearRoute = typeof clearSessionRoute === 'function' ? clearSessionRoute : () => {};
+  const routeReuse = typeof stripFreshAndRoute === 'function' ? stripFreshAndRoute
+    : (rows, held = null) => rows.map((row, index) => {
+      const next = { ...row };
+      if (index === 0 && next.fresh === true) delete next.fresh;
+      if (held?.lease) next.lease = held.lease;
+      return next;
+    });
+  const reuseNoticeEnv = typeof reuseClientNoticeEnv === 'function' ? reuseClientNoticeEnv : (env => env);
   if (args[0] === 'clear-profile-lock') {
     if (index < 0 || args.length !== 1) fail('usage_error', 'Use apc clear-profile-lock --session LABEL.');
     const stateRoot = path.resolve(process.env.EXP239_STATE_ROOT
@@ -725,6 +740,70 @@ export async function runBrowserCli(argv, { siteRuntimeFactory = null, stdout = 
   }
   // Settings ops stay with this computer's settings; everything else goes to APC Cloud when it is the route.
   if (cloud && !commands.every(command => command.op === 'settings')) return runCloudCommands({ route: cloud, label, commands, flags });
+  // When the requested label is stopped, reserve the one matching free
+  // local session before the normal start path. Hosted, cloud and explicit
+  // fresh commands never inspect or take another session.
+  const requestedLabel = label;
+  let reuse = null;
+  let reuseConflictNotice = null;
+  let requestedHeld = false;
+  let requestedReady = null; // the running session this command is for, as already seen: it is asked once, not again below
+  let fallbackLabel = null;
+  // (help looks nothing up in a session, and asks none)
+  if (!cloud && !isHosted() && !commands.every(command => command.op === 'help')) {
+    const requestedBefore = await browserSessionStatus(paths, { probeMs: 500 });
+    // Only a session that was taken over sends its earlier agent elsewhere. One that somebody reserved the ordinary way,
+    // and a caller that shows its own lease, go on as ever: the owner answers.
+    requestedHeld = requestedBefore.state === 'ready' && requestedBefore.holder?.takenOver === true
+      && !commands.some(command => typeof command?.lease === 'string');
+    if (commands[0]?.fresh === true) clearRoute({ env: process.env, label: requestedLabel });
+    reuse = await routeFinder({ label: requestedLabel, env: process.env, fresh: commands[0]?.fresh === true });
+    // Another session is looked for only when the requested one does not run, or was taken over.
+    if (!reuse && (requestedBefore.state === 'stopped' || requestedHeld)) reuse = await reuseFinder({ label: requestedLabel, commands, env: process.env, hosted: false, cloud: false,
+      fresh: commands[0]?.fresh === true });
+    if (reuse?.conflict?.sessions) {
+      const names = reuse.conflict.sessions.map(row => `${row.login ?? row.label}${row.login ? '' : ' (account not known)'}`);
+      reuseConflictNotice = { message: `${names.length === 2 ? 'Two' : names.length} sessions are open here: ${names.length === 2 ? names.join(' and ') : names.join(', ')}. A new session was opened.` };
+      reuse = null;
+    }
+    // A concurrent caller may have won the claim and published the sidecar
+    // while this call was discovering; honor that winner before starting b.
+    if (!reuse) reuse = await routeFinder({ label: requestedLabel, env: process.env, fresh: commands[0]?.fresh === true });
+    const movedCommand = commands[0]?.op !== 'navigate' && !['status', 'help', 'settings', 'sessions', 'hello', 'ping', 'journal', 'taskReport', 'compact'].includes(commands[0]?.op);
+    if (requestedHeld && !reuse && commands[0]?.fresh !== true && movedCommand) {
+      process.stdout.write(`${JSON.stringify({ ok: false, code: 'session_moved', error: 'This session is in use by another agent. Open your page again: you get a session of your own.' })}\n`);
+      return 2;
+    }
+    if (!reuse && !requestedHeld && requestedBefore.state === 'ready') requestedReady = requestedBefore;
+    if (!reuse && requestedHeld) {
+      const suffix = `-new-${process.pid}-${Date.now().toString(36)}`;
+      fallbackLabel = `${requestedLabel.slice(0, Math.max(1, 48 - suffix.length))}${suffix}`;
+      label = fallbackLabel;
+      paths = browserCliPaths({ label });
+    }
+    if (reuse) {
+      label = reuse.label; paths = browserCliPaths({ label });
+      const selected = await browserSessionStatus(paths, { probeMs: 500 });
+      if (selected.state !== 'ready') {
+        clearRoute({ env: process.env, label: requestedLabel });
+        reuse = null; label = requestedLabel; paths = browserCliPaths({ label });
+      }
+    }
+    const terminal = commands.some(command => ['finish', 'close', 'release'].includes(command?.op));
+    if (terminal) clearRoute({ env: process.env, label: requestedLabel });
+    else if (reuse?.notice) markRoute({ env: process.env, label: requestedLabel });
+    const rewrite = reuse !== null || commands[0]?.fresh === true;
+    const routed = routeReuse(commands, reuse);
+    commands.splice(0, commands.length, ...routed);
+    if (fromStdin && rewrite) sentStdin = JSON.stringify(commands);
+    else if (!fromStdin) texts.splice(0, texts.length, ...commands.map(command => JSON.stringify(command)));
+  } else {
+    const rewrite = commands[0]?.fresh === true;
+    const routed = routeReuse(commands, null);
+    commands.splice(0, commands.length, ...routed);
+    if (fromStdin && rewrite) sentStdin = JSON.stringify(commands);
+    else if (!fromStdin) texts.splice(0, texts.length, ...commands.map(command => JSON.stringify(command)));
+  }
   if (commands.length === 1 && commands[0].op === 'help') {
     const topic = typeof commands[0].topic === 'string' ? commands[0].topic : '', full = commands[0].full === true;
     const help = await withModelRulesLine(withFastLine(browserHelp(topic, { full, replay: await passiveHelpMode(paths, process.env, topic, full) !== 'off' })), paths, process.env, commands[0].consumerId);
@@ -752,24 +831,77 @@ export async function runBrowserCli(argv, { siteRuntimeFactory = null, stdout = 
     }
   } else if (continuation) {
     await ensureBrowserSession(paths, undefined, continuation);
-  } else await ensureBrowserSession(paths);
-  const clientArgv = browserClientArgv(paths.socketPath, { flags, texts, stdinText });
-  // Commands read from stdin stay with the pipe below, so this process still has its exit.
-  if (!fromStdin) replaceWithClient(clientArgv);
-  return new Promise((resolve, reject) => {
-    // Preserve the invoking agent's parent across this short-lived wrapper.
-    // Always overwrite an inherited hint; it is client-private metadata.
-    // Dispatch to the validated socket, without re-reading mutable registry
-    // data or letting a label ending in .sock be interpreted as a path.
-    const client = spawn(process.execPath, clientArgv,
-      { cwd: repositoryRoot, env: clientEnvironment(process.env), stdio: fromStdin ? ['pipe', 'inherit', 'inherit'] : 'inherit' });
-    if (fromStdin) {
-      client.stdin.on('error', error => { if (error.code !== 'EPIPE') reject(error); });
-      client.stdin.end(sentStdin);
+  } else if (requestedReady !== null && paths.label === requestedLabel) await ensureBrowserSession(paths, { seen: requestedReady });
+  else await ensureBrowserSession(paths);
+  // If the caller's original label is still held by another agent, the
+  // fallback owner has a fresh label. Claim it before the first command and
+  // publish the original-label route so later one-command invocations stay on
+  // that owner without touching the held session.
+  if (fallbackLabel !== null && reuse === null) {
+    reuse = await claimSessionRoute({ requestedLabel, targetLabel: fallbackLabel, env: process.env, agent: `apc-${process.pid}` });
+    if (reuse) {
+      const routed = routeReuse(commands, reuse);
+      commands.splice(0, commands.length, ...routed);
+      if (fromStdin) sentStdin = JSON.stringify(commands);
+      else texts.splice(0, texts.length, ...commands.map(command => JSON.stringify(command)));
     }
-    client.once('error', reject);
-    client.once('exit', code => resolve(code ?? 1));
+  }
+  const clientArgv = browserClientArgv(paths.socketPath, { flags, texts, stdinText: fromStdin ? sentStdin : stdinText });
+  const clientEnv = reuseNoticeEnv(clientEnvironment(process.env), reuse?.notice ?? reuseConflictNotice, { markFirstCommand: reuse !== null });
+  const baseFallbackCommands = commands.map(({ lease: _lease, ...command }) => command);
+  const runClient = ({ socketPath, argv, env, input = null, capture = false }) => new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, argv, {
+      cwd: repositoryRoot, env,
+      stdio: input === null ? (capture ? ['ignore', 'pipe', 'pipe'] : 'inherit') : ['pipe', capture ? 'pipe' : 'inherit', capture ? 'pipe' : 'inherit'],
+    });
+    const diagnostics = [], output = [];
+    if (capture) {
+      child.stdout.on('data', chunk => output.push(typeof chunk === 'string' ? chunk : chunk.toString('utf8')));
+      child.stderr.on('data', chunk => diagnostics.push(typeof chunk === 'string' ? chunk : chunk.toString('utf8')));
+    }
+    if (input !== null) {
+      child.stdin.on('error', error => { if (error.code !== 'EPIPE') reject(error); });
+      child.stdin.end(input);
+    }
+    child.once('error', reject);
+    child.once('exit', code => {
+      const text = diagnostics.join('');
+      resolve({ code: code ?? 1, marker: text.includes('APC_REUSE_CALLER_COMMAND_SENT'), preAdmissionRefused: text.includes('APC_REUSE_PRE_ADMISSION_REFUSED'), text, output: output.join('') });
+    });
   });
+  // A reused owner can disappear after the readiness read but before the
+  // caller's first command. The client marker is emitted immediately before
+  // that command is written; only an unmarked transport failure is safe to
+  // recover, so an uncertain command is never replayed.
+  if (reuse !== null) {
+    const first = await runClient({ socketPath: paths.socketPath, argv: clientArgv, env: clientEnv,
+      input: fromStdin ? sentStdin : null, capture: true });
+    const diagnostics = first.text.replace(/^APC_REUSE_CALLER_COMMAND_SENT\s*$/gmu, '');
+    if ((first.code === 0 && !first.preAdmissionRefused) || first.marker && !first.preAdmissionRefused) {
+      if (first.output) process.stdout.write(first.output);
+      if (diagnostics) process.stderr.write(diagnostics);
+      return first.code;
+    }
+    clearRoute({ env: process.env, label: requestedLabel });
+    const retryReuse = first.preAdmissionRefused
+      ? await reuseFinder({ label: requestedLabel, commands, env: process.env, hosted: false, cloud: false })
+      : null;
+    const fallbackSelected = retryReuse?.label ?? fallbackLabel ?? requestedLabel;
+    const fallbackPaths = browserCliPaths({ label: fallbackSelected });
+    await ensureBrowserSession(fallbackPaths);
+    const fallbackCommands = retryReuse ? routeReuse(commands, retryReuse) : baseFallbackCommands;
+    const fallbackTexts = fallbackCommands.map(command => JSON.stringify(command));
+    const fallbackInput = fromStdin ? JSON.stringify(fallbackCommands) : null;
+    const fallbackArgv = browserClientArgv(fallbackPaths.socketPath, { flags, texts: fallbackTexts,
+      stdinText: fallbackInput });
+    const fallback = await runClient({ socketPath: fallbackPaths.socketPath, argv: fallbackArgv,
+      env: reuseClientNoticeEnv(clientEnvironment(process.env), retryReuse?.notice, { markFirstCommand: retryReuse !== null }), input: fallbackInput, capture: false });
+    return fallback.code;
+  }
+  if (!fromStdin) replaceWithClient(clientArgv, { env: clientEnv });
+  const result = await runClient({ socketPath: paths.socketPath, argv: clientArgv, env: clientEnv,
+    input: fromStdin ? sentStdin : null, capture: false });
+  return result.code;
 }
 
 // Only a non-ready observation can cross the exec boundary. Starting or using

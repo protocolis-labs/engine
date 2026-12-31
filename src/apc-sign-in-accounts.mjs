@@ -245,7 +245,7 @@ export function createSignInAccountOffers({ status, rememberedAccounts = () => (
         return offer && offer.locked !== true && Array.isArray(offer.logins) ? offer.logins.length > 0 : null;
       } catch { return null; }
     };
-    const decoration = accountOffer({ classified: offered, ...snapshot, remembered, preferences, siteLogin });
+    const decoration = accountOffer({ classified: offered, ...snapshot, remembered, preferences, providerRank: preferences?.providerRank ?? null, siteLogin });
     for (const group of decoration.accounts?.providers ?? []) {
       for (const account of group.saved) {
         if (handoff) { delete account.resume; continue; }

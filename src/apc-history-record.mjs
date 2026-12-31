@@ -25,7 +25,7 @@ const LOOKS = new Set([...WRITE_EVIDENCE_LOOKS,
   'brokerAudit', 'brokerByTitle', 'brokerFind', 'brokerList', 'brokerOAuthRef', 'brokerPersonalRef', 'brokerPrivateDiscover',
   'brokerImportPlan', 'brokerTransferClose', 'brokerTransferOpen', 'brokerTransferRelease',
   // the session itself (`replay` answers only that it is not carried out this way)
-  'claim', 'close', 'compact', 'recipe', 'release', 'replay', 'sessionAuth', 'sessions', 'settings', 'siteMap', 'taskContract']);
+  'claim', 'close', 'compact', 'recipe', 'release', 'replay', 'reuse', 'sessionAuth', 'sessions', 'settings', 'siteMap', 'taskContract']);
 LOOKS.delete('finish');
 // In an account's own window, a page of it or a tab of it, the act is named in `action`: such a command is what that
 // name is. Its acts are sorted by a list of their own, because some have the names of commands of the session itself

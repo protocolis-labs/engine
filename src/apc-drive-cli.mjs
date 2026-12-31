@@ -23,6 +23,7 @@ import { inProcessClient, runInProcess } from './apc-drive-client.mjs';
 import { accessSync, constants, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { browserCliPaths, browserClientArgv, browserSessionStatus, clientEnvironment, requireRequestedReplayMode } from './apc-browser-session-status.mjs';
+import { acquireReusableSession, claimSessionRoute, routeToSession, markSessionRouteAnnounced, clearSessionRoute, reuseClientNoticeEnv } from './apc-session-reuse.mjs';
 import { fastConfig, fastAvailability, fastSettingsSnapshot, compactWriterOf, agentModeConfig, recordedModel, agentEffortLevels,
   agentStageRoute, selectHandbackModel } from './apc-fast-provider.mjs';
 import { inheritRoute } from './pure/route-provenance.mjs';
@@ -295,7 +296,9 @@ function run(argv0, args, { json, env: given = process.env, socketOnly = false, 
       }
       let warmCandidate = null;
       if (exit === 0 && candidateWire.trim()) { try { warmCandidate = JSON.parse(candidateWire.trim().split('\n').at(-1)); } catch {} }
-      resolve(attachWarmDriveCandidate({ replies, text, ...(nativeTexts ? { nativeTexts } : {}), ...(driveHeld ? { driveHeld: true } : {}), ...(driveStartTrimmed ? { driveStartTrimmed: true } : {}),...(hellos.length ? { hello, hellos } : {}), ...(driveStopped ? { driveStopped, driveCompleted } : {}), ms: Date.now() - startedAt, exit }, warmCandidate));
+      resolve(attachWarmDriveCandidate({ replies, text, ...(nativeTexts ? { nativeTexts } : {}), ...(driveHeld ? { driveHeld: true } : {}), ...(driveStartTrimmed ? { driveStartTrimmed: true } : {}),...(hellos.length ? { hello, hellos } : {}), ...(driveStopped ? { driveStopped, driveCompleted } : {}),
+        ...(diagnostics.includes('APC_REUSE_CALLER_COMMAND_SENT') ? { reuseCallerCommandSent: true } : {}),
+        ...(diagnostics.includes('APC_REUSE_PRE_ADMISSION_REFUSED') ? { preAdmissionRefused: true } : {}), ms: Date.now() - startedAt, exit }, warmCandidate));
     };
     child.once('error', () => end(null));
     if (!agentReplies && !warmDriveContext) child.once('exit', code => end(code));
@@ -319,9 +322,35 @@ export async function sender({ session, via, url, task, env = process.env, final
     accessSync(via, constants.X_OK);
     return (commands, { json = true, timeoutMs, agentReplies = false } = {}, { onLine = null } = {}) => run(via, [...(json ? ['--json'] : []), ...commands.map(c => JSON.stringify(c))], { json, env, onLine, timeoutMs, agentReplies });
   }
-  const paths = browserCliPaths({ label: session, env });
+  const requestedLabel = session;
   let verifiedOwner = null;
-  const current = await browserSessionStatus(paths, { onVerified: record => { verifiedOwner = record; } });
+  // The session of this name is asked once. Another one is looked for only when it does not run, or was taken over.
+  const requested = await browserSessionStatus(browserCliPaths({ label: requestedLabel, env }), { onVerified: record => { verifiedOwner = record; } });
+  const requestedHeld = requested.state === 'ready' && requested.holder?.takenOver === true;
+  let reuse = await routeToSession({ label: requestedLabel, env });
+  if (!reuse && url && (requested.state === 'stopped' || requestedHeld)) {
+    reuse = await acquireReusableSession({ label: requestedLabel, targetUrl: url, env, agent: `drive-${process.pid}` });
+    if (!reuse) reuse = await routeToSession({ label: requestedLabel, env });
+  }
+  let fallbackLabel = null;
+  if (!reuse && requestedHeld) {
+    const suffix = `-new-${process.pid}-${randomUUID().slice(0, 8)}`;
+    fallbackLabel = `${requestedLabel.slice(0, Math.max(1, 48 - suffix.length))}${suffix}`;
+  }
+  let selectedSession = reuse?.label ?? fallbackLabel ?? requestedLabel;
+  let paths = browserCliPaths({ label: selectedSession, env });
+  let current = requested;
+  if (selectedSession !== requestedLabel) {
+    verifiedOwner = null;
+    current = await browserSessionStatus(paths, { onVerified: record => { verifiedOwner = record; } });
+  }
+  if (reuse && current.state !== 'ready') {
+    clearSessionRoute({ env, label: requestedLabel });
+    reuse = null; selectedSession = requestedLabel; paths = browserCliPaths({ label: selectedSession, env }); verifiedOwner = null;
+    current = await browserSessionStatus(paths, { onVerified: record => { verifiedOwner = record; } });
+  }
+  let reuseNotice = reuse?.notice ?? null;
+  if (reuseNotice) markSessionRouteAnnounced({ env, label: requestedLabel });
   if (current.state === 'ready') await requireRequestedReplayMode(current, paths, env);
   else {
     const { ensureBrowserSession } = await import('./apc-browser-cli.mjs');
@@ -330,6 +359,9 @@ export async function sender({ session, via, url, task, env = process.env, final
     const ownerEnv = originalDriveEnvironment(env);
     if (ownerEnv.APC_DRIVE_MODE_RESOLVED !== undefined) { delete ownerEnv.APC_DRIVE_MODE; delete ownerEnv.APC_DRIVE_MODE_RESOLVED; }
     await ensureBrowserSession(paths, { env: ownerEnv, onVerified: record => { verifiedOwner = record; } });
+  }
+  if (!reuse && fallbackLabel !== null) {
+    reuse = await claimSessionRoute({ requestedLabel, targetLabel: fallbackLabel, env, agent: `drive-${process.pid}` });
   }
   // Only the already verified owner's registry can select this native protocol.
   // Startup forwards the same callback through its existing readiness probes;
@@ -341,6 +373,9 @@ export async function sender({ session, via, url, task, env = process.env, final
     ? { id: verifiedOwner.id, generation: verifiedOwner.generation, pid: verifiedOwner.pid } : null;
   let registerWarm = Boolean(warmOwner);
   const transport = (commands, { json = true, timeoutMs, agentReplies = false, finalFinishContinuation = null, warmRouteKind = 'ordinary', warmEligible = true } = {}, { onLine = null } = {}) => {
+    const terminal = commands.some(command => ['finish', 'close', 'release'].includes(command?.op));
+    if (terminal) clearSessionRoute({ env, label: requestedLabel });
+    const routedCommands = reuse?.lease ? commands.map(command => ({ ...command, lease: reuse.lease })) : commands;
     // Read only the existing registry: losing the original binding permanently
     // retires private eligibility, never starts/probes/rebinds a replacement.
     if (context || warmOwner) {
@@ -359,22 +394,50 @@ export async function sender({ session, via, url, task, env = process.env, final
       return Promise.resolve({ replies: [], text: '', ms: 0, exit: 1 });
     let warmContext = null;
     if (warmOwner && warmEligible) {
-      const registration = registerWarm && commands.some(cmd => cmd.op === 'navigate' && cmd.url === url && cmd.task === task && ['drive', 'drive-run'].includes(cmd.taskBy));
+      const registration = registerWarm && routedCommands.some(cmd => cmd.op === 'navigate' && cmd.url === url && cmd.task === task && ['drive', 'drive-run'].includes(cmd.taskBy));
       if (registration) registerWarm = false;
       warmContext = { ...warmDriveRun, owner: warmOwner, kind: registration ? 'register' : warmRouteKind };
-    } else if (warmRouteKind !== 'ordinary' || commands.some(command => command?.op === 'warmRoute' || command?.warm !== undefined))
+    } else if (warmRouteKind !== 'ordinary' || routedCommands.some(command => command?.op === 'warmRoute' || command?.warm !== undefined))
       return Promise.resolve({ replies: [], exit: 1 });
-    const options = { json, env, socketOnly: true, onLine, timeoutMs, ...(warmContext ? { warmDriveContext: warmContext } : {}),
+    const transportEnv = reuseClientNoticeEnv(env, reuseNotice, { markFirstCommand: reuse !== null });
+    reuseNotice = null;
+    const options = { json, env: transportEnv, socketOnly: true, onLine, timeoutMs, ...(warmContext ? { warmDriveContext: warmContext } : {}),
       agentReplies, ...(selected ? { finalFinishContext: selected, onFinalFinishRetired: () => { context = null; } } : {}) };
-    const inProcess = inProcessClient(env);
+    const inProcess = inProcessClient(transportEnv);
     // A child reads capability-bearing controls and stamped commands from its
     // private descriptor. Its process arguments contain no nonce, token or slot.
     const viaDescriptor = !inProcess && warmContext && ['admit', 'step', 'handback'].includes(warmContext.kind);
     const argv = browserClientArgv(paths.socketPath, { flags: json ? ['--json'] : [],
-      texts: viaDescriptor ? ['{}'] : commands.map(c => JSON.stringify(c)) });
-    const sent = inProcess ? runInProcess(argv, options) : run(process.execPath, argv, viaDescriptor ? { ...options, warmCommands: commands } : options);
-    if (warmContext?.kind !== 'register') return sent;
-    return sent.then(result => { if (result.driveStartTrimmed) registerWarm = true; return result; });
+      texts: viaDescriptor ? ['{}'] : routedCommands.map(c => JSON.stringify(c)) });
+    const sent = inProcess ? runInProcess(argv, options) : run(process.execPath, argv, viaDescriptor ? { ...options, warmCommands: routedCommands } : options);
+    const afterSend = async result => {
+      if (warmContext?.kind === 'register' && result.driveStartTrimmed) registerWarm = true;
+      if (!reuse || !result.preAdmissionRefused && (result.exit === 0 || result.reuseCallerCommandSent === true)) return result;
+      // The marker is emitted immediately before the first caller command is
+      // written. An unmarked transport failure only lost the reused owner;
+      // retrying the command on a fresh requested session is then safe.
+      clearSessionRoute({ env, label: requestedLabel });
+      const retryReuse = result.preAdmissionRefused
+        ? await acquireReusableSession({ label: requestedLabel, targetUrl: url, env, agent: `drive-${process.pid}` })
+        : null;
+      reuse = retryReuse;
+      reuseNotice = retryReuse?.notice ?? null;
+      selectedSession = retryReuse?.label ?? requestedLabel; paths = browserCliPaths({ label: selectedSession, env });
+      verifiedOwner = null; context = null; warmOwner = null; registerWarm = false;
+      const { ensureBrowserSession } = await import('./apc-browser-cli.mjs');
+      const ownerEnv = originalDriveEnvironment(env);
+      if (ownerEnv.APC_DRIVE_MODE_RESOLVED !== undefined) { delete ownerEnv.APC_DRIVE_MODE; delete ownerEnv.APC_DRIVE_MODE_RESOLVED; }
+      const ready = await browserSessionStatus(paths, { onVerified: record => { verifiedOwner = record; } });
+      if (ready.state === 'ready') await requireRequestedReplayMode(ready, paths, env);
+      else await ensureBrowserSession(paths, { env: ownerEnv, onVerified: record => { verifiedOwner = record; } });
+      context = verifiedOwner?.finalFinishProtocol === 1 && finalFinishRun
+        ? finalFinishNativeContext({ protocol: 1, ...finalFinishRun, owner: { id: verifiedOwner.id, generation: verifiedOwner.generation, pid: verifiedOwner.pid } }) : null;
+      warmOwner = warmDriveRun && verifiedOwner?.warmRouteProtocol === 2
+        ? { id: verifiedOwner.id, generation: verifiedOwner.generation, pid: verifiedOwner.pid } : null;
+      registerWarm = Boolean(warmOwner);
+      return transport(commands, { json, timeoutMs, agentReplies, finalFinishContinuation, warmRouteKind, warmEligible }, { onLine });
+    };
+    return sent.then(afterSend);
   };
   // ADAPTIVEROUTE0104: what the verified owner's registry says of its mode for an undeclared caller (modeSourceProtocol 1:
   // its environment's default, or none). An older owner says nothing: null.

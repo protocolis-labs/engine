@@ -98,7 +98,7 @@ When an offer is returned, it is not an arrival (`opened:false`). Its `next` com
 
 ## navigate and describe
 
-`navigate {url, task?, budget?, today?, then?<!-- apc-feature:replay -->, record?<!-- /apc-feature:replay -->}` → `{ok, page:{url}, task?, loading?, stalled?, walled?, blocked?, lifts?}`. <!-- apc-feature:replay -->`record:true` requests a fresh recorded episode in `on-request` or `always` mode, arms the `recorded`/`notRecorded` receipt, and holds finish for the seal (up to one second); it cannot enable recording in `off` mode. <!-- /apc-feature:replay -->Returns once the document
+`navigate {url, task?, budget?, today?, then?<!-- apc-feature:replay -->, record?<!-- /apc-feature:replay -->, login?}` → `{ok, page:{url}, task?, loading?, stalled?, walled?, blocked?, lifts?}`. <!-- apc-feature:replay -->`record:true` requests a fresh recorded episode in `on-request` or `always` mode, arms the `recorded`/`notRecorded` receipt, and holds finish for the seal (up to one second); it cannot enable recording in `off` mode. <!-- /apc-feature:replay -->Returns once the document
 is in and its load event has come — waited for up to 8 s: a page whose slow parts (an advertisement,
 a stalled picture) hold its load back is answered usable, with `loading: true`; an application may
 still be painting. A document still unparsed 15 s after it arrived (its own script or style that the
@@ -1152,6 +1152,10 @@ proof that it is visible in a screenshot: finish performs the scrolling and visi
   renewed evidence of non-acceptance or service-guaranteed idempotency for the identical request, and current
   authorization. A new task, different control or owner restart is not evidence. `taskReport.writeInputs` counts
   observed inputs by delivery; legacy `sent` also covers uncertainty.
+  `activated:false, reason:"form_changed", notPressed:true` is not an unknown: APC compared the form with what was filled
+  before the press, found a box changed (`changedBox {field, now: rewritten | emptied | replaced | marked_invalid | unticked | ticked}`) and
+  left the press out. Look at the form, fill that box with what it should hold (a box the page rewrites, such as a ZIP
+  with its town: exactly what it shows), then press; nothing is held back.
   The same mark and hold follow a control of any name that was seen to post a form the page then showed nothing for,
   and a control named for a purchase (Complete purchase, Donate, Subscribe, Order now) whose page was seen to send a
   request of its own that the service did not refuse, with nothing shown by the control. A request the page sends
@@ -1915,7 +1919,7 @@ refused (`broker_address_field_invalid`), and nothing is made.
 
 Start with `{"op":"sessions"}`. Match the **origin** and the intended account, not a title. An answering session reports `claimState` (`available`, `claimed`, `busy`, or `unknown`), its holder and remaining idle time when claimed. This is a snapshot, not permission. On the chosen label use `{"op":"claim","agent":"research","expect":{"id":"…","generation":1}}` with the actual session identity. Only `ok:true` and the returned `lease` give you the turn. Include `lease` on your work and on `{"op":"release","lease":"…"}`. Never reuse an expired token. If busy, held or unverified, do not take over.
 
-The person chooses **Release idle agent claims after** under Session defaults (1–60 minutes, default 5). `ttlMs` can request a shorter session claim. Work in progress is protected; the next idle interval starts on completion. Passive status and discovery are not work. Expiration releases control, not the browser or its cookies. Browser close timers are separate.
+The person chooses **Release idle agent claims after** under Session defaults (1–60 minutes, default 5), and **Use an open session that is free** (on by default). When a navigate has no running session at its requested label, APC passively finds one free session on the same HTTPS registered domain (or exact origin), claims it atomically, retires its old task, and sends the navigate there. A session is not free while held, busy, queued, recently used, or waiting on a person, transfer, verification, unresolved write or recording. If more than one matching session exists, APC prefers the one known signed in; known different accounts refuse, and otherwise the most recently used one wins. `"fresh":true` on a navigate disables reuse. A session whose own setting is off is not lent either. The first reply says which session was used. `ttlMs` can request a shorter session claim. Work in progress is protected; the next idle interval starts on completion. Passive status and discovery are not work. Expiration releases control, not the browser or its cookies. Browser close timers are separate.
 
 ## identityTab
 

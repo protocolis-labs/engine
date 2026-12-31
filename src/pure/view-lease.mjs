@@ -108,6 +108,7 @@ export function createViewLease({ now = 0 } = {}) {
     status() { return state === 'control' ? { personInControl: true, since } : { personInControl: false }; },
     // The agent's first reply after he gave the page back says so, once.
     takePersonActed() { const acted = personActed; personActed = false; return acted; },
+    get personHadPage() { return personActed; },
     // What the view draws. `warn` is the caller's last tick answer.
     view(origin, { warn = false } = {}) {
       if (state === 'watching') return { state, bar: VIEW_BAR.watching(origin), border: 'glow', takeControl: true,

@@ -232,6 +232,72 @@ export function readAccountOrderState(options = {}) {
   try { const { order, state } = readAccountOrderFile(options); return { order, state }; }
   catch { return { order: EMPTY_ACCOUNT_ORDER, state: 'unreadable' }; }
 }
+
+// The order of the three sign-in providers, beside settings, never inside them. Missing, damaged, a wrong schema, an
+// unknown key, a duplicate or a rank that is not a list of strings is no rank: reading never throws and never writes.
+// A name this engine does not know is skipped and the rest kept. A provider the file does not name follows the named ones.
+export const PROVIDER_RANK_SCHEMA = 'apc-sign-in-providers.v1';
+const PROVIDER_RANK_NAMES = Object.freeze([...OAUTH_DEFAULT_PROVIDERS]);
+export function apcProviderRankPath(options = {}) {
+  return `${resolveFilePath(options)}.sign-in-providers.json`;
+}
+function readProviderRankFile(options) {
+  if (isHosted()) return { text: null, rank: null, state: 'hosted' };
+  let text;
+  try { text = readFileSync(apcProviderRankPath(options), 'utf8'); }
+  catch (error) { return { text: null, rank: null, state: error?.code === 'ENOENT' ? 'none' : 'unreadable' }; }
+  let parsed;
+  try { parsed = JSON.parse(text); } catch { return { text, rank: null, state: 'damaged' }; }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || parsed.schema !== PROVIDER_RANK_SCHEMA) return { text, rank: null, state: 'damaged' };
+  if (Object.keys(parsed).some(key => key !== 'schema' && key !== 'rank') || !Array.isArray(parsed.rank)) return { text, rank: null, state: 'damaged' };
+  if (parsed.rank.some(item => typeof item !== 'string')) return { text, rank: null, state: 'damaged' };
+  const known = new Set(PROVIDER_RANK_NAMES);
+  const rank = parsed.rank.filter(item => known.has(item));
+  if (new Set(rank).size !== rank.length) return { text, rank: null, state: 'damaged' };
+  return { text, rank, state: 'ok' };
+}
+/** The stored rank, or null when there is none. Never throws, never writes. */
+export function readProviderRank(options = {}) {
+  try { return readProviderRankFile(options).rank; } catch { return null; }
+}
+function shownProviderRank(stored) {
+  const named = Array.isArray(stored) ? stored.filter(item => PROVIDER_RANK_NAMES.includes(item)) : [];
+  return [...named, ...PROVIDER_RANK_NAMES.filter(item => !named.includes(item))];
+}
+/**
+ * One move of a known provider: before another, after another, or to the top or the end. The first move writes the
+ * whole list this engine knows. Two moves under the settings lock each see the file as it is. Returns that full rank.
+ */
+export function moveProviderRank({ provider, before, after, to } = {}, options = {}) {
+  if (!PROVIDER_RANK_NAMES.includes(provider)) throw invalid(`unknown sign-in provider: ${brief(provider)}`);
+  const place = [before, after, to].filter(value => value !== undefined);
+  if (place.length !== 1 || (to !== undefined && !['top', 'end'].includes(to))) throw invalid('a provider moves before another, after another, or to the top or the end');
+  if (before !== undefined && !PROVIDER_RANK_NAMES.includes(before)) throw invalid('before must name a sign-in provider');
+  if (after !== undefined && !PROVIDER_RANK_NAMES.includes(after)) throw invalid('after must name a sign-in provider');
+  if ((before !== undefined && before === provider) || (after !== undefined && after === provider)) throw invalid('a provider cannot move relative to itself');
+  let stored = null;
+  updateApcSettings(current => {
+    const found = readProviderRankFile(options);
+    const list = shownProviderRank(found.rank).filter(item => item !== provider);
+    let index;
+    if (to === 'top') index = 0;
+    else if (to === 'end') index = list.length;
+    else if (before !== undefined) {
+      index = list.indexOf(before);
+      if (index < 0) throw invalid('the provider to move before is not in this order');
+    } else {
+      const at = list.indexOf(after);
+      if (at < 0) throw invalid('the provider to move after is not in this order');
+      index = at + 1;
+    }
+    list.splice(index, 0, provider);
+    stored = list;
+    const text = `${JSON.stringify({ schema: PROVIDER_RANK_SCHEMA, rank: list }, null, 2)}\n`;
+    if (text !== found.text) writeStateAtomic(apcProviderRankPath(options), text, { mode: 0o600 });
+    return current;
+  }, { ...options, [ACCOUNT_ORDER_KEEP_SETTINGS]: true });
+  return stored;
+}
 // Called under the settings lock with the settings before and after a change. Choosing a default anywhere puts it on top
 // (6.6, 6.4 for an agent); clearing it keeps the order (6.5). Answers the write to make, or null.
 function planAccountOrderWrite(current, next, options) {
@@ -658,7 +724,7 @@ export function setEngineSettings(patch, options = {}) {
       }
       continue; // TIGHTEN20 A: validated before writing.
     }
-    if (key === 'closeAfterMs' || key === 'claimIdleMs') continue; // validated before writing
+    if (key === 'closeAfterMs' || key === 'claimIdleMs' || key === 'useOpenSession') continue; // validated before writing
     if (key === 'sites') continue; // TIGHTEN20 B: validated before writing.
     if (key === 'accountLane') continue; // ACCTEVAL: validated before writing (eval on|off).
     if (key === 'presentation' || key === 'verification') continue; // UF24 LEAN: validated before writing (on|off).

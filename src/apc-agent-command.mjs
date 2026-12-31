@@ -27,7 +27,7 @@ const page = 'action, identityId?, provider?, accountId?, account?, siteOrigin?,
 
 export const AGENT_OP_PARAMETERS = Object.freeze({
   settings: 'set?, site?, idle?, closeAfter?, remove?, forgetAccount?', session: 'closeIn?, closeAt?, idle?',
-  taskContract: 'contract, claims?', hello: 'replayCapable?', ping: '', sessions: '', status: '', compact: 'status?', close: '', taskReport: '',
+  taskContract: 'contract, claims?', hello: 'replayCapable?', ping: 'whose?', sessions: '', status: '', compact: 'status?', close: '', taskReport: '',
   // ENTRYHINTS1112: a site's map for a task (its entry pages and subdomains); needs no page.
   siteMap: 'site, for?, waitMs?',
   // Explicitly run one person-installed mapped-site operation without a browser.
@@ -35,7 +35,7 @@ export const AGENT_OP_PARAMETERS = Object.freeze({
   // POPUP0104: close one kept pop-up by its id ("w1"); the working page returns to the page that opened it.
   closePopup: 'popup, identityId?',
   recipe: 'id?, requestId?, slots?, from?, lookFirst?, run?, complete?, allow?', replay: 'id?, slots?, from?, lookFirst?, allow?',
-  claim: 'agent?, ttlMs?', release: '',
+  claim: 'agent?, ttlMs?', release: '', reuse: 'lease?, check?, agent?',
   firefoxRead: 'url, timeoutMs?', profile: 'origin?', challengeTools: '', challengeResolve: 'gateBudgetMs?',
   brokerAttach: 'path, keyFile?, passphrase?, create?', brokerUnlock: 'passphrase?, create?',
   clearCookies: 'domainContains?',
@@ -76,7 +76,7 @@ export const AGENT_OP_PARAMETERS = Object.freeze({
   identityTab: 'identityId, action, url?, tabId?, label?, value?, phrase?, group?, checked?, limit?, timeoutMs?, pick?, key?, within?, text?, query?, full?, ms?, gone?',
   identityNavigate: `${account}, url, timeoutMs?, wallPatienceMs?, then?`,
   identityClose: `${account}, timeoutMs?`, identityForget: `${account}, timeoutMs?, device?`, identityPin: `${account}, idle?`, identityShutdown: '',
-  navigate: 'url?, back?, forward?, record?, task?, taskBy?, budget?, today?, then?, identityId?', observe: 'gateBudgetMs?', read: 'limit?, frame?, show?, identityId?',
+  navigate: 'url?, back?, forward?, record?, task?, taskBy?, budget?, today?, then?, identityId?, login?', observe: 'gateBudgetMs?', read: 'limit?, frame?, show?, identityId?',
   dismissConsent: 'then?, identityId?', settle: 'ms?, then?, identityId?',
   dispatch: 'dispatchClass, values?, activate?, fillEmptyOnly?, forceFills?, transferSession?',
   localStorage: 'keyContains?',
@@ -175,7 +175,7 @@ const LANE_EQUALS = Object.freeze({
 // The ops that touch no page (the owner's own: owner.mjs takes this set).
 // Every other op acts on or reads the page, and a dialog the page opens
 // while it runs is answered as its `dialog` asks.
-export const AGENT_PAGE_FREE_OPS = Object.freeze(new Set(['settings', 'session', 'taskContract', 'hello', 'recipe', 'replay', 'ping', 'taskReport', 'help', 'sessions', 'claim', 'release', 'status', 'compact', 'journal', 'siteMap', 'site',
+export const AGENT_PAGE_FREE_OPS = Object.freeze(new Set(['settings', 'session', 'taskContract', 'hello', 'recipe', 'replay', 'ping', 'taskReport', 'help', 'sessions', 'claim', 'release', 'reuse', 'status', 'compact', 'journal', 'siteMap', 'site',
   'brokerTransferOpen', 'brokerTransferClose', 'brokerTransferRelease', 'brokerTransferComplete', 'brokerPrivateStore',
   'profile', 'challengeTools', 'artifacts', 'firefoxRead', 'close', 'brokerAttach', 'brokerUnlock',
   'brokerSignup', 'brokerCompleteSignup', 'brokerRemoveEntry', 'brokerUpdateEntry', 'brokerUpdateField',

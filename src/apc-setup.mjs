@@ -82,7 +82,7 @@ export function atOrAbovePinMajor(version, pinned) {
   const major = value => Number(`${value ?? ''}`.split('.')[0]);
   return typeof version === 'string' && Number.isSafeInteger(major(version)) && major(version) >= major(pinned);
 }
-export function chromeVersion(d, executable) {
+export function chromeVersion(d, executable, { timeoutMs = 5_000 } = {}) {
   if (!executable || !d.fs.existsSync(executable)) return null;
   if (d.platform === 'win32') {
     try {
@@ -91,7 +91,15 @@ export function chromeVersion(d, executable) {
     } catch { return null; }
   }
   return readChromeExecutableVersion(executable, { platform: d.platform,
-    readFile: d.fs.readFileSync.bind(d.fs), readDirectory: d.fs.readdirSync.bind(d.fs), run: d.exec });
+    readFile: d.fs.readFileSync.bind(d.fs), readDirectory: d.fs.readdirSync.bind(d.fs), run: d.exec, timeoutMs });
+}
+// Linux: the system libraries Chrome needs. A missing one is said as such, with the command that brings them.
+function chromeLibraries(d, executable) {
+  if (d.platform !== 'linux') return;
+  let output;
+  try { output = String(d.exec('ldd', [executable], { encoding: 'utf8', timeout: 5000 })); }
+  catch { throw Error('Check Linux libraries, then run npx playwright install-deps chromium.'); }
+  if (/not found/.test(output)) throw Error('Missing Linux libraries: run npx playwright install-deps chromium.');
 }
 export function resolveChrome(d) {
   const target = chromeTarget(d.platform, d.arch);
@@ -746,16 +754,14 @@ export async function setupApc(options) {
       await extract(d, d.join(chromeStage, 'chrome.zip'), chromeTree, chromeStage);
       const executable = resolvePinnedChromeExecutable({ root: chromeTree, platform: d.platform,
         arch: target.split('-')[1], exists: d.fs.existsSync.bind(d.fs) });
-      const version = chromeVersion(d, executable);
-      if (version !== d.manifest.chrome.version) throw Error('Downloaded Chrome version differs from the release pin.');
+      // Its libraries first: without them it cannot say its version, and that is not a wrong version.
+      chromeLibraries(d, executable);
+      const version = chromeVersion(d, executable, { timeoutMs: 30_000 });
+      if (version === null) throw Error('The downloaded Chrome did not start to say its version within 30 seconds. Run apc setup again; if it stays, start it by hand with --version to see why.');
+      if (version !== d.manifest.chrome.version) throw Error(`Downloaded Chrome is version ${version}, not the release's ${d.manifest.chrome.version}.`);
       chrome = { executable, version, source: 'pinned' };
     }
-    if (d.platform === 'linux' && chrome) {
-      let output;
-      try { output = String(d.exec('ldd', [chrome.executable], { encoding: 'utf8', timeout: 5000 })); }
-      catch { throw Error('Check Linux libraries, then run npx playwright install-deps chromium.'); }
-      if (/not found/.test(output)) throw Error('Missing Linux libraries: run npx playwright install-deps chromium.');
-    }
+    if (chrome) chromeLibraries(d, chrome.executable);
     let camTree;
     if (camStage) {
       camTree = d.join(camStage, 'extracted');

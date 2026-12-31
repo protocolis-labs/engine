@@ -15,7 +15,7 @@ import {
 import { identityKernelRequest, readIdentityKernelStatus } from './apc-identity-kernel.mjs';
 import { chooseSiteAccount } from './apc-account-choice.mjs';
 import { assertBrokerEntrySite, brokerReferenceEntry, brokerSite, sameBrokerSite } from './apc-broker-site.mjs';
-import { listExplicitSiteAccounts, loadApcSettings, normalizeSiteOrigin, readAccountOrder, rememberSiteAccount, replaceAccountInOrder } from './apc-settings.mjs';
+import { listExplicitSiteAccounts, loadApcSettings, normalizeSiteOrigin, readAccountOrder, readProviderRank, rememberSiteAccount, replaceAccountInOrder } from './apc-settings.mjs';
 import { providerLoginOrigins } from './pure/sign-in-accounts.mjs';
 import { OAUTH_DEFAULT_PROVIDERS, oauthPreference } from './pure/apc-settings-schema.mjs';
 import { effectiveOrder, orderTopWords } from './pure/account-order.mjs';
@@ -1123,8 +1123,9 @@ export function createIdentityBrokerBridge({ getVault, confirmTransfer, sharedFi
       const settings = loadApcSettings(settingsOptions);
       // ACCOUNTORDER: the person's stored order rides with the default and mode (absent when none: offers as before).
       const order = readAccountOrder(settingsOptions);
-      return Object.fromEntries(OAUTH_DEFAULT_PROVIDERS.map(provider => [provider,
-        order[provider].length ? { ...oauthPreference(settings, provider), order: [...order[provider]] } : oauthPreference(settings, provider)]));
+      return { ...Object.fromEntries(OAUTH_DEFAULT_PROVIDERS.map(provider => [provider,
+        order[provider].length ? { ...oauthPreference(settings, provider), order: [...order[provider]] } : oauthPreference(settings, provider)])),
+        providerRank: readProviderRank(settingsOptions) };
     } };
   }
 

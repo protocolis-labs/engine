@@ -99,7 +99,9 @@ export async function browserSessionStatus(paths, { onVerified } = {}, closeWait
   }
   // (A caller waiting on a busy owner gives its probe longer: { probeMs }.)
   const probeMs = Number.isSafeInteger(arguments[1]?.probeMs) && arguments[1].probeMs > 0 ? arguments[1].probeMs : 1500;
-  let result = await probe(record.socketPath, probeMs);
+  // `whose`: asked by a caller that looks for a session to go on in; only then does the owner look whose login it is.
+  const ask = arguments[1]?.whose === true ? { op: 'ping', whose: true } : { op: 'ping' };
+  let result = await probe(record.socketPath, probeMs, ask);
   // An owner gone while its supervisor runs is being replaced (restarting);
   // one alive that did not answer in time under a supervisor that runs is one
   // the supervisor keeps, or replaces once it is hung (busy): both are waited
@@ -110,7 +112,7 @@ export async function browserSessionStatus(paths, { onVerified } = {}, closeWait
     // progress) and is gone when its pid is read is probed once more. Something answering now is a newer owner not yet
     // named (between owners, no identity); nothing answering is read as stopped (the record's owner cannot answer).
     if (result.state === 'unreachable' && !ownerAlive) {
-      result = await probe(record.socketPath, probeMs);
+      result = await probe(record.socketPath, probeMs, ask);
       if (result.state === 'answered') return { label: paths.label, state: 'restarting' };
       if (result.state === 'unreachable') result = { state: 'stopped' };
     }
@@ -155,9 +157,10 @@ export async function browserSessionStatus(paths, { onVerified } = {}, closeWait
   if (reply.closing === true) return { label: paths.label, state: 'restarting' };
   await onVerified?.(record);
   return { label: paths.label, state: 'ready', session: reply.session,
-    holder: reply.holder ?? null, queueDepth: reply.queueDepth ?? null,
+    holder: reply.holder ?? null, queueDepth: reply.queueDepth ?? null, busyMs: Number.isFinite(reply.busyMs) ? reply.busyMs : null,
     ...(reply.page ? { page: reply.page } : {}), ...(reply.idle ? { idle: reply.idle } : {}),
     ...(reply.lane ? { lane: reply.lane } : {}),
+    ...(reply.reuse && typeof reply.reuse === 'object' ? { reuse: reply.reuse } : {}),
     browser: reply.chrome ?? null, relay: relayStatus(record),
     // CARDPOPUP1017: that a host started this session to ask its own person about saved cards, and its secret's name.
     ...(reply.cardApproval?.by === 'host' ? { cardApproval: { by: 'host', ...(typeof reply.cardApproval.key === 'string' && /^[a-f0-9]{64}$/u.test(reply.cardApproval.key) ? { key: reply.cardApproval.key } : {}) } } : {}),
@@ -168,7 +171,7 @@ export const validReplayStatus = value => value && APC_REPLAY_MODES.includes(val
   && ['env', 'settings', 'default'].includes(value.source);
 
 /** Passive bounded registry probes for the settings panel; never starts owners. */
-export async function runningBrowserSessions({ env = process.env, includeUnresponsive = false, concurrency = 4 } = {}) {
+export async function runningBrowserSessions({ env = process.env, includeUnresponsive = false, concurrency = 4, probeMs = 1500, whose = false } = {}) {
   const paths = browserCliPaths({ env });
   let labels = [];
   try { labels = readdirSync(paths.sessionsRoot).filter(name => name.endsWith('.session.json'))
@@ -177,7 +180,7 @@ export async function runningBrowserSessions({ env = process.env, includeUnrespo
   const rows = [];
   let next = 0;
   await Promise.all(Array.from({ length: Math.min(4, Math.max(1, concurrency), labels.length) }, async () => {
-    while (next < labels.length) { const label = labels[next++]; rows.push(await browserSessionStatus(browserCliPaths({ label, env }))); }
+    while (next < labels.length) { const label = labels[next++]; rows.push(await browserSessionStatus(browserCliPaths({ label, env }), { probeMs, whose })); }
   }));
   return rows.filter(row => row.state === 'ready' || includeUnresponsive &&
     (['busy', 'restarting'].includes(row.state) || (row.ownerAlive && !isNonLeaderThread(row.session?.pid))))

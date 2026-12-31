@@ -4,7 +4,8 @@
 import { identityIdForAccount } from './apc-broker-identities.mjs';
 import { OAUTH_DEFAULT_PROVIDERS, oauthPreference } from './pure/apc-settings-schema.mjs';
 import { orderRows, orderTopWords, withLinkedAccountRanks, ORDER_GONE_LABEL, ORDER_TOP_WORDS, ORDER_UNSURE_LABEL } from './pure/account-order.mjs';
-import { forgetAccountsInOrder, loadApcSettings, readAccountOrderState } from './apc-settings.mjs';
+import { forgetAccountsInOrder, loadApcSettings, readAccountOrderState, readProviderRank } from './apc-settings.mjs';
+import { orderedProviders } from './pure/sign-in-accounts.mjs';
 import { maskAccountLabel } from './pure/sign-in-accounts.mjs';
 
 const PROVIDER_NAMES = Object.freeze({ google: 'Google', microsoft: 'Microsoft', github: 'GitHub' });
@@ -49,7 +50,9 @@ export function accountOrderView({ accounts = [], aliases = {}, placeholder = 'S
   try { settings = loadApcSettings(options); }
   catch (error) { return { available: false, reason: 'settings_unreadable', error: String(error?.message ?? error).slice(0, 160), providers: [] }; }
   const { order, state } = readAccountOrderState(options);
-  const providers = OAUTH_DEFAULT_PROVIDERS.map(provider => {
+  const rank = (() => { try { return options?.providerRank ?? readProviderRank(options); } catch { return null; } })();
+  const providerOrder = orderedProviders(OAUTH_DEFAULT_PROVIDERS, rank);
+  const providers = providerOrder.map(provider => {
     const { default: defaultId, mode } = oauthPreference(settings, provider);
     const listed = accounts.filter(row => row?.provider === provider && typeof row.identityId === 'string')
       .map(row => ({ identityId: row.identityId, label: maskAccountLabel(row.label || 'Saved account'),
@@ -70,5 +73,6 @@ export function accountOrderView({ accounts = [], aliases = {}, placeholder = 'S
       // A default the list cannot show (another vault's, or one no longer saved) is named, never drawn as an account.
       ...(defaultId !== null && !rows[0]?.shown ? { defaultNotShown: true } : {}), rows: withLinkedAccountRanks(rows) };
   });
-  return { available: true, file: state, providers };
+  return { available: true, file: state, providers,
+    providerRank: Array.isArray(rank) ? { control: true, rank: [...rank] } : { control: true, rank: null } };
 }

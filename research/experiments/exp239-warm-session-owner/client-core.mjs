@@ -127,6 +127,15 @@ export async function runClientBatch({ target, flags = {}, texts, env, io }) {
       return { asked: whole.limit, served: READ_LIMIT_MAX };
     })();
     const clampLine = clamp && `clamped=${JSON.stringify(clamp)} (by the client: read takes a limit of at most ${READ_LIMIT_MAX})`;
+    let reuseNotice = null;
+    try {
+      const parsedNotice = JSON.parse(env.APC_SESSION_REUSE_NOTICE ?? 'null');
+      if (parsedNotice && typeof parsedNotice.message === 'string') reuseNotice = { message: parsedNotice.message };
+      else if (parsedNotice && typeof parsedNotice.session === 'string' && parsedNotice.free === true) reuseNotice = { session: parsedNotice.session, free: true, ...(typeof parsedNotice.login === 'string' ? { login: parsedNotice.login } : {}), ...(parsedNotice.accountUnknown === true ? { accountUnknown: true } : {}) };
+    } catch { /* no reuse notice */ }
+    let reuseNoticePrinted = false;
+    let reuseCallerCommandSent = env.APC_SESSION_REUSE_COMMAND_MARKER === '1';
+    const REUSE_COMMAND_MARKER = 'APC_REUSE_CALLER_COMMAND_SENT';
     // A copy; `commands` is never mutated.
     let sent = clamp ? [{ op: 'read', limit: clamp.served }] : commands;
     // In text modes the provenance is the first stdout line, whatever follows (the
@@ -141,7 +150,7 @@ export async function runClientBatch({ target, flags = {}, texts, env, io }) {
       ? await import('../../../src/apc-recipe-replay.mjs') : {};
 
     const sessionsRoot = env.EXP239_SESSIONS_ROOT
-      ?? path.join(engineHome({ env }), 'warm-sessions');
+      ?? path.join(engineHome(), 'warm-sessions');
     // The label's record, when a label was given (else found by its socket below).
     let labelRecordPath = null;
     const socketPath = (() => {
@@ -446,6 +455,10 @@ export async function runClientBatch({ target, flags = {}, texts, env, io }) {
             }
             if (!checkFinalFinishOwner()) { clean(); connection.destroy(); fail(finalFinishLost()); return; }
             if (ownerChangeExpired()) { clean(); connection.destroy(); fail(finalFinishLost()); return; }
+            if (reuseCallerCommandSent && command?.op !== 'hello') {
+              stderr.write(`${REUSE_COMMAND_MARKER}\n`);
+              reuseCallerCommandSent = false;
+            }
             sent = true;
             wrote = true;
             if (retryTimer !== null && !resent) armTimer();
@@ -659,7 +672,7 @@ export async function runClientBatch({ target, flags = {}, texts, env, io }) {
             let operation = command;
             if (driveNavigate && index === driveStartPrefix) operation = { ...operation, taskBy: mode === 'ultrafast' ? 'drive-run' : 'drive' };
             // B3 (prototype): the Standard start's own extra look (no navigate in its batch, a route-capable owner) keeps its links.
-            if (index === firstDriveLook && mode === 'standard' && (driveNavigate || !warmContext)) {
+                if (index === firstDriveLook && mode === 'standard' && (driveNavigate || !warmContext)) {
               const { links: ignoredLinks, ...look } = operation;
               return look;
             }
@@ -998,13 +1011,17 @@ export async function runClientBatch({ target, flags = {}, texts, env, io }) {
       const answer = op === 'hello' && reply.answer?.ok === true
         ? { ...reply.answer, ...configuredProxyStatus(settingsOptions) } : reply.answer;
       const { ms } = reply;
+      if (answer?.code === 'lease_expired' && answer?.acted !== true) stderr.write('APC_REUSE_PRE_ADMISSION_REFUSED\\n');
       if (asJson) {
         const record = typeof answer === 'object' && answer !== null;
         if (!record) clampAside();
-        stdout.write(`${JSON.stringify(!record ? answer : clamp ? { _client: { clamped: clamp, ms }, ...answer } : { ...answer, _client: { ms } })}\n`);
+        const notice = reuseNotice && !reuseNoticePrinted ? { reusedSession: reuseNotice } : {};
+        stdout.write(`${JSON.stringify(!record ? answer : clamp ? { _client: { clamped: clamp, ms, ...notice }, ...answer } : { ...answer, _client: { ms, ...notice } })}\n`);
       } else {
+        if (reuseNotice && !reuseNoticePrinted) stdout.write(`${reuseNotice.message ?? `Using session ${reuseNotice.session}${reuseNotice.login ? `, signed in with your login '${reuseNotice.login}'` : reuseNotice.accountUnknown ? ', account not known' : ''}; it was free.`}\n`);
         stdout.write(`${prefix}${renderAnswer(op, answer, { verbose })}${verbose ? `\n(${ms} ms)` : ''}\n`);
       }
+      if (reuseNotice && !reuseNoticePrinted) reuseNoticePrinted = true;
       if (warmContext) {
         const part = reply.lookPart;
         const candidate = heldWarmCandidate && answer?.ok === true && part?.lookPart === 'read'
@@ -1034,7 +1051,8 @@ export async function runClientBatch({ target, flags = {}, texts, env, io }) {
       const stem = path.join(framesDir, String(index).padStart(2, '0'));
       try {
         // The picture of the page the command acted on: an account-lane command's route goes with it (never the default page).
-        const route = typeof command?.identityId === 'string' ? { identityId: command.identityId } : {};
+        const route = { ...(typeof command?.identityId === 'string' ? { identityId: command.identityId } : {}),
+          ...(typeof command?.lease === 'string' ? { lease: command.lease } : {}) };
         const shot = await askCommand({ op: 'screenshot', path: `${stem}.png`, ...route }, { counted: false });
         const url = typeof answer?.page?.url === 'string' ? answer.page.url : typeof answer?.url === 'string' ? answer.url : null;
         writeFileSync(`${stem}.json`, JSON.stringify({ index, op: command.op, url, ok: shot?.answer?.ok === true,
@@ -1176,7 +1194,7 @@ export async function runClientBatch({ target, flags = {}, texts, env, io }) {
         // A landing still under way is waited out first (the owner's settle, not
         // a step of the agent's): a step is placed only on the page that arrived.
         if (placed && landing.pending) {
-          const settled = (await askCommand({ op: 'settle', ms: 5_000 }, { counted: false }).catch(() => null))?.answer;
+          const settled = (await askCommand({ op: 'settle', ms: 5_000, ...routeOf(command) }, { counted: false }).catch(() => null))?.answer;
           if (settled?._landedSite === 'other') landing.crossed = true;
           landing.pending = settled?._landed === 'pending';
           placed = settled?.ok === true && !landing.pending && !landing.crossed;

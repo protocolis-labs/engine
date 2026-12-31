@@ -104,6 +104,8 @@ export function createViewControl({ now = Date.now, setTimer = setTimeout, clear
     holdsSession() { return live() && lease.holdsSession(); },
     // Ruling 182: what the session's status adds: whether a person is in control and since when. Nothing with no view.
     status() { return live() ? lease.status() : null; },
+    // Whether he has had the page since the agent's last operation, without taking it off the record.
+    personHadPage() { return acted || lease?.personHadPage === true; },
     // Once, on the agent's first operation after he had the page.
     takePersonActed() {
       const had = acted || (lease !== null && lease.takePersonActed());

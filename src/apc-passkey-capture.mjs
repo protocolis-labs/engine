@@ -156,11 +156,13 @@ export function createPasskeyCapture({ clock = Date.now } = {}) {
       .catch(error => ({ ok: false, code: `${error?.code ?? 'error'}`, error: `${error?.message ?? ''}`.slice(0, 200) }));
     const result = await within(work, left());
     if (result === TIMEOUT) {
+      // A try that ran out of time was never armed and is dropped below: it does not use up the session's one attempt.
+      attempts.delete(attemptKey);
       abandoned = true;
       // (a transfer the gate parked for this attempt after the reply stopped waiting is named to nobody: it is dropped)
       void work.then(late => { if (typeof late?.transferSession === 'string' && typeof late.transferId === 'string') { try { void cancel(late.transferSession); } catch { /* gone */ } } });
       return fields({ status: 'not_armed', reason: 'time',
-        said: 'the passkey did not arm within this reply\'s time, and will not arm later: brokerPasskey {"action":"register"} tries again' });
+        said: 'the passkey did not arm within this reply\'s time and this try is dropped: the next reply on this page tries again (or brokerPasskey {"action":"register"})' });
     }
     if (result?.ok === true && result.armed === 'register') return fields({ status: 'armed', entryId: entry.id,
       next: result.next ?? 'press the page\'s own button that adds a passkey', ...(Number.isSafeInteger(result.expiresInMs) ? { expiresInMs: result.expiresInMs } : {}) });

@@ -22,7 +22,7 @@ import {
   identityIdForAccount,
   providerForOrigin,
 } from './apc-broker-identities.mjs';
-import { classifySignInReply, seenSignInControls } from './pure/sign-in-accounts.mjs';
+import { classifySignInReply, orderedProviders, seenSignInControls } from './pure/sign-in-accounts.mjs';
 import { nextActionForStep, nextTextOf } from './pure/signin-step.mjs';
 import { sameBrokerSite } from './apc-broker-site.mjs';
 import { PERSONAL_ENTRY_TYPES } from './apc-broker-personal.mjs';
@@ -191,6 +191,7 @@ export function planProviderAccountSignIn({
   kernelStatus = null,
   rememberedAccounts = {},
   preferences = {},
+  providerRank = null,
   relyingOrigin = null,
   hasLocalSiteLogin = false,
   hasPasswordForm = true,
@@ -204,7 +205,7 @@ export function planProviderAccountSignIn({
   }
 
   const siteBinding = settings?.siteBinding === true;
-  const providers = context.providers;
+  const providers = orderedProviders(context.providers, providerRank);
   const entries = vault.list().entries;
   const statusRows = Array.isArray(kernelStatus?.identities) ? kernelStatus.identities : [];
   const statusById = new Map(statusRows.map(r => [r.id ?? r.identityId, r]));
@@ -493,10 +494,23 @@ export function planProviderAccountSignIn({
   // (b) Person's configured default account for an offered provider (Row 6 case 2 & Verifier fault #4).
   // Plan A2: automatic default selection is permitted ONLY when `mode === 'use'`. When `mode === 'ask'` (even on an
   // OAuth-only relying page or a provider's own page!), ask the person by returning a choice reply leading with the default.
-  for (const p of candidateProviders) {
+  // With an order of providers stored, one set to "use" goes before a higher one set to "ask": the order decides between
+  // those that may go ahead and never makes a person be asked where they were not before.
+  const decided = Array.isArray(providerRank)
+    ? [...candidateProviders.filter(p => preferences?.[p]?.mode === 'use'), ...candidateProviders.filter(p => preferences?.[p]?.mode !== 'use')]
+    : candidateProviders;
+  // The site remembers an account of a provider it offers, and that account could not be used above: another provider's
+  // default could make a second account there, so the person is asked.
+  const rememberedHere = Boolean(command.provider) ? null
+    : candidateProviders.find(p => typeof rememberedAccounts?.[p] === 'string' && rememberedAccounts[p]) ?? null;
+  for (const p of decided) {
     const pref = preferences?.[p];
     const defId = typeof pref?.default === 'string' ? pref.default : null;
     if (!defId) continue;
+    if (rememberedHere !== null && p !== rememberedHere && pref.mode === 'use' && (findProfileByIdentityId(defId) || findVaultLoginByIdentityOrEntryId(p, defId))) {
+      return formatChoiceRefusal(candidateProviders,
+        `This site remembers a ${rememberedHere} account that is not available now; ask the person before signing in with ${p} instead.`);
+    }
     const prof = findProfileByIdentityId(defId);
     const vl = prof ? null : findVaultLoginByIdentityOrEntryId(p, defId);
     if (!prof && !vl) continue;

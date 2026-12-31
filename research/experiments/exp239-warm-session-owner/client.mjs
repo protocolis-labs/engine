@@ -159,6 +159,15 @@ const clamp = (() => {
   return { asked: whole.limit, served: READ_LIMIT_MAX };
 })();
 const clampLine = clamp && `clamped=${JSON.stringify(clamp)} (by the client: read takes a limit of at most ${READ_LIMIT_MAX})`;
+let reuseNotice = null;
+try {
+  const parsedNotice = JSON.parse(process.env.APC_SESSION_REUSE_NOTICE ?? 'null');
+  if (parsedNotice && typeof parsedNotice.message === 'string') reuseNotice = { message: parsedNotice.message };
+  else if (parsedNotice && typeof parsedNotice.session === 'string' && parsedNotice.free === true) reuseNotice = { session: parsedNotice.session, free: true, ...(typeof parsedNotice.login === 'string' ? { login: parsedNotice.login } : {}), ...(parsedNotice.accountUnknown === true ? { accountUnknown: true } : {}) };
+} catch { /* no reuse notice */ }
+let reuseNoticePrinted = false;
+let reuseCallerCommandSent = process.env.APC_SESSION_REUSE_COMMAND_MARKER === '1';
+const REUSE_COMMAND_MARKER = 'APC_REUSE_CALLER_COMMAND_SENT';
 // A copy; `commands` is never mutated.
 let sent = clamp ? [{ op: 'read', limit: clamp.served }] : commands;
 // In text modes the provenance is the first stdout line, whatever follows (the
@@ -462,6 +471,10 @@ function ask(command, boundMs = timeoutMs ?? clientTimeoutMs(asRun(command), lim
         }
         if (!checkFinalFinishOwner()) { clean(); connection.destroy(); fail(finalFinishLost()); return; }
         if (ownerChangeExpired()) { clean(); connection.destroy(); fail(finalFinishLost()); return; }
+        if (reuseCallerCommandSent && command?.op !== 'hello') {
+          process.stderr.write(`${REUSE_COMMAND_MARKER}\n`);
+          reuseCallerCommandSent = false;
+        }
         sent = true;
         wrote = true;
         if (retryTimer !== null && !resent) armTimer();
@@ -1003,13 +1016,17 @@ const printAnswer = (op, reply, prefix) => {
   const answer = op === 'hello' && reply.answer?.ok === true
     ? { ...reply.answer, ...configuredProxyStatus() } : reply.answer;
   const { ms } = reply;
+  if (answer?.code === 'lease_expired' && answer?.acted !== true) process.stderr.write('APC_REUSE_PRE_ADMISSION_REFUSED\\n');
   if (asJson) {
     const record = typeof answer === 'object' && answer !== null;
     if (!record) clampAside();
-    process.stdout.write(`${JSON.stringify(!record ? answer : clamp ? { _client: { clamped: clamp, ms }, ...answer } : { ...answer, _client: { ms } })}\n`);
+    const notice = reuseNotice && !reuseNoticePrinted ? { reusedSession: reuseNotice } : {};
+    process.stdout.write(`${JSON.stringify(!record ? answer : clamp ? { _client: { clamped: clamp, ms, ...notice }, ...answer } : { ...answer, _client: { ms, ...notice } })}\n`);
   } else {
+    if (reuseNotice && !reuseNoticePrinted) process.stdout.write(`${reuseNotice.message ?? `Using session ${reuseNotice.session}${reuseNotice.login ? `, signed in with your login '${reuseNotice.login}'` : reuseNotice.accountUnknown ? ', account not known' : ''}; it was free.`}\n`);
     process.stdout.write(`${prefix}${renderAnswer(op, answer, { verbose })}${verbose ? `\n(${ms} ms)` : ''}\n`);
   }
+  if (reuseNotice && !reuseNoticePrinted) reuseNoticePrinted = true;
   if (warmContext) {
     const part = reply.lookPart;
     const candidate = heldWarmCandidate && answer?.ok === true && part?.lookPart === 'read'
@@ -1039,7 +1056,8 @@ async function frameAfter(index, command, answer) {
   const stem = path.join(framesDir, String(index).padStart(2, '0'));
   try {
     // The picture of the page the command acted on: an account-lane command's route goes with it (never the default page).
-    const route = typeof command?.identityId === 'string' ? { identityId: command.identityId } : {};
+    const route = { ...(typeof command?.identityId === 'string' ? { identityId: command.identityId } : {}),
+      ...(typeof command?.lease === 'string' ? { lease: command.lease } : {}) };
     const shot = await askCommand({ op: 'screenshot', path: `${stem}.png`, ...route }, { counted: false });
     const url = typeof answer?.page?.url === 'string' ? answer.page.url : typeof answer?.url === 'string' ? answer.url : null;
     writeFileSync(`${stem}.json`, JSON.stringify({ index, op: command.op, url, ok: shot?.answer?.ok === true,
@@ -1178,7 +1196,7 @@ for (const [index, queued] of sent.entries()) {
     // A landing still under way is waited out first (the owner's settle, not
     // a step of the agent's): a step is placed only on the page that arrived.
     if (placed && landing.pending) {
-      const settled = (await askCommand({ op: 'settle', ms: 5_000 }, { counted: false }).catch(() => null))?.answer;
+      const settled = (await askCommand({ op: 'settle', ms: 5_000, ...routeOf(command) }, { counted: false }).catch(() => null))?.answer;
       if (settled?._landedSite === 'other') landing.crossed = true;
       landing.pending = settled?._landed === 'pending';
       placed = settled?.ok === true && !landing.pending && !landing.crossed;
