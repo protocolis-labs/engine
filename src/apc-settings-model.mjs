@@ -162,6 +162,24 @@ export function repliesRow(settings, { env = process.env } = {}) {
 }
 export const SETTLE_CHOICES = Object.freeze([['auto', 'Auto'], ['on', 'On'], ['off', 'Off']]);
 export const ON_OFF_CHOICES = Object.freeze([['on', 'On'], ['off', 'Off']]);
+export const KEEP_AWAKE_CHOICES = Object.freeze([['off', 'Off'], ['1h', '1 hour'], ['4h', '4 hours'], ['until-closed', 'Until closed']]);
+export function keepAwakeRow(settings) {
+  const chosen = settings?.engine?.keepAwake ?? null;
+  const current = KEEP_AWAKE_CHOICES.some(([id]) => id === chosen) ? chosen : 'off';
+  return { id: 'keep-awake', kind: 'choice', setting: 'keepAwake', key: 'engine.keepAwake', label: 'Keep signed-in sessions awake', current, effective: current,
+    chosen, defaultChoice: 'off', choices: KEEP_AWAKE_CHOICES, value: KEEP_AWAKE_CHOICES.find(([id]) => id === current)[1] + (chosen === null ? ' (default)' : ''),
+    explanation: 'Some sites sign you out when nothing happens for a while. While a signed-in session is open and nobody is using it, APC stays in touch with its site every few minutes. 1 hour or 4 hours: that long after its last use. Until closed: until the session is closed; "Close idle sessions after" then leaves it open. It cannot get around a site\'s fixed time limit.' };
+}
+/** What a person types for the exceptions ("bank.com, https://www.shop.com/login") as the sites it names; an address that is none is refused by the settings. */
+export function keepAwakeSites(text) {
+  return [...new Set(`${text ?? ''}`.split(/[\s,;]+/u).filter(Boolean).map(word => { try { const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//iu.test(word) ? word : `https://${word.replace(/^\*\./u, '')}`); return /[.:]|^localhost$/u.test(url.hostname) && !url.hostname.includes('*') ? url.origin : word; } catch { return word; } }))];
+}
+export function keepAwakeExceptRow(settings) {
+  const origins = Array.isArray(settings?.engine?.keepAwakeExcept) ? settings.engine.keepAwakeExcept : [];
+  return { id: 'keep-awake-except', kind: 'keep-awake-except', setting: 'keepAwakeExcept', key: 'engine.keepAwakeExcept', label: 'Except on these sites', current: origins,
+    value: origins.length ? origins.join(', ') : 'None',
+    explanation: 'Sites where a sign-in is never kept awake, such as your bank: their addresses, separated by commas, for example https://www.bank.com. Add sites that allow only one open page at a time, too.' };
+}
 // WINDOWGROW (16 Nov 2026): the elastic window (src/pure/window-grow.spec.md).
 export const WINDOW_GROW_CHOICES = Object.freeze([['off', 'Off'], ['run', 'Run'], ['all', 'All']]);
 export const HOST_GRAPHICS_CHOICES = Object.freeze([['on', 'On'], ['fake', 'Fake graphics'], ['off', 'Off']]);

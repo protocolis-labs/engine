@@ -724,7 +724,7 @@ export function setEngineSettings(patch, options = {}) {
       }
       continue; // TIGHTEN20 A: validated before writing.
     }
-    if (key === 'closeAfterMs' || key === 'claimIdleMs' || key === 'useOpenSession') continue; // validated before writing
+    if (key === 'closeAfterMs' || key === 'claimIdleMs' || key === 'useOpenSession' || key === 'keepAwake' || key === 'keepAwakeExcept') continue; // validated before writing
     if (key === 'sites') continue; // TIGHTEN20 B: validated before writing.
     if (key === 'accountLane') continue; // ACCTEVAL: validated before writing (eval on|off).
     if (key === 'presentation' || key === 'verification') continue; // UF24 LEAN: validated before writing (on|off).

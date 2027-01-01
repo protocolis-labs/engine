@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 
 import { createSiteRuntime, SiteRuntimeError } from './apc-mapped-site-runtime.mjs';
 import { SiteMapError } from './pure/mapped-site.mjs';
-import { deriveTotpCode, totpEntriesFor, totpSeedFieldOf } from './apc-broker-totp.mjs';
+import { codeSourceFor, deriveTotpCode, totpEntriesFor, totpSeedFieldOf } from './apc-broker-totp.mjs';
 import { autoMapStateDirectory } from './apc-auto-map-paths.mjs';
 
 export const SITE_USAGE = `
@@ -121,12 +121,11 @@ export function vaultCredentialSource({ openVault = null, brokerSettings = null,
     if (gate && !gate.allowed) fail(gate.error);
     const unsafe = http.unsafeEnvironment(environment);
     if (unsafe) fail('environment_unsafe');
-    await entryFor(login, cli); // the login exists and the vault is open
+    const owner = await entryFor(login, cli); // the login exists and the vault is open
     const destination = new URL(url);
-    const seeds = totpEntriesFor(vault, destination.origin);
-    if (!seeds.length) fail('otp_absent');
-    if (seeds.length > 1) fail('otp_ambiguous');
-    const seed = seeds[0];
+    const source = codeSourceFor(vault, owner, destination.origin);
+    if (!source.ok) fail(source.reason);
+    const seed = source.entry;
     const terminal = cli.terminalReleaseGate(signInSettings(settings), seed, destination.origin);
     if (!terminal.allowed) fail(terminal.error);
     if (untouchedTransferSetting(settings) && !loginsOwnSite(seed.origin ?? '', destination)) fail('destination_not_saved_site');

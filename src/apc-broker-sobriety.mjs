@@ -133,8 +133,9 @@ export function assessBrokerTierOne(destination, evidence) {
       const domainRisk = brokerDomainRisk(source.origin, current);
       if (domainRisk === 'internationalized_domain' || domainRisk === 'lookalike_domain') return escalate(domainRisk);
     }
-    if (target.writable !== true || !credentialKinds.has(target.kind)) return escalate('non_credential_field');
-    if (sourceCredentialKind(source) !== target.kind) return escalate('credential_kind_mismatch');
+    const takesCode = target.code === true && sourceCredentialKind(source) === 'one-time-code';
+    if (target.writable !== true || (!takesCode && !credentialKinds.has(target.kind))) return escalate('non_credential_field');
+    if (!takesCode && sourceCredentialKind(source) !== target.kind) return escalate('credential_kind_mismatch');
     if (!Array.isArray(target.forms) || target.forms.length > 33 || (!target.forms.length && target.formless !== true)) return escalate('form_unavailable');
     for (const form of target.forms) {
       if (!form || typeof form.origin !== 'string' || brokerSite(form.origin) === null) return escalate('insecure_form_action');
@@ -201,7 +202,8 @@ export function brokerHumanOnlyReason(destination, evidence) {
       const risk = brokerDomainRisk(source.origin, origin);
       if (risk === 'internationalized_domain' || risk === 'lookalike_domain') return risk;
     }
-    if (target?.writable !== true || !credentialKinds.has(target?.kind)) return 'non_credential_field';
+    const takesCode = target?.code === true && sourceCredentialKind(source) === 'one-time-code';
+    if (target?.writable !== true || (!takesCode && !credentialKinds.has(target?.kind))) return 'non_credential_field';
     if (Array.isArray(target.forms) && target.forms.every(form => brokerSite(form?.origin))
       && relationshipReason(source, destination.origin, target) === 'cross_site_form_action') return 'cross_site_form_action';
   }

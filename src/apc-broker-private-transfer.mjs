@@ -13,6 +13,9 @@ import { agentPageReading, assessPersonalTierOne, fillMasksBox, fillMayMaskBox, 
 import { assertBrokerEntrySite, BrokerReferenceError, brokerReservedField, brokerVaultFieldsSource, brokerVaultSource, brokerSavedOrigin, brokerSite, sameBrokerSite, brokerChoiceRefusal, brokerNotStuckReply, brokerNotKeptReply } from './apc-broker-site.mjs';
 import { CARD_EXPIRY, personalFieldChoices, personalFieldMeaning, personalSelectMeaning } from './apc-broker-personal.mjs';
 import { billingAddressCountryCode, billingAddressPart, billingBoxPart } from './pure/billing-address-split.mjs';
+import { parseTotpSeed, totpCode, totpSeedFieldOf, secondsRemaining } from './apc-broker-totp.mjs';
+import { OAUTH_PROVIDER_DESCRIPTORS, providerForOrigin } from './apc-broker-identities.mjs';
+import { TOTP_SEED_DERIVE } from './apc-totp-custody.mjs';
 import { assessBrokerTierOne, brokerApprovalDestination, brokerReviewerInput, brokerRememberCandidate, brokerHumanOnlyReason, defaultSobrietySettings, HUMAN_ONLY_ESCALATIONS,
   validSobrietySettings } from './apc-broker-sobriety.mjs';
 
@@ -188,6 +191,15 @@ function releaseDestination(destination, siteBinding) {
 const billingUnsplitReply = readable => ({ ...withBrokerDenial({ ok: false, code: 'broker_billing_address_unsplit', outcome: 'not_sent', retrySafe: false, secretExposed: false }),
   ...(readable ? {} : { action: 'This card\'s billing address is not one the agent may read (the card is locked to its site, or hidden): this box is for your user to type.' }) });
 
+export function totpOriginAllowed(savedUrl, destinationUrl) {
+  const saved = brokerSavedOrigin(savedUrl), destination = brokerSavedOrigin(destinationUrl);
+  if (!saved || !destination) return false;
+  if (saved === destination) return true;
+  const savedProvider = providerForOrigin(saved);
+  const descriptor = savedProvider ? OAUTH_PROVIDER_DESCRIPTORS[savedProvider] : null;
+  return descriptor?.loginOrigins?.includes(destination) === true;
+}
+
 export function createPrivateBrokerTransfers({ pinTarget, pinSource = pinTarget, discoverSources, getVault,
   paymentMode = () => 'legacy', paymentApprovals = () => [], rememberPayment, paymentReceivers = () => [], rememberReceivers,
   transferMode = () => 'sobriety', siteBinding = () => false, approve = () => ({ allowed: false }),
@@ -201,7 +213,7 @@ export function createPrivateBrokerTransfers({ pinTarget, pinSource = pinTarget,
   noteDelivered = () => {}, // URLSEARCH1112: told of a delivered fill, after its outcome is fixed (see deliver)
   noteHistoryDelivered = () => {}, // History: one durable row for a held transfer delivered after approval
   paymentSiteCheck = () => 'on',
-  hostCardApproval = null } = {}) { // CARDPOPUP1017: null, or hostCardApprovalFrom's answer for a session a host started
+  hostCardApproval = null, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) } = {}) { // CARDPOPUP1017: null, or hostCardApprovalFrom's answer for a session a host started
   // Distinguish an unknown saved part from a mismatched box. Name only the field, never the value.
   const cardRefusalWords = (reason, sources) => {
     if (!['saved_field_unconfirmed', 'non_credential_field'].includes(reason)) return {};
@@ -257,6 +269,13 @@ export function createPrivateBrokerTransfers({ pinTarget, pinSource = pinTarget,
     checkSiteLocks(destination, evidence);
   };
   const hostHolds = hostCardApproval !== null && typeof hostCardApproval === 'object';
+  // A TOTP code is a one-period capability. Once a release starts, reserve its
+  // period before typing so an ambiguous browser write can never be retried with
+  // the same code. This map is intentionally process-local and contains no code.
+  const totpPeriodsTyped = new Set();
+  // Where a login's password was typed last, and when: its own one-time code may follow it there, and nowhere else.
+  const passwordTypedAt = new Map();
+  const codeMayFollow = (entryId, origin) => { const typed = passwordTypedAt.get(entryId); return typed !== undefined && typed.origin === origin && clock() - typed.at <= 10 * 60_000; };
   const hostKey = hostHolds && Buffer.isBuffer(hostCardApproval.key) ? hostCardApproval.key : null;
   const paymentModeFor = destination => {
     const sources = destination.sources ?? [destination.source];
@@ -847,6 +866,12 @@ export function createPrivateBrokerTransfers({ pinTarget, pinSource = pinTarget,
       }
     }
     const projected = releaseDestination(destination, row.siteBinding);
+    if (row.totpTarget === true && row.context?.ruleEvidence?.targets?.[0]?.code !== true
+      // (a separate entry's code goes, as in 1.0.27, into any box that is no password's, user name's or key's)
+      && !(destination.source?.type === 'totp-seed' && ['one-time-code', 'unknown'].includes(row.context?.ruleEvidence?.targets?.[0]?.kind))) {
+      await dispose(row);
+      return withBrokerDenial({ ok: false, code: 'broker_totp_target_invalid', outcome: 'not_sent', retrySafe: true, secretExposed: false });
+    }
     // FRICTION23 (the non-author review's F1 and F8, 5 Dec 2026): a card's billing address pointed at a password, a
     // username, a card-number, a search, a comment or a promo box is refused here, before any gate or approval, as the
     // payment gate refused it (assessPersonalTierOne: the box's own evidence decides).
@@ -1009,6 +1034,25 @@ export function createPrivateBrokerTransfers({ pinTarget, pinSource = pinTarget,
     return typeof pin?.required === 'boolean' && pin.required === (mode === 'pin')
       && paymentModeFor(row.destination) === row.paymentMode && mode === row.mode && siteBinding() === row.siteBinding && samePolicy(row) && pin.required === row.pinRequired && (pin.revision ?? null) === row.pinRevision;
   }
+  function totpEntry(vault, entryId) {
+    const entry = vault?.list?.().entries?.find(item => item.id === entryId);
+    if (!entry || !['totp-seed', 'login'].includes(entry.type)) fail('broker_entry_absent');
+    const seedField = totpSeedFieldOf(entry);
+    if (!seedField) fail('broker_totp_unconfigured');
+    // Metadata is safe to inspect before the transfer gate. The protected seed
+    // itself is deliberately not read here; only the post-gate write path may
+    // call revealValue with TOTP_SEED_DERIVE.
+    const parsed = { digits: null, period: null, algorithm: null };
+    const readMeta = (name, fallback) => {
+      try {
+        const value = Number(vault.revealValue(entryId, name));
+        return Number.isSafeInteger(value) ? value : fallback;
+      } catch { return fallback; }
+    };
+    let algorithm = parsed.algorithm;
+    try { const value = vault.revealValue(entryId, 'TOTP Algorithm'); if (typeof value === 'string') algorithm = value; } catch { /* defaults from seed */ }
+    return { entry, seedField, digits: readMeta('TOTP Digits', parsed.digits), period: readMeta('TOTP Period', parsed.period), algorithm };
+  }
   function vaultEntry(entryId, field, { storing = false } = {}) {
     bounded(entryId); bounded(field, 64);
     if ((storing ? ['Title', 'URL', 'Notes', 'UserName'] : ['Title', 'URL', 'Notes']).includes(field) || brokerReservedField(field)) fail('broker_private_field_invalid');
@@ -1016,6 +1060,8 @@ export function createPrivateBrokerTransfers({ pinTarget, pinSource = pinTarget,
     if (!vault?.isOpen) fail('broker_locked');
     const entry = vault.list().entries.find(item => item.id === entryId);
     if (!entry) fail('broker_entry_absent');
+    // A login's own setup key is used only to make a code (totpFill), never typed as it is.
+    if (!storing && entry.type === 'login' && totpSeedFieldOf({ ...entry, fields: entry.fields.filter(row => row.label === field) }) !== null) fail('broker_private_field_invalid');
     return { vault, entry };
   }
   const api = {
@@ -1315,6 +1361,13 @@ export function createPrivateBrokerTransfers({ pinTarget, pinSource = pinTarget,
         source: { kind: 'page', origin: slot.source } });
     },
     async fill(command) {
+      const existing = getVault?.()?.list?.().entries?.find(item => item.id === command.entryId);
+      if (existing?.type === 'login' && typeof command.field === 'string' && totpSeedFieldOf(existing) === command.field) fail('broker_private_field_invalid');
+      if (existing?.type === 'totp-seed') {
+        if (command.field !== 'one-time-code') fail('broker_private_field_invalid');
+        return api.totpFill(command);
+      }
+      if (command.field === 'one-time-code' && command.parts === undefined && totpSeedFieldOf(existing) !== null) return api.totpFill(command);
       const session = sessionFor(command.transferSession);
       // OFFFILL1112 Part 2(b): the template form. Its fields are checked here, all of them, before anything else.
       const template = command.parts === undefined ? null : templateOf(command);
@@ -1485,6 +1538,7 @@ export function createPrivateBrokerTransfers({ pinTarget, pinSource = pinTarget,
             fields: [...template.order], template: template.shown, secretExposed: false, systemClipboardUsed: false,
             ...(inFrame ? { receivedBy: receiving, onPage: origin } : {}) };
         }
+        if (!template && field === 'Password') passwordTypedAt.set(entryId, { origin: receiving, at: clock() });
         return { ok: true, filled: true, secretExposed: false, systemClipboardUsed: false,
           // LINKTRAPS (ruling F1): the reply names the origin that received the value when it is a frame's, not the page's.
           ...(inFrame ? { receivedBy: receiving, onPage: origin } : {}),
@@ -1504,6 +1558,85 @@ export function createPrivateBrokerTransfers({ pinTarget, pinSource = pinTarget,
         // (A template is one source too, holding every field it names: one decision for the whole write.)
         source: template ? { ...brokerVaultSource(entry, field, origin), fields: [...template.fields] }
           : pinnedCardSource(expiryParts ? brokerVaultFieldsSource(entry, expiryParts, origin) : brokerVaultSource(entry, field, origin)) });
+    },
+    async totpFill(command) {
+      const session = sessionFor(command.transferSession);
+      const vault = getVault();
+      if (!vault?.isOpen) fail('broker_locked');
+      const entry = vault.list().entries.find(item => item.id === command.entryId);
+      if (!entry || (entry.type !== 'totp-seed' && totpSeedFieldOf(entry) === null)) fail('broker_entry_invalid');
+      const origin = safeOrigin(command.target?.origin);
+      const receivingOrigin = safeOrigin(command.target?.frame?.origin ?? origin);
+      // A login's own code goes to the login's saved site, or where its password has just been typed under every gate of a
+      // password (a sign-in host of the same organisation); a separate entry's code to the site of that entry, as before.
+      const follows = entry.type === 'login' && codeMayFollow(entry.id, receivingOrigin);
+      if (!follows && !(entry.type === 'login' ? brokerSavedOrigin(entry.origin) === receivingOrigin : totpOriginAllowed(entry.origin, receivingOrigin))) fail('broker_origin_mismatch');
+      // Cross-origin provider sign-in destinations are admitted only from the
+      // descriptor's exact loginOrigins. Keep the vault's site-lock decision,
+      // but do not let the global Site binding reject this explicit provider
+      // relationship; ordinary non-provider TOTP fills retain exact binding.
+      const crossProvider = brokerSavedOrigin(entry.origin) !== receivingOrigin;
+      assertBrokerEntrySite(entry, receivingOrigin, crossProvider ? false : siteBinding());
+      // The browser port accepts either a selector or a field name, not both.
+      // TOTP callers provide the exact selector for the one-time-code box.
+      const target = await pinTarget(command.target);
+      // The document that RECEIVES the keystrokes decides (a frame inside a frame, a box found by its name in a frame),
+      // as for a password; with Site binding on, every document above it is on the saved site too.
+      if (typeof target.frameOrigin === 'string') {
+        const above = Array.isArray(target.frameChain) ? target.frameChain.slice(0, -1) : [origin];
+        if (target.frameOrigin !== receivingOrigin && !(entry.type === 'login' && codeMayFollow(entry.id, target.frameOrigin)) && brokerSavedOrigin(entry.origin) !== target.frameOrigin
+          || siteBinding() && !above.every(item => brokerSite(item) === brokerSite(entry.origin))) { await target.dispose(); fail('broker_origin_mismatch'); }
+      }
+      const config = totpEntry(vault, command.entryId);
+      const revision = JSON.stringify(config.entry);
+      const currentConfig = () => {
+        const current = totpEntry(vault, command.entryId);
+        if (JSON.stringify(current.entry) !== revision) fail('broker_entry_changed');
+        return current;
+      };
+      const row = {
+        totpTarget: true,
+        redactValues: [],
+        validateSource: currentConfig,
+        dispose: () => target.dispose(),
+        captureReview: options => target.captureReview({ ...options, redactValues: [] }),
+        perform: async (check, validateReview) => {
+          await validateReview();
+          await target.validate(); check();
+          let code = null;
+          let seed = null;
+          try {
+            // The seed is revealed only after the ordinary transfer gate has
+            // cleared, and is immediately discarded after deriving the code.
+            let remaining = secondsRemaining({ period: config.period ?? 30 }, clock());
+            if (remaining < 5) {
+              await sleep(Math.max(1, remaining * 1000 + 50));
+              check();
+            }
+            const current = currentConfig();
+            seed = vault.revealValue(command.entryId, current.seedField, undefined, TOTP_SEED_DERIVE);
+            let parsed;
+            try { parsed = parseTotpSeed(seed); } catch { seed = null; return { ok: false, code: 'broker_totp_unconfigured', outcome: 'not_sent', retrySafe: false, secretExposed: false }; }
+            const effective = { ...current, digits: current.digits ?? parsed.digits, period: current.period ?? parsed.period, algorithm: current.algorithm ?? parsed.algorithm };
+            const now = clock();
+            const periodStart = Math.floor(now / 1000 / effective.period);
+            const reservation = `${command.entryId}\u0000${periodStart}`;
+            if (totpPeriodsTyped.has(reservation)) return { ok: false, code: 'broker_totp_replay', outcome: 'not_sent', retrySafe: false, secretExposed: false };
+            code = totpCode(seed, now, { digits: effective.digits, period: effective.period, algorithm: effective.algorithm });
+            // Reserve before the browser write. A thrown write is ambiguous and
+            // therefore cannot cause a second attempt with this code.
+            totpPeriodsTyped.add(reservation);
+            await target.write(code, { beforeWrite: () => { check.beforeWrite(); return beforeWrite({ sources: [{ kind: 'vault', type: entry.type, entryId: command.entryId, field: 'one-time-code', origin: receivingOrigin }] }); }, beforeRelease: check.beforeRelease });
+            let word = null;
+            try { word = await target.readBack?.(code, { beforeRelease: check.beforeRelease, kind: 'exact' }); } catch { word = null; }
+            if (['lost', 'different'].includes(word)) return { ...brokerNotKeptReply({ checked: word }), systemClipboardUsed: false };
+            return { ok: true, filled: true, secretExposed: false, systemClipboardUsed: false };
+          } finally { code = null; seed = null; }
+        }
+      };
+      return preflight(session, row, { action: 'fill', origin, selector: command.target.selector,
+        source: entry.type === 'login' ? brokerVaultSource(entry, 'one-time-code', receivingOrigin)
+          : { kind: 'vault', type: entry.type, entryId: command.entryId, field: 'one-time-code', origin: receivingOrigin } });
     },
     async store(command) {
       const session = sessionFor(command.transferSession);

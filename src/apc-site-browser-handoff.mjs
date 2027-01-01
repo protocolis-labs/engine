@@ -37,6 +37,7 @@ function typedReply(reply, fallbackOutcome = 'unavailable', fallbackReason = 'br
       ...(adoptionReasonClass(reply) ? { reasonClass: adoptionReasonClass(reply) } : {}) };
   }
   if (reply?.state === 'code_needed') return { outcome: 'mfa', reason: 'code_needed', keepOpen: true };
+  if (reply?.state === 'rejected' && reply.code === 'code_refused') return { outcome: 'mfa', reason: 'code_refused', keepOpen: true };
   if (reply?.state === 'rejected') return { outcome: 'credential_refused', reason: 'credential_refused' };
   if (['person_needed', 'choose_method', 'passkey', 'waiting'].includes(reply?.state)) {
     return { outcome: 'person_needed', reason: safeReason(reply.state, 'person_needed'), keepOpen: true };

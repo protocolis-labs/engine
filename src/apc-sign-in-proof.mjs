@@ -94,6 +94,22 @@ export function createSignInProof({ siteNow, marksNow }) {
       if (site === here()) await look(site, record);
       return records.get(site) === record && (record.turns === 0 || record.rotates) ? record.entryId : null;
     },
+    /**
+     * A request of APC's own for a page of this site, with nobody else acting: a cookie the site renews with its answer is the
+     * same sign-in's. What had changed before it is judged first, as ever.
+     */
+    async ownRequest(site, work, renewedBy = () => new Map()) {
+      const record = records.get(site);
+      if (!record || record.trace === null || site !== here()) return work();
+      await look(site, record);
+      const stands = () => records.get(site) === record && record.trace !== null;
+      if (!stands()) return work();
+      const answer = await work(), now = await read(site);
+      // Only what this very answer set, and only when nobody else's sign-in page was on the way.
+      const renewed = renewedBy(answer);
+      if (stands() && now !== null) for (const key of record.trace.keys()) for (const [name, mark] of renewed) if (key.startsWith('c|') && key.endsWith(`|${name}`) && now.marks.get(key) === mark) record.trace.set(key, mark);
+      return answer;
+    },
     end(site) { records.delete(site); },
     clear() { records.clear(); },
   });

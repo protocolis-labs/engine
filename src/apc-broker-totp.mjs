@@ -44,6 +44,8 @@ export function parseTotpSeed(input) {
     let uri;
     try { uri = new URL(input.trim()); } catch { fail(); }
     if (uri.protocol.toLowerCase() !== 'otpauth:' || uri.hostname.toLowerCase() !== 'totp' || !uri.searchParams.get('secret')) fail();
+    // Steam makes five letters from its seed, by a rule of its own: no code is better than a wrong one.
+    if (/^steam$/iu.test(uri.searchParams.get('issuer') ?? '') || uri.searchParams.get('encoder') !== null) fail();
     secretText = uri.searchParams.get('secret');
     digits = numberParam(uri.searchParams, 'digits', 6, 6, 8);
     period = numberParam(uri.searchParams, 'period', 30, 1, 86_400);
@@ -97,9 +99,22 @@ export function secondsRemaining(seed, nowMs = Date.now()) {
 // the custody mark and dropped at once, and a code is made for the moment it is sent.
 /** The protected field of a one-time-code entry that holds the seed, by its label (as the browser lane knows it). */
 export const TOTP_SEED_FIELD_RE = /^(?:(?:totp|otp|authenticator)[\s_-]*)?(?:setup[\s_-]*)?(?:seed|secret|key)$/iu;
-export const totpSeedFieldOf = entry => entry?.fields?.find(item => item.protected === true && TOTP_SEED_FIELD_RE.test(item.label ?? ''))?.label ?? null;
+// A login may hold its own seed: `otp` is what an import and other KeePass programs call it. A login's field called only
+// "key" or "secret" is something else.
+const LOGIN_SEED_FIELD_RE = /^(?:otp|(?:totp|otp|authenticator)[\s_-]*(?:setup[\s_-]*)?(?:seed|secret|key))$/iu;
+export const totpSeedFieldOf = entry => {
+  const named = entry?.type === 'totp-seed' ? TOTP_SEED_FIELD_RE : entry?.type === 'login' ? LOGIN_SEED_FIELD_RE : null;
+  return named === null ? null : entry.fields?.find(item => item.protected === true && named.test(item.label ?? ''))?.label ?? null;
+};
 /** The entries that hold a one-time-code seed for exactly this site (the login's own, by origin). */
 export const totpEntriesFor = (vault, origin) => (vault?.list?.().entries ?? []).filter(entry => entry.type === 'totp-seed' && entry.origin === origin);
+/** Where a login's one-time code comes from: the login's own seed, else the one entry bound to exactly this site. */
+export function codeSourceFor(vault, login, origin, { oneLogin = false } = {}) {
+  if (totpSeedFieldOf(login) !== null) return { ok: true, entry: login, own: true };
+  const entries = totpEntriesFor(vault, origin);
+  if (oneLogin && entries.length === 1 && vault.list().entries.filter(entry => entry.type === 'login' && entry.origin === origin).length > 1) return { ok: false, reason: 'otp_ambiguous' };
+  return entries.length === 1 ? { ok: true, entry: entries[0], own: false } : { ok: false, reason: entries.length === 0 ? 'otp_absent' : 'otp_ambiguous' };
+}
 /**
  * A code from an entry's seed, inside the broker. The entry's plain settings are read as the browser lane reads them
  * (TOTP Digits, TOTP Period, TOTP Algorithm), with the seed's own as the defaults. `ok: false` names what is missing, and

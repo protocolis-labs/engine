@@ -46,7 +46,7 @@ export const PASSKEY_CAPTURE_MODES = Object.freeze(['on-request', 'automatic']);
 // Catalogue coverage tests walk it; adding a validator key requires classification.
 export const SETTINGS_FIELDS = Object.freeze({
   settings: ['schema', 'engine', 'broker', 'siteAccounts'],
-  engine: ['idleTimeoutMs', 'claimIdleMs', 'useOpenSession', 'stateRoot', 'knowledgeRoot', 'agentModel', 'taskDone', 'handoff', 'challenge', 'signIn', 'sites', 'closeAfterMs', 'siteKnowledge', 'accountLane', 'presentation', 'verification', 'fast', 'agentMode', 'apcCloud', 'proxy', 'replies', 'browser', 'cookieBanners', 'cardFill', 'entryHints', 'stealth', 'captchaVision'],
+  engine: ['idleTimeoutMs', 'claimIdleMs', 'useOpenSession', 'stateRoot', 'knowledgeRoot', 'agentModel', 'taskDone', 'handoff', 'challenge', 'signIn', 'sites', 'keepAwake', 'keepAwakeExcept', 'closeAfterMs', 'siteKnowledge', 'accountLane', 'presentation', 'verification', 'fast', 'agentMode', 'apcCloud', 'proxy', 'replies', 'browser', 'cookieBanners', 'cardFill', 'entryHints', 'stealth', 'captchaVision'],
   broker: ['transferMode', 'paymentMode', 'paymentSiteCheck', 'agentImport', 'siteBinding', 'pinSalt', 'pinHash', 'pinEnabled', 'classifier', 'sobrietyPolicy', 'sobrietyEscalation', 'oauth', 'addressSave', 'passkeyCapture'],
   // OAUTH16 (16 Nov 2026): per provider, the account sign-in offers lead with (an identityId) and whether, when the agent's
   // user asked to log in, the agent signs in with it without asking (use) or suggests it and asks (ask, the default).
@@ -450,6 +450,19 @@ export function validatedEngine(value) {
     }
   }
   // TIGHTEN20 B: use exactly the same canonical-origin contract as siteAccounts.
+  const keepAwake = engine.keepAwake;
+  if (keepAwake !== undefined && keepAwake !== null && !['off', '1h', '4h', 'until-closed'].includes(keepAwake)) {
+    throw invalid('engine.keepAwake must be off, 1h, 4h or until-closed');
+  }
+  const keepAwakeExcept = engine.keepAwakeExcept;
+  if (keepAwakeExcept !== undefined && keepAwakeExcept !== null) {
+    if (!Array.isArray(keepAwakeExcept)) throw invalid('engine.keepAwakeExcept must be an array of canonical web origins');
+    const seen = new Set();
+    for (const origin of keepAwakeExcept) {
+      if (typeof origin !== 'string' || canonicalSiteOrigin(origin) !== origin || seen.has(origin)) throw invalid('engine.keepAwakeExcept must contain unique canonical web origins');
+      seen.add(origin);
+    }
+  }
   const sites = engine.sites;
   if (sites !== undefined) {
     if (!Array.isArray(sites)) throw invalid('engine.sites must be an array');
@@ -491,6 +504,8 @@ export function validatedEngine(value) {
     ...(closeAfterMs === undefined ? {} : { closeAfterMs }),
     ...(signIn === undefined ? {} : { signIn: Object.freeze({ ...(Object.hasOwn(signIn, 'person') ? { person: signIn.person } : {}),
       ...(Object.hasOwn(signIn, 'rememberDevice') ? { rememberDevice: signIn.rememberDevice } : {}) }) }),
+    ...(keepAwake === undefined || keepAwake === null ? {} : { keepAwake }),
+    ...(keepAwakeExcept === undefined || keepAwakeExcept === null ? {} : { keepAwakeExcept: Object.freeze([...keepAwakeExcept]) }),
     ...(sites === undefined ? {} : { sites: Object.freeze(sites.map(row => Object.freeze({ ...row }))) }),
     ...(challenge === undefined ? {} : { challenge: validatedChallenge }),
     ...(hasModel ? { agentModel } : {}),
@@ -700,6 +715,8 @@ export function compactSettings(value) {
     if (!Object.keys(engine[group]).length) delete engine[group];
   }
   if (engine.sites?.length === 0) delete engine.sites;
+  if (engine.keepAwake === 'off' || engine.keepAwake === null) delete engine.keepAwake;
+  if (engine.keepAwakeExcept?.length === 0) delete engine.keepAwakeExcept;
   if (engine.closeAfterMs === null) delete engine.closeAfterMs;
   if (engine.agentModel === null || (engine.agentModel && typeof engine.agentModel === 'object' && !Object.keys(engine.agentModel).length)) delete engine.agentModel;
   if (engine.taskDone) delete engine.taskDone.checkedFinish; // retired; ignored by current readers

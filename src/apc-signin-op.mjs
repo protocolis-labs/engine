@@ -1276,6 +1276,149 @@ export function signInLearned(answer, learn) {
 }
 
 export async function signInOp(command, deps) {
+  return signInCode(await signInWithPassword(command, deps), deps);
+}
+
+// The code an authenticator would show, typed by the broker when the page after the password asks for it.
+//
+// Only after THIS call typed the password of a login, only from a seed that login holds (or the one entry kept for exactly
+// that site), only into the one box that asks for a code, and only where the password has just gone (the broker checks that
+// itself). A page that says it sent a code wants that one, and gets none from here. At most two codes: a refused one is
+// followed by the next period's, once, because a clock near the edge of a period is the ordinary reason.
+const NEXT_CODE = Object.freeze({
+  otp_absent: 'Ask the person for the code, then fill it into the code box. (Kept in the vault as this login\'s one-time code, the broker types it by itself.)',
+  otp_ambiguous: 'Several one-time codes are saved for this site and none in this login: ask the person which, or for the code.',
+  code_sent: 'The site says it sent the code: ask the person for it, then fill it into the code box.',
+  code_refused: 'The site did not take the code from the vault. Do not try more; tell the person (a wrong setup key, or a computer clock that is off).',
+  code_held: 'The site refused this login\'s codes a few minutes ago, so none was typed now: ask the person for the code, or tell him (a wrong setup key, or a computer clock that is off).',
+  code_unknown: 'The code was typed and sent; how it ended cannot be seen yet. describe the page once. Do not call signIn again for it.',
+});
+async function signInCode(first, deps) {
+  if (typeof deps.codeSource !== 'function' || first?.state !== 'code_needed' || first.ok === false
+    // (typed by this call, or by the one before it that a person approved: the broker itself knows where it went)
+    || typeof first.login?.id !== 'string' || ![...(first.steps ?? []), ...(first.kept ?? [])].includes('password')) return first;
+  const steps = [...first.steps];
+  const boxIn = surface => {
+    const frames = (surface?.available === true && Array.isArray(surface.frames) ? surface.frames : []).filter(frame => Array.isArray(frame?.facts?.codes) && frame.facts.codes.length > 0);
+    if (frames.length !== 1 || frames[0].facts.codes.length !== 1) return null;
+    const [frame] = frames, [box] = frame.facts.codes;
+    // A box beside a sign-in's own password is no page of its own: the form still is the password's.
+    if (typeof box.selector !== 'string' || (frame.facts.boxes ?? []).some(row => row.kind === 'password' && row.selector !== box.selector)) return null;
+    const submits = (frame.facts.submits ?? []).filter(row => row.form === box.form && box.form !== -1 && typeof row.selector === 'string');
+    return { frame, box, submit: submits.length === 1 && submits[0].disabled !== true ? submits[0] : null, sent: frame.facts.codeSent === true };
+  };
+  const alertsOf = surface => (surface?.frames ?? []).flatMap(frame => frame?.facts?.alerts ?? []);
+  // (the first answer without what it said about asking a person)
+  const cleanFirst = () => { const { code: _code, next: _next, ...rest } = first; return rest; };
+  // A site may repeat the code in its refusal: no figure of it goes on to the agent.
+  const said = value => words(value, 200).replace(/\p{Nd}/gu, '#');
+  let source = null, sourceOrigin = null;
+  const codeRefused = saying => { deps.codeRefusal?.note(source.entryId, sourceOrigin);
+    return { ...cleanFirst(), state: 'rejected', code: 'code_refused', steps, ...(saying ? { says: said(saying) } : {}), next: NEXT_CODE.code_refused }; };
+  let transferSession = null, refused = null;
+  // (by the clock, not by tries: on a busy computer a try takes seconds, and the caller waits for all of it)
+  const startedAt = deps.now();
+  try {
+    for (let codes = 0; codes < 2; codes += 1) {
+      deps.check?.();
+      const surface = await deps.surface(), at = boxIn(surface);
+      if (at === null) return codes === 0 ? first : codeRefused(refused);
+      if (codes > 0 && deps.now() - startedAt > 50_000) return codeRefused(refused);
+      if (at.sent) return { ...cleanFirst(), next: NEXT_CODE.code_sent };
+      const origin = at.frame.main ? surface.pageOrigin : at.frame.origin;
+      source = deps.codeSource(first.login.id, origin); sourceOrigin = origin;
+      if (source?.ok !== true) return { ...first, ...(NEXT_CODE[source?.reason] ? { next: NEXT_CODE[source.reason] } : {}) };
+      if (codes === 0 && deps.codeRefusal?.recent(source.entryId, origin) === true) return { ...first, code: 'code_refused', next: NEXT_CODE.code_held };
+      const target = { origin: surface.pageOrigin, selector: at.box.selector,
+        ...(at.frame.main ? {} : { frame: Array.isArray(at.frame.chain) && at.frame.chain.length > 1 ? at.frame.chain.reduceRight((inner, level) => ({ selector: level.selector, origin: level.origin, ...(inner ? { frame: inner } : {}) }), undefined) : { selector: at.frame.selector, origin: at.frame.origin } }) };
+      if (transferSession === null) transferSession = (await deps.openTransfer()).transferSession;
+      let filled = null, typedAt = deps.now();
+      // A code is typed once in its period: the next one is waited for (a second sign-in within half a minute, a refused code).
+      for (const until = deps.now() + 40_000; ;) {
+        typedAt = deps.now();
+        filled = await deps.privateFill({ transferSession, entryId: source.entryId, field: 'one-time-code', target });
+        if (filled?.code !== 'broker_totp_replay' || deps.now() >= until) break;
+        deps.check?.();
+        await deps.sleep(1_000);
+      }
+      if (filled?.ok !== true || filled.filled !== true) {
+        // Somebody approves releases on this computer: the code waits for him as the password did.
+        if (typeof filled?.transferId === 'string') {
+          const pending = { transferSession, transferId: filled.transferId, ...(typeof filled.expiresAt === 'string' ? { expiresAt: filled.expiresAt } : {}) };
+          transferSession = null;
+          return { ...cleanFirst(), ok: false, state: 'waiting', code: filled.code ?? 'broker_approval_pending', steps, pending,
+            next: 'A person approves this release (apc relay). Then brokerTransferComplete {transferSession, transferId} from pending, then press the code form\'s own button.' };
+        }
+        return { ...first, steps, code: typeof filled?.code === 'string' ? filled.code : 'broker_fill_refused' };
+      }
+      steps.push('code');
+      // (from here, not from the start of the typing: on a busy computer that alone takes seconds)
+      const filledAt = deps.now();
+      // Some pages send themselves at the last digit: a box that is gone is not pressed after.
+      await deps.settle(at.submit ? 900 : 2_500).catch(() => null);
+      const typed = await deps.surface().catch(() => null), here = boxIn(typed);
+      const gone = typed?.available !== true || here === null || here.box.selector !== at.box.selector;
+      // Or its box still stands while the page's own request is on its way: a second press would send the same code twice.
+      let waitsForPage = !gone && Boolean(deps.sentItself?.(typedAt));
+      const itself = gone || waitsForPage;
+      const guard = itself ? null : await deps.beforeSend();
+      if (guard) return { ...cleanFirst(), steps, next: 'The code is typed and was not sent: press the form\'s own button.' };
+      const before = alertsOf(surface), from = deps.address?.() ?? null;
+      let sent = itself ? { pressed: true } : await deps.press({ frameIndex: here.frame.index, frameOrigin: here.frame.origin, selector: here.submit?.selector ?? here.box.selector, key: here.submit ? null : 'Enter' });
+      let goneSince = null, seen = null;
+      for (let until = deps.now() + 12_000; ;) {
+        deps.check?.();
+        await deps.settle(1_500).catch(() => null);
+        seen = await deps.surface().catch(() => null);
+        if (seen?.available === true) {
+          // The SAME box only: a signed-in page may have a box of its own called "Code".
+          const found = boxIn(seen), still = found !== null && found.box.selector === at.box.selector ? found : null;
+          // ("Please wait", "Checking your code" is no refusal)
+          const fresh = alertsOf(seen).find(words_ => !before.includes(words_) && !/^\W*(?:please wait|one moment|just a moment|checking|verifying|validating|loading|processing|submitting|signing (?:you )?in|bitte warten|un momento|veuillez patienter)/iu.test(words_)) ?? null;
+          if (still !== null && fresh !== null) { refused = fresh; break; }
+          // What the page sent was no sending of the code, or came to nothing: then its button is pressed after all, once.
+          if (still !== null && waitsForPage && deps.now() - filledAt >= 9_000 && deps.sentItself?.(typedAt) !== 'pending') {
+            waitsForPage = false;
+            if (await deps.beforeSend()) return { ...cleanFirst(), steps, next: 'The code is typed and was not sent: press the form\'s own button.' };
+            sent = await deps.press({ frameIndex: still.frame.index, frameOrigin: still.frame.origin, selector: still.submit?.selector ?? still.box.selector, key: still.submit ? null : 'Enter' });
+            goneSince = null; until = deps.now() + 12_000; continue;
+          }
+          if (still !== null) goneSince = null;
+          else {
+            goneSince ??= deps.now();
+            if (deps.now() - goneSince >= SIGNIN_GONE_HOLD_MS) {
+              // Another code box with new words beside it: a page built anew after a refusal, or one of its own. Not for a guess.
+              if (found !== null && fresh !== null) return { ...cleanFirst(), state: 'unknown', steps, next: NEXT_CODE.code_unknown };
+              const observed = await deps.observe().catch(() => null);
+              // A lone box is no sign-in form here (a signed-in page's search, news or account-number box), as after the password.
+              const read = chooseSignInFields(seen), choice = ['username_only', 'password_only', 'ambiguous'].includes(read.kind) ? { ...read, kind: 'none' } : read;
+              // (no address is read here: the code form's own "/verify" would look like one more step)
+              const outcome = signInOutcome({ choice: { ...choice, alerts: [] }, observed: observed?.state ?? null, settled: true, goneTwice: true, sameForm: false });
+              const state = outcome?.state ?? 'unknown';
+              // Back at the sign-in form: the site did not take it, whatever it says.
+              if (formShown(choice)) return codeRefused(alertsOf(seen).find(words_ => !before.includes(words_)) ?? null);
+              if (['code_needed', 'unknown'].includes(state)) return { ...cleanFirst(), state: 'unknown', steps, next: NEXT_CODE.code_unknown };
+              return { ...cleanFirst(), state, steps, ...(state === 'signed_in' ? { evidence: { formGone: true, addressChanged: from !== null && from !== (deps.address?.() ?? null) } } : {}),
+                ...(NEXT[state] ? { next: NEXT[state] } : {}) };
+            }
+          }
+        }
+        if (deps.now() >= until) {
+          // (nothing is called refused while the page's own request is still out: the form may never have gone)
+          if (!waitsForPage && seen?.available === true && boxIn(seen)?.box.selector === at.box.selector && sent?.pressed === true) return codeRefused(alertsOf(seen)[0] ?? null);
+          if (sent?.pressed !== true) return { ...cleanFirst(), steps, next: 'The code is typed; its form was not sent. describe the page once, then press the form\'s own button.' };
+          return { ...cleanFirst(), state: 'unknown', steps, next: NEXT_CODE.code_unknown };
+        }
+        await deps.sleep(400);
+      }
+    }
+    return codeRefused(refused);
+  } finally {
+    if (transferSession !== null) await Promise.resolve(deps.closeTransfer(transferSession)).catch(() => {});
+  }
+}
+
+async function signInWithPassword(command, deps) {
   const carry = { refusedBeforePress: false, refusedAt: null };
   const first = await signInAttempt(command, deps, carry);
   if (!carry.refusedBeforePress) { signInLearned(first, carry.learn); return first; }

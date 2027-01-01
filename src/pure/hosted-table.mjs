@@ -45,6 +45,8 @@ export const HOSTED_SETTINGS = Object.freeze({
     challenge: Object.freeze({ person: null, enabled: true, methods: Object.freeze(['chat']), window: 'ask', autoSolve: null }),
     signIn: Object.freeze({ person: 'agent', rememberDevice: false }), // SAFETY: never "window"; never ticks for every login (D2)
     sites: null,
+    keepAwake: null,
+    keepAwakeExcept: null,
     closeAfterMs: null,
     siteKnowledge: Object.freeze({ remember: null, use: null }),
     accountLane: Object.freeze({ eval: null }),

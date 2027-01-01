@@ -208,6 +208,19 @@ export function signInFieldsInDocument(argument = null) {
   // READER REMEDY (17 Nov): every box or choice the page asks a person for, by where it is and its label, never its
   // content. The op compares the look before its press with the looks after it: a NEW one is the page asking for more.
   const typed = [];
+  // The boxes that ask for a one-time code, apart from the form's own boxes (nothing chooses a login's box among them).
+  const codes = [];
+  const CODE_NAMED = /(?:^|[^a-z])(?:otp|totp|mfa|2fa|one[\s_-]*time[\s_-]*(?:code|pass(?:word|code)?|pin)|(?:verification|security|authenticat(?:ion|or)|login|sign[\s_-]?in)[\s_-]*(?:app[\s_-]*)?code|passcode)(?:$|[^a-z])|^\s*(?:enter\s+(?:the\s+|your\s+)?)?(?:\d[\s-]*digit\s+)?code\s*[:*]?\s*$/iu;
+  const codeBox = (el, form) => { if (codes.length < BOX_LIMIT && !disabled(el) && el.readOnly !== true) codes.push({ form, selector: selectorOf(el), label: labelOf(el) }); };
+  // A masked box that asks for a one-time code is no password box: a password is never typed into it. ("Password or one-time
+  // code", and a bank's "Passcode", stay a password's.)
+  // The box's own shown label decides, and only when it says nothing but the code ("Enter OTP", "One-time password"): any
+  // other word beside it, in any language ("Passwort oder OTP"), leaves it a password's, as it was before. A name or id
+  // decides only where no label is shown.
+  const CODE_SAID = /one[\s_-]*time[\s_-]*(?:code|pass(?:word|code)|pin)|(?:verification|authenticat(?:ion|or))[\s_-]*(?:app[\s_-]*)?code|(?<![a-z])(?:otp|totp|mfa|2fa)(?![a-z])/giu;
+  const CODE_BESIDE = /(?<![a-z])(?:enter|please|your|the|an?|code|token|value|box|field|input|six|digits?)(?![a-z])|[^\p{L}]+/giu;
+  const maskedCode = el => { const said = `${labelOf(el) ?? ''}`.replace(/([a-z])([A-Z])/gu, '$1 $2'), rest = said.replace(CODE_SAID, ' ');
+    return rest !== said && rest.replace(CODE_BESIDE, '') === ''; };
   const hiddenPassword = [];
   const alertNodes = [];
   const contents = [];
@@ -230,7 +243,11 @@ export function signInFieldsInDocument(argument = null) {
       if (!['button', 'reset', 'checkbox'].includes(type) && typed.length < BOX_LIMIT && !disabled(el) && el.readOnly !== true
         && (type === 'password' || !searchLike(el))) typed.push({ form, selector: selectorOf(el), label: labelOf(el) });
       const tokens = tokensOf(el);
-      if (tokens.includes('one-time-code')) { otp = true; asks[form] = (asks[form] ?? 0) + 1; continue; }
+      if (tokens.includes('one-time-code')) { otp = true; asks[form] = (asks[form] ?? 0) + 1; if (el.getAttribute('maxlength') !== '1') codeBox(el, form); continue; }
+      if (type === 'password' && !tokens.some(token => token.endsWith('-password')) && maskedCode(el)) { otp = true; asks[form] = (asks[form] ?? 0) + 1; codeBox(el, form); continue; }
+      if ([...TEXT_TYPES, 'number'].includes(type) && el.getAttribute('maxlength') !== '1'
+        && !tokens.some(token => token.startsWith('cc-') || token.endsWith('-password') || token === 'username')
+        && [labelOf(el), attribute(el, 'name'), attribute(el, 'id'), el.getAttribute('placeholder')].some(said => CODE_NAMED.test(`${said ?? ''}`.replace(/([a-z])([A-Z])/gu, '$1 $2')))) codeBox(el, form);
       if ([...TEXT_TYPES, 'number'].includes(type) && el.getAttribute('maxlength') === '1') {
         digits[form] = (digits[form] ?? 0) + 1; asks[form] = (asks[form] ?? 0) + 1; continue;
       }
@@ -341,7 +358,26 @@ export function signInFieldsInDocument(argument = null) {
     }
     providerControls = named;
   } catch { providerControls = []; }
-  return { v: 1, origin: `${globalThis.location?.origin ?? ''}`, boxes, submits, asks, hiddenPassword,
+  // A page that says it sent a code (by text or mail) wants THAT code: an authenticator's would be a wrong one. Yes or no
+  // leaves the page, never its words.
+  let codeSent = false;
+  if (codes.length > 0) try {
+    const words = text(`${document.body?.innerText ?? ''}`.slice(0, 6_000));
+    // Said outright: the site has sent one. That holds beside any mention of an authenticator app.
+    const SENT = /\b(?:we(?:['\u2019]ve| have)?|has been|have been|was|were|just)\s+(?:just\s+)?(?:sent|texted|e-?mailed|messaged|called)\b|\b(?:sent|texted|e-?mailed|messaged|delivered)\b[^.!?]{0,40}\b(?:ending|ends) (?:in|with)\b|\b(?:check|open) your (?:phone|e-?mail|inbox|text messages|messages)\b/iu;
+    // Any sign of a delivered code, in the languages these pages are met in. Too much of it only asks the person, as before;
+    // too little types a wrong code on his account. A page that names an authenticator app is let through by these.
+    const CODE = '(?:code|passcode|kode|kod|c[o\u00f3]digo|codice|\u043a\u043e\u0434|\u30b3\u30fc\u30c9|\u9a8c\u8bc1\u7801|\u9a57\u8b49\u78bc)';
+    const DELIVERED = '(?:sent|send|sending|texted|e-?mailed|messaged|delivered|received|on its way|gesendet|geschickt|zugesandt|gesandt|erhalten|envoy[e\u00e9]|re[c\u00e7]u|enviad[oa]|enviamos|recibid[oa]|recebid[oa]|recebeu|recibiste|inviat[oa]|ricevut[oa]|verzonden|verstuurd|gestuurd|ontvangen|wys\u0142a|otrzyma|\u043e\u0442\u043f\u0440\u0430\u0432|\u9001\u4fe1|\u53d1\u9001|\u767c\u9001|e-?mail|mail|courriel|correo|posta)';
+    const HINTS = new RegExp(`${CODE}[^.!?]{0,80}${DELIVERED}|${DELIVERED}[^.!?]{0,80}${CODE}|(?<![a-z])sms(?![a-z])|\\btext message|\\b(?:voice|phone) call\\b|\\bcalled you\\b|(?<![a-z])(?:resend|send (?:it |the code |a new code )?again|erneut senden|renvoyer|reenviar|opnieuw verzenden|invia di nuovo)(?![a-z])|[*\u2022x]{2,}[ -]?\\d{2,4}(?!\\d)`, 'iu');
+    const APP = /\bauthenticat(?:or|ion)[\s-]*app|\bauthenticator\b|\bauthentifizierungs?-?app|\bauthenticatie-?app|application d['\u2019]authentification|aplicaci[o\u00f3]n de autenticaci[o\u00f3]n|aplicativo (?:de )?autentica|app di autenticazione|\bauthy\b|\btwo-factor app\b|\bcode\b[^.!?]{0,40}\b(?:from|in|by) your (?:[a-z0-9-]+ )?app\b/iu;
+    // An app named only as the OTHER way (a link or button, "use your authenticator app instead") does not make it an app's page.
+    let own = words;
+    for (const node of [...document.querySelectorAll('a, button, [role="button"], [role="link"], option')].slice(0, 200)) { const name = text(node.innerText ?? node.textContent); if (name.length > 3) own = own.split(name).join(' . '); }
+    own = own.split(/[.!?]\s/u).filter(part => !/\b(?:instead|another|other|alternativ\w*|stattdessen|andere\w*|autre|plut[o\u00f4]t|otr[ao]|en su lugar|outr[ao]|altro|invece|ander\w*)\b/iu.test(part)).join('. ');
+    codeSent = SENT.test(words) || (HINTS.test(words) && !APP.test(own));
+  } catch { codeSent = true; }
+  return { v: 1, origin: `${globalThis.location?.origin ?? ''}`, boxes, submits, asks, hiddenPassword, ...(codes.length ? { codes, ...(codeSent ? { codeSent: true } : {}) } : {}),
     forms: forms.size, otp, alerts, capped, typed, ...(remember.length ? { remember } : {}), ...(deviceTrust ? { deviceTrust: true } : {}),
     providerControls };
 }

@@ -2,7 +2,7 @@
 // broker references, procedure targets or page text into this surface.
 export const settingWords = Object.freeze({
   'engine.idleTimeoutMs': 'idle limit', 'engine.closeAfterMs': 'session lifetime',
-  'engine.sites': 'site session rules', 'engine.signIn.person': 'sign-in route',
+  'engine.sites': 'site session rules', 'engine.keepAwake': 'keep signed-in sessions awake', 'engine.keepAwakeExcept': 'keep-awake site exceptions', 'engine.signIn.person': 'sign-in route',
   'engine.challenge.person': 'verification consent', 'engine.handoff': 'local handoff window',
   'engine.challenge': 'verification help', 'engine.challenge.enabled': 'verification help',
   'engine.challenge.methods': 'verification help methods', 'engine.challenge.window': 'verification window consent',

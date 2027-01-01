@@ -370,7 +370,8 @@ reason, and neither ever latches by itself. `sentTo` is a short template over wh
 went, masked as the site shows it (`"sent to {{vars.masked}}"`); a whole number there shows nothing. `retry` names the
 steps a person would redo before trying again: after a refused code the form again (a fresh token); after an expired
 one, asking the site for a new code. Those steps are in `steps` like any other and run **only** as retries, never on the
-way down. With `needs: {otp: vault}` the login's own one-time-code entry in the vault (an entry of type `totp-seed`,
+way down. With `needs: {otp: vault}` the setup key held in the login itself (field `otp`, as an import leaves it), else the
+site's own one-time-code entry in the vault (an entry of type `totp-seed`,
 bound to the same site as the login) makes the code as the step is sent, and nobody is asked.
 
 **Where the password lands.** With a device the site remembers, the password lands signed in and there is no code to

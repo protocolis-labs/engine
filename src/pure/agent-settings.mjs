@@ -11,6 +11,8 @@ const entries = [
   ['engine.claimIdleMs', 'person', 'release idle agent claims without closing the browser', '1 to 60 minutes'],
   ['engine.useOpenSession', 'person', 'use an open session that is free', 'true or false; absent means true'],
   ['engine.idleTimeoutMs', 'agent', 'session life', '60 seconds to 2147483647 milliseconds; never or keep'],
+  ['engine.keepAwake', 'person', 'keep proven signed-in sessions awake while idle', 'off, 1h, 4h or until-closed; absent means off'],
+  ['engine.keepAwakeExcept', 'person', 'sites where keep-awake is never used', 'an array of canonical web origins; absent means none'],
   ['engine.closeAfterMs', 'agent', 'session life', '60 seconds to 2147483647 milliseconds; never (absent means never)'],
   ['engine.sites', 'agent', 'session life', 'rows with canonical origin and idle (duration or keep), closeAfter (duration or never), or both'],
   ['engine.signIn.person', 'agent', 'which sign-in route replies lead with; the transfer gate still decides every release', 'agent or window'],
@@ -115,6 +117,7 @@ function words(key, value) {
     row.idle !== undefined ? `idle ${durationWords(row.idle)}` : null,
     row.closeAfter !== undefined ? `close after ${durationWords(row.closeAfter)}` : null,
   ].filter(Boolean).join(', ')}`).join('; ') : 'no site rules';
+  if (key === 'engine.keepAwakeExcept') return value?.length ? value.join(', ') : 'no exceptions';
   if (value === undefined) return defaults[key] ?? 'not configured';
   if (value === null) return 'not configured';
   if (typeof value === 'object') return Object.entries(value).map(([k, v]) => `${k}: ${v ?? 'not declared'}`).join('; ');

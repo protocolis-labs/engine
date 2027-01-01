@@ -3,7 +3,7 @@ import { releaseBrokerValue } from './apc-broker-value-release.mjs';
 import { brokerStateRoot, loadBinding, saveBinding, createBoundVault } from './apc-broker-binding.mjs';
 import { copyToClipboard } from './apc-broker-clipboard.mjs';
 export { loadBinding, saveBinding } from './apc-broker-binding.mjs';
-import { IDLE_CHOICES, TRANSFER_MODE_CHOICES, REPLAY_CHOICES, SOBRIETY_CHOICES, PERSON_CHOICES, idleLimitLabel, settingsSectionRows, verificationSummary } from './apc-settings-model.mjs';
+import { IDLE_CHOICES, TRANSFER_MODE_CHOICES, REPLAY_CHOICES, SOBRIETY_CHOICES, PERSON_CHOICES, idleLimitLabel, settingsSectionRows, keepAwakeRow, keepAwakeExceptRow, keepAwakeSites, verificationSummary } from './apc-settings-model.mjs';
 import { loadLogsSettings } from './apc-logs-settings.mjs';
 import { loadHistorySettings } from './apc-history-settings.mjs';
 import { loadSiteRouterSettings, setSiteRouterSettings } from './apc-site-router-settings.mjs';
@@ -5789,14 +5789,23 @@ function BrokerTui({ initialVaultPath, initialSection, bus, sessionsBackend, his
     if (kind === 'activitydetail') return { node: h(SessionDetailSheet, { c, width: layout.sheetW, height: Math.min(layout.rows - 4, 38), item: { kind: 'text', lines: sheet.text.split('\n') }, onClose: closeSheet }) };
     if (kind === 'settingmenu') return { node: h(MenuSheet, { c, width: layout.sheetW, title: sheet.title, note: sheet.note, closeOnPick: false, onClose: closeSheet, items: sheet.items, onPick: sheet.pick }) };
     if (kind === 'sessiondefaults') return { node: h(MenuSheet, { c, width: layout.sheetW, title: 'Session defaults', closeOnPick: false, onClose: closeSheet,
-      items: [{ id: 'idle', label: 'Close idle sessions after…' }, { id: 'life', label: 'Close all sessions after…' }, { id: 'reuse', label: 'Use an open session that is free…' }], onPick: item => item.id === 'reuse' ? openSheet({ kind: 'settingmenu', title: 'Use an open session that is free', items: [{ id: 'on', label: 'On', value: true }, { id: 'off', label: 'Off', value: false }], pick: choice => { writePersonSetting({ useOpenSession: choice.value }); closeSheet(); } }) : item.id === 'life' ? openSheet({ kind: 'lifetime' }) : openSheet({ kind: 'settingmenu', title: 'Session idle limit',
+      items: [{ id: 'idle', label: 'Close idle sessions after…' }, { id: 'life', label: 'Close all sessions after…' }, { id: 'reuse', label: 'Use an open session that is free…' },
+        { id: 'awake', label: 'Keep signed-in sessions awake…' }, { id: 'awake-except', label: 'Never keep awake on these sites…' }],
+      onPick: item => item.id === 'awake' ? openSheet({ kind: 'settingmenu', title: `Keep signed-in sessions awake (now: ${keepAwakeRow(settings).value})`, items: keepAwakeRow(settings).choices.map(([id, label]) => ({ id, label, value: id })), pick: choice => { writePersonSetting({ keepAwake: choice.value }); closeSheet(); } })
+        : item.id === 'awake-except' ? openSheet({ kind: 'sessioninput', title: 'Never keep awake on these sites', allowEmpty: true, initial: (settings?.engine?.keepAwakeExcept ?? []).join(', '), note: keepAwakeExceptRow(settings).explanation, onSubmit: text => {
+          try {
+            const origins = keepAwakeSites(text);
+            if (origins.some(origin => canonicalSiteOrigin(origin) !== origin)) throw Error('enter the addresses of the sites, such as www.bank.com, separated by commas');
+            if (writePersonSetting({ keepAwakeExcept: origins })) closeSheet();
+          } catch (error) { saveFailed(error); }
+        } }) : item.id === 'reuse' ? openSheet({ kind: 'settingmenu', title: 'Use an open session that is free', items: [{ id: 'on', label: 'On', value: true }, { id: 'off', label: 'Off', value: false }], pick: choice => { writePersonSetting({ useOpenSession: choice.value }); closeSheet(); } }) : item.id === 'life' ? openSheet({ kind: 'lifetime' }) : openSheet({ kind: 'settingmenu', title: 'Session idle limit',
         items: [...IDLE_CHOICES, { id: 'custom', label: 'Custom…' }], pick: item => { if (item.id === 'custom') openSheet({ kind: 'idleminutes' }); else { writeIdleLimit(item.ms); closeSheet(); } } }) }) };
     if (kind === 'sessionnotice') return { node: h(Sheet, { c, width: layout.sheetW, title: 'Close timers', onClose: closeSheet,
       footer: [{ k: 'Esc', label: 'close', run: closeSheet }] }, T(null, sheet.text)) };
     if (kind === 'sessionconfirm') return { node: h(ConfirmSheet, { c, width: layout.sheetW, title: sheet.title ?? 'Confirm', lines: sheet.lines ?? [sheet.sentence], confirmLabel: 'confirm', onClose: closeSheet, onConfirm: sheet.onConfirm, ...(sheet.tone ? { tone: sheet.tone } : {}) }) };
     // CARDFIX1212: the person says which card part a field of theirs holds; the choice goes to the vault, never to a page.
     if (kind === 'confirmmeaning') return { node: h(MenuSheet, { c, width: layout.sheetW, title: sheet.title, note: sheet.note, onClose: closeSheet, items: sheet.items, onPick: sheet.onPick }) };
-    if (kind === 'sessioninput') return { node: h(InputSheet, { c, width: layout.sheetW, title: sheet.title, note: sheet.note, choices: sheet.choices, allowEmpty: sheet.allowEmpty, tone: sheet.tone, onClose: closeSheet, onSubmit: sheet.onSubmit, submitLabel: sheet.submitLabel ?? 'continue', blind: sheet.blind === true}) };
+    if (kind === 'sessioninput') return { node: h(InputSheet, { c, width: layout.sheetW, title: sheet.title, note: sheet.note, choices: sheet.choices, allowEmpty: sheet.allowEmpty, tone: sheet.tone, onClose: closeSheet, onSubmit: sheet.onSubmit, submitLabel: sheet.submitLabel ?? 'continue', blind: sheet.blind === true, ...(typeof sheet.initial === 'string' ? { initial: sheet.initial } : {}) }) };
     if (kind === 'sessiontime') return { node: h(MenuSheet, { c, width: layout.sheetW, title: 'Close in…', closeOnPick: false, onClose: closeSheet,
       items: [['1h', '1 hour'], ['3h', '3 hours'], ['6h', '6 hours'], ['custom', 'Custom…'], [null, 'Clear close time']].map(([value, label], index) => ({ id: index, label, value })), onPick: item => sheet.pick(item.value) }) };
     if (kind === 'sessiondetail') {

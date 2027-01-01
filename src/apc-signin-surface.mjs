@@ -26,8 +26,11 @@ export function providerButtonRegexSource(provider) {
   const name = names[String(provider ?? '').toLowerCase()];
   if (!name) return null;
   const acct = '(?:personal|work(?:\\s+or\\s+school)?|school)';
-  return `^(?:(?:sign[ -]?in|log[ -]?in|login|continue)\\s+with|se connecter avec|continuer avec|iniciar sesi[oó]n con|continuar con|acceder con|anmelden mit|einloggen mit|weiter mit|entrar com|continuar com|acessar com)\\s+(?:(?:your|an?)\\s+)?(?:${acct}\\s+)?${name}(?:\\s+(?:${acct}\\s+)?account)?[.!]?$`
-    + `|^(?:${name}(?:で|として)?(?:ログイン|サインイン|続行)|使用\\s*${name}\\s*(?:登录|登入|继续))$`;
+  // A mark or an arrow beside the words ("Sign in with Microsoft →", an icon) is no part of the name: anything but letters
+  // and digits may stand before and after it. A further word ("... Microsoft Teams") still is another button.
+  const edge = '[^\\p{L}\\p{N}]*';
+  return `^${edge}(?:(?:sign[ -]?in|log[ -]?in|login|continue)\\s+with|se connecter avec|continuer avec|iniciar sesi[oó]n con|continuar con|acceder con|anmelden mit|einloggen mit|weiter mit|entrar com|continuar com|acessar com)\\s+(?:(?:your|an?)\\s+)?(?:${acct}\\s+)?${name}(?:\\s+(?:${acct}\\s+)?account)?${edge}$`
+    + `|^${edge}(?:${name}(?:で|として)?(?:ログイン|サインイン|続行)|使用\\s*${name}\\s*(?:登录|登入|继续))${edge}$`;
 }
 
 // Inside a provider-origin iframe (e.g. accounts.google.com/gsi/button or One Tap), generic brand buttons say

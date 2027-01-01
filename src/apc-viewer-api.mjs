@@ -32,7 +32,7 @@ import { loadAutoMapSettings, setAutoMapSettings } from './apc-auto-map-settings
 import { isHosted } from './apc-hosted.mjs';
 import { TYPESAFE_SYSTEM_ONE_URL, APC_CLOUD_URL, OAUTH_DEFAULT_PROVIDERS } from './pure/apc-settings-schema.mjs';
 import { identityKernelRequest, readIdentityKernelStatus } from './apc-identity-kernel.mjs';
-import { IDLE_CHOICES, TRANSFER_MODE_CHOICES, REPLAY_CHOICES, REPLAY_AUTOMATIC_TEXT, SOBRIETY_CHOICES, PERSON_CHOICES, settingsSectionRows, FAST_MODE_CHOICES, ON_OFF_CHOICES, SETTLE_CHOICES, REPLIES_CHOICES, COOKIE_BANNER_CHOICES, WINDOW_GROW_CHOICES, CARD_FILL_CHOICES, cloudKeyBindingRow } from './apc-settings-model.mjs';
+import { IDLE_CHOICES, TRANSFER_MODE_CHOICES, REPLAY_CHOICES, REPLAY_AUTOMATIC_TEXT, SOBRIETY_CHOICES, PERSON_CHOICES, settingsSectionRows, keepAwakeRow, keepAwakeExceptRow, keepAwakeSites, FAST_MODE_CHOICES, ON_OFF_CHOICES, SETTLE_CHOICES, REPLIES_CHOICES, COOKIE_BANNER_CHOICES, WINDOW_GROW_CHOICES, CARD_FILL_CHOICES, cloudKeyBindingRow } from './apc-settings-model.mjs';
 import { boundVaultId, loadBinding, createBoundVault, validateNewVault, NEW_VAULT_LIMIT } from './apc-broker-binding.mjs';
 import { insideVaultKeyStore } from './apc-protected-paths.mjs';
 import { replaceVault } from './apc-viewer-vault-write.mjs';
@@ -384,6 +384,8 @@ export function settingsView(options = {}) {
     { id: 'useOpenSession', group: 'Session defaults', key: 'engine.useOpenSession', label: 'Use an open session that is free',
       current: settings.engine.useOpenSession, value: settings.engine.useOpenSession === false ? 'Off' : 'On',
       choices: [['true', 'On'], ['false', 'Off']], defaultChoice: 'true' },
+    { ...keepAwakeRow(settings), group: 'Session defaults', current: settings.engine.keepAwake },
+    { ...keepAwakeExceptRow(settings), group: 'Session defaults', current: settings.engine.keepAwakeExcept?.join(', ') ?? null, choices: null },
     { id: 'life', group: 'Session defaults', key: 'engine.closeAfterMs', label: 'Close all sessions after',
       inputScale: 60000, inputUnit: 'minutes', current: settings.engine.closeAfterMs ?? null, value: durationWords(settings.engine.closeAfterMs), choices: null },
     { id: 'replay', group: 'Procedures', key: 'replay.mode', label: 'Replay', current: replay.mode,
@@ -1118,6 +1120,8 @@ export async function startViewerApi({ env = process.env, backend = createSessio
         if (object(input.engine?.fast) && Object.hasOwn(input.engine.fast, 'mode') && !['standard', 'fast', 'lean'].includes(input.engine.fast.mode))
           throw failure(400, 'invalid_request', 'Drive accepts standard, fast (Adaptive) or lean (Lean, fast and unverified).');
         // The router switch is kept out of settings.json for rollback compatibility.
+        // The exceptions are one line of addresses on the page: each is taken down to its site here.
+        if (object(input.engine) && typeof input.engine.keepAwakeExcept === 'string') input.engine.keepAwakeExcept = keepAwakeSites(input.engine.keepAwakeExcept);
         if (Object.hasOwn(input, 'engine') && object(input.engine?.siteRouter)) {
           if (Object.keys(input.engine.siteRouter).length !== 1 || !['on', 'off'].includes(input.engine.siteRouter.enabled))
             throw failure(400, 'invalid_request', 'Browserless site operations accepts on or off.');

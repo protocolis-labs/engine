@@ -323,6 +323,8 @@ const historyRecord = () => historyRecordMade ??= createHistoryRecord({ dir: () 
   enabled: () => !viewLaneHosted() && loadHistorySettings().enabled === 'on', keepDays: () => loadHistorySettings().keepDays });
 import { personCanSolveLine } from '../../../src/pure/person-can-solve.mjs';
 import { challengeViewJournal } from '../../../src/pure/challenge-view.mjs';
+import { codeSourceFor, totpSeedFieldOf } from '../../../src/apc-broker-totp.mjs';
+const codeRefusals = new Map();
 import { createSignInProof, signInMarkCounts, signInSurface } from '../../../src/apc-sign-in-proof.mjs';
 import { checkedPasskeyPage, checkedPasskeyStep, passkeyStepSurface } from '../../../src/apc-passkey-step.mjs';
 // EXP239 — resident warm-session owner (generic, site-neutral).
@@ -490,6 +492,7 @@ function fastModeSaid() {
 import { verifyRelayPin } from '../../../src/apc-broker-relay-pin.mjs';
 import { startOwnerBrokerRelay } from '../../../src/apc-broker-relay.mjs';
 import { createWarmSessionIdleMonitor } from '../../../src/apc-warm-idle.mjs';
+import { createKeepAwakeRounder, keepAwakeAnswer, keepAwakeOffersSignOut, keepAwakeTarget } from '../../../src/apc-keep-awake.mjs';
 import { createOpContext, createReplyLine, currentOp, defaultOpLimitMs, opEndAnswer, opLimitMs, opStore, OpEndedError,
   OP_LIMIT_MAX_MS, raceOpEnd } from '../../../src/apc-op-bounds.mjs';
 import { journalSettleWaits, recordSettleWaits, ACTING_OPS } from '../../../src/apc-op-bounds.mjs'; // SETTLEWHY: the journal's settle-wait records
@@ -505,6 +508,14 @@ import { closedFreshnessJournal } from '../../../src/page-freshness-projection.m
 setReceiptTextMask(text => scrubTypedSecrets([text])[0]);
 
 let idleMonitor = null;
+let keepAwakeTimer = null;
+let keepAwakeRounder = null;
+let keepAwakeAddress = null;
+let keepAwakeRoundQueued = false;
+let keepAwakeRestartPending = false;
+let keepAwakeRestartNextAt = 0;
+let keepAwakeLastProof = null;
+let keepAwakeStoppedMark = null;
 let sessionLifeCommandActive = false; // AGENTSET20
 // ariaRegion's first snapshot per token (research op): the before of its diff.
 const ariaRegionSnapshots = new Map();
@@ -1969,6 +1980,23 @@ tunnel.watchPage?.(() => runtime?.soleAddress?.() ?? null);
 // profile too (above); this layer is kept exactly, as the protected and
 // portable one.
 const sessionStateRoot = path.join(sessionScopeRoot, 'warm-session-state');
+const keepAwakeFactPath = path.join(sessionStateRoot, 'keep-awake.json');
+let keepAwakeSignOutFact = null;
+try {
+  const saved = JSON.parse(readFileSync(keepAwakeFactPath, 'utf8'));
+  if (saved?.state === 'signed_out' && typeof saved.at === 'string' && typeof saved.site === 'string'
+    && (saved.loginId === null || typeof saved.loginId === 'string')) keepAwakeSignOutFact = saved;
+} catch { /* no prior signed-out fact */ }
+function clearKeepAwakeSignOut() {
+  keepAwakeSignOutFact = null;
+  try { rmSync(keepAwakeFactPath, { force: true }); } catch { /* best effort; memory is authoritative for this owner */ }
+}
+function recordKeepAwakeSignOut(site) {
+  const fact = { state: 'signed_out', at: new Date().toISOString(), site: typeof site === 'string' ? site : null,
+    loginId: keepAwakeLastProof ?? null };
+  keepAwakeSignOutFact = fact;
+  try { mkdirSync(sessionStateRoot, { recursive: true, mode: 0o700 }); writeStateAtomic(keepAwakeFactPath, `${JSON.stringify(fact)}\n`, { durable: true }); } catch { /* C can still use the in-memory fact */ }
+}
 const cookieStatePath = path.join(sessionStateRoot, 'cookies.json');
 // The jar's semantics, so it neither resurrects what a site deleted nor drops
 // what this browser never held:
@@ -2181,6 +2209,9 @@ function brokerReferenceSnapshot(ref, destinationOrigin) {
   }
   if (candidates.length !== 1 || !candidates[0].fields.some(row => row.label === field)) throw new BrokerReferenceError('broker_field_absent');
   const entry = candidates[0];
+  if (entry.type === 'totp-seed') throw new BrokerReferenceError('broker_private_field_invalid');
+  // (a login's own setup key, whichever label holds it, is used only to make a code)
+  if (totpSeedFieldOf({ ...entry, fields: entry.fields.filter(row => row.label === field) }) !== null) throw new BrokerReferenceError('broker_private_field_invalid');
   const revision = JSON.stringify(entry);
   const validate = () => {
     if (!isPersonalRef(ref)) assertBrokerSite(entry.origin, destinationOrigin, loadApcSettings().broker.siteBinding);
@@ -11455,6 +11486,7 @@ async function handle(command, { brokerPermit = null, searchTyping = false } = {
       return { ok: true, replay, alive: true, ...(closing ? { closing: true } : {}), lastState: lastObservation?.state ?? null,
         ...(typeof sessionPageSummary === 'function' ? { page: sessionsTabKnownPage ?? sessionPageSummary(lastObservation, kernel.lastTopLevelUrl) } : {}), // SESSIONSTAB20
         holder: leaseView(), queueDepth, idle: idleMonitor?.status() ?? null,
+        ...(keepAwakeSignOutFact ? { keepAwake: keepAwakeSignOutFact } : {}),
         reuse: { ...(await reuseSafety()), ...(command?.whose === true ? { auth: await reuseAuth() } : {}) },
         busyMs: busySince === null ? 0 : Date.now() - busySince,
         kernel: kernelView(), lane: laneHealth(), profile: chromeProfile(),
@@ -12191,6 +12223,23 @@ async function handle(command, { brokerPermit = null, searchTyping = false } = {
           surface: async () => (signInLooked = await (typeof runtime?.signInSurface === 'function'
             ? runtime.signInSurface({ deadlineAtMs: opUntil(6_000) }) : { available: false })),
           privateFill: fill => guardedHandle({ op: 'brokerPrivateFill', ...fill }),
+          // Where this login's one-time code comes from (src/apc-broker-totp.mjs): an entry's id, never a seed or a code.
+          codeSource: (entryId, origin) => {
+            const held = brokerVault?.isOpen ? brokerVault.list().entries.find(entry => entry.id === entryId) : null;
+            const source = held ? codeSourceFor(brokerVault, held, origin, { oneLogin: true }) : { ok: false, reason: 'otp_absent' };
+            return source.ok ? { ok: true, entryId: source.entry.id } : source;
+          },
+          // Whether the page has sent something itself since the code was typed: 'pending', 'sent' (a write that carries a code's
+          // figures), or null. Only the word leaves here.
+          sentItself: since => {
+            try {
+              if (runtime.pendingRequestsAfter(since) > 0) return 'pending';
+              return (runtime.readNetworkJournal({ sinceMs: since }).entries ?? []).some(entry => !['GET', 'HEAD'].includes(entry.method) && /(?<!\d)\d{6,8}(?!\d)/u.test(entry.requestPayload ?? '')) ? 'sent' : null;
+            } catch { return null; }
+          },
+          // A login whose codes a site has just refused gets no more of them there for ten minutes, whoever asks: sites lock.
+          codeRefusal: { note: (entryId, origin) => { codeRefusals.set(`${entryId} ${origin}`, Date.now()); },
+            recent: (entryId, origin) => Date.now() - (codeRefusals.get(`${entryId} ${origin}`) ?? -Infinity) < 10 * 60_000 },
           openTransfer: () => privateBroker.open(),
           closeTransfer: token => privateBroker.close(token),
           beforeSend: () => blindFillGuard.before({ op: 'press' }),
@@ -24273,6 +24322,145 @@ async function closeProxyBriefly() {
   new Promise(resolve => { setTimeout(resolve, 500).unref?.(); })]);
 }
 
+// Keeping a signed-in session awake (src/apc-keep-awake.mjs): switched on by
+// engine.keepAwake alone. A round is never counted as activity, is appended
+// only when the queue is idle, and gives way to the next command.
+const keepAwakeSiteEnabled = address => {
+  try {
+    const origin = new URL(address).origin;
+    const engine = loadEngineSettings().engine;
+    // (the whole site: "bank.com" also stands for www.bank.com)
+    if (engine.keepAwakeExcept?.some(row => row === origin || (siteOfAddress(row) !== null && siteOfAddress(row) === siteOfAddress(address)))) return false;
+    const general = engine.keepAwake;
+    if (['1h', '4h', 'until-closed'].includes(general)) {
+      const limit = general === '1h' ? 60 * 60_000 : general === '4h' ? 4 * 60 * 60_000 : null;
+      const last = idleMonitor?.status?.().lastActivityAt;
+      if (limit === null || Number.isSafeInteger(last) && Date.now() - last < limit) return true;
+      return false;
+    }
+    return false; // (a site's own `idle: keep` keeps its session open, as ever, and asks the site nothing)
+  } catch { return false; }
+};
+const KEEP_AWAKE_PACE_MS = 5 * 60_000;
+// Read in APC's own world: whether the page offers to sign out, and whether it has a box for a password (shown or not).
+const KEEP_AWAKE_PAGE = String.raw`const words = /^\W*(?:(?:log|sign)[ -]?(?:out|off)|abmelden|ausloggen|se d[ée]connecter|d[ée]connexion|cerrar sesi[oó]n|salir|sair|terminar sess[aã]o|esci|disconnetti|uitloggen|afmelden|wyloguj(?: si[eę])?|logga ut|log ud|logg ut|выйти|выход|ログアウト|退出登录|登出)\W*$/iu, way = /(?:^|[/?&=_.-])(?:log|sign)[-_]?(?:out|off)(?=$|[/?#&.])/iu, named = /^(?:[a-z]{2,8}[-_]?)?(?:log|sign)[-_]?(?:out|off)(?:[-_]?(?:btn|button|link|form|item|menu))?$/iu;
+let signOut = false; for (const el of [...document.querySelectorAll('a, button, [role="button"], [role="menuitem"], form[action], input[type="submit"]')].slice(0, 3000)) {
+  const said = (el.localName === 'form' ? '' : (el.textContent || el.value || el.getAttribute('aria-label') || '')).replace(/\s+/gu, ' ').trim();
+  if ((said.length < 40 && words.test(said)) || [el.getAttribute('href'), el.getAttribute('action')].some(at => at && way.test(at.slice(0, 600))) || [el.id, el.getAttribute('data-testid')].some(at => at && named.test(at))) { signOut = true; break; } }
+const boxes = [...document.querySelectorAll('input[type="password"]')]; return { signOut, password: boxes.length > 0, passwordShown: boxes.some(el => el.getClientRects().length > 0) };`;
+const keepAwakePace = () => {
+  const test = Number(process.env.APC_KEEP_AWAKE_TEST_PACE_MS);
+  return process.env.APC_TEST_ISOLATED === '1' && Number.isSafeInteger(test) && test >= 1_000 && test <= 60_000
+    ? test : KEEP_AWAKE_PACE_MS;
+};
+const keepAwakeSession = async () => {
+  const address = runtime?.currentAddress?.();
+  if (typeof address !== 'string' || !/^https?:\/\//u.test(address)) return { open: false, signedIn: false, reason: 'closed' };
+  const site = typeof siteOfAddress === 'function' ? siteOfAddress(address) : null;
+  if (typeof site !== 'string' || site === '') return { open: true, signedIn: false, reason: 'unknown_proof' };
+  let proof = null;
+  try { proof = await signInProof.login(site); } catch { proof = null; }
+  if (typeof proof === 'string' && proof !== '') {
+    keepAwakeLastProof = proof;
+    clearKeepAwakeSignOut();
+    return { open: true, signedIn: true, proof };
+  }
+  if (keepAwakeStoppedMark !== null
+    && runtime?.pageRevision?.()?.documentGeneration === keepAwakeStoppedMark.documentGeneration) {
+    return { open: true, signedIn: false, reason: 'unknown_proof' };
+  }
+  // Signed in by hand, or by another way than a saved login: the page offers to sign out and shows no box for a password.
+  let shows = null;
+  try { shows = (await runtime.pageReadBounded({ source: KEEP_AWAKE_PAGE, deadlineAtMs: Date.now() + 1_500 }))?.result ?? null; } catch { shows = null; }
+  if (shows?.signOut !== true || shows.passwordShown === true) return { open: true, signedIn: false, reason: 'unknown_proof' };
+  keepAwakeLastProof = 'page';
+  clearKeepAwakeSignOut();
+  return { open: true, signedIn: true, proof: keepAwakeLastProof };
+};
+// One quiet GET, as a reload would send it, in a tab of its own that runs no script (the document reader's way): the page and
+// what it has sent stay as they are. Never beside a form somebody has begun: some sites renew its token with every page.
+let keepAwakeOffered = null; // the address whose last answer offered to sign out
+const keepAwakeAsk = async () => {
+  const address = runtime?.currentAddress?.(), target = typeof address === 'string' ? keepAwakeTarget(address) : null;
+  if (target === null) return { kind: 'none' };
+  let facts = null, shows = null;
+  try { facts = await runtime.facets({ deadlineAtMs: Date.now() + 1_500, formAttributes: true }); } catch { facts = null; }
+  if (!facts || Number(facts.unsent ?? 0) > 0 || Number(facts.guarded ?? 0) > 0) return { kind: 'none' };
+  try { shows = (await runtime.pageReadBounded({ source: KEEP_AWAKE_PAGE, deadlineAtMs: Date.now() + 1_500 }))?.result ?? null; } catch { shows = null; }
+  const control = new AbortController(), site = siteOfAddress(address);
+  // A command that arrives meanwhile does not wait for the site.
+  const watch = setInterval(() => { if (queueDepth > 1 || closing) control.abort(); }, 100);
+  try {
+    const got = await signInProof.ownRequest(site, () => runtime.documentRequest({ url: target.url, maximumBytes: 2 * 1024 * 1024, deadlineAtMs: Date.now() + 8_000, signal: control.signal, own: true }),
+      answer => new Map(answer?.own && answer.own.elsewhere !== true ? answer.own.set.map(([name, value]) => [name, createHash('sha256').update(signInSalt).update(value).digest('base64url').slice(0, 22)]) : []));
+    if (control.signal.aborted) return { kind: 'gave_way' };
+    const body = Buffer.isBuffer(got?.bytes) ? got.bytes.toString('utf8') : '';
+    const kind = keepAwakeAnswer({ asked: target.url, status: got?.status, url: got?.url, body, pagePassword: shows?.password === true, offeredSignOut: keepAwakeOffered === target.url });
+    if (kind === 'in') keepAwakeOffered = keepAwakeOffersSignOut(body) ? target.url : null;
+    return { kind, same: target.same };
+  } catch { return { kind: control.signal.aborted ? 'gave_way' : 'again' }; } finally { clearInterval(watch); }
+};
+function keepAwakeHolds() {
+  if (keepAwakeRounder?.holds() !== true) return false;
+  const address = runtime?.currentAddress?.();
+  return typeof address === 'string' && keepAwakeSiteEnabled(address);
+}
+function stopKeepAwake() {
+  keepAwakeRounder?.stop(); keepAwakeRounder = null; keepAwakeAddress = null;
+}
+function keepAwakeTick() {
+  if (closing || keepAwakeRoundQueued || queueDepth > 0 || sessionLifeCommandActive || leaseLive()) return;
+  try { if (viewControl?.status?.() !== null) return; } catch { return; }
+  const address = runtime?.currentAddress?.();
+  if (typeof address !== 'string' || !keepAwakeSiteEnabled(address)) { stopKeepAwake(); return; }
+  if (keepAwakeRounder?.status?.().stopped === true) {
+    if (keepAwakeRestartPending || Date.now() < keepAwakeRestartNextAt) return;
+    keepAwakeRestartPending = true;
+    void keepAwakeSession().then(state => {
+      const documentGeneration = runtime?.pageRevision?.()?.documentGeneration ?? null;
+      const newProof = keepAwakeStoppedMark === null
+        || state?.proof !== keepAwakeStoppedMark.loginId
+        || documentGeneration !== keepAwakeStoppedMark.documentGeneration;
+      if (state?.signedIn === true && state?.proof && newProof) {
+        keepAwakeRounder = null;
+        keepAwakeAddress = null;
+        keepAwakeStoppedMark = null;
+      } else keepAwakeRestartNextAt = Date.now() + keepAwakePace();
+    }).catch(() => { keepAwakeRestartNextAt = Date.now() + keepAwakePace(); })
+      .finally(() => { keepAwakeRestartPending = false; });
+    return;
+  }
+  if (keepAwakeRounder === null || keepAwakeAddress !== address) {
+    keepAwakeRounder?.stop();
+    keepAwakeAddress = address;
+    const paceMs = keepAwakePace(), test = paceMs !== KEEP_AWAKE_PACE_MS;
+    keepAwakeRounder = createKeepAwakeRounder({ clock: Date.now, session: keepAwakeSession, ask: keepAwakeAsk, paceMs,
+      ...(test ? { minPaceMs: Math.min(1_000, paceMs), maxPaceMs: paceMs * 3, soonMs: paceMs } : {}),
+      pointerMove: () => runtime.keepAwakePointerMove({ deadlineAtMs: Date.now() + 2_000 }),
+      notice: () => runtime.keepAwakeNotice({ deadlineAtMs: Date.now() + 2_000 }) });
+  }
+  if (!keepAwakeRounder.due()) return;
+  keepAwakeRoundQueued = true;
+  queueDepth += 1;
+  if (busySince === null) busySince = Date.now();
+  queue = queue.then(async () => {
+    // A command that arrived after the timer fired gets the turn. This is the
+    // queue's yield point; the round is never inserted ahead of waiting work.
+    if (queueDepth > 1 || closing || sessionLifeCommandActive || leaseLive()) return;
+    const result = await keepAwakeRounder?.round();
+    if (result?.reason === 'signed_out') {
+      const address = runtime?.currentAddress?.();
+      const site = typeof siteOfAddress === 'function' ? siteOfAddress(address) : null;
+      keepAwakeStoppedMark = { loginId: keepAwakeLastProof, documentGeneration: runtime?.pageRevision?.()?.documentGeneration ?? null };
+      if (typeof site === 'string') { try { signInProof.end(site); } catch {} recordKeepAwakeSignOut(site); }
+    }
+  }).catch(() => {}).finally(() => {
+    keepAwakeRoundQueued = false;
+    queueDepth = Math.max(0, queueDepth - 1);
+    if (queueDepth === 0) busySince = null;
+  });
+}
+
 const shutdown = async (code = 0) => {
   if (typeof viewControl === 'object') viewControl.end('session_ended'); // LIVEVIEW1112 (ruling 183)
   if (typeof sessionView === 'object' && sessionView) await sessionView.end('session_ended').catch(() => {});
@@ -24280,6 +24468,7 @@ const shutdown = async (code = 0) => {
   if (typeof windowConsentStore === 'object' && windowConsentStore.replacing !== true) windowConsentStore.clear(); // CONSENT27
   if (closing) return;
   closing = true;
+  if (typeof stopKeepAwake === 'function') { clearInterval(keepAwakeTimer); keepAwakeTimer = null; stopKeepAwake(); } // (typeof: seam sandboxes)
   await Promise.race([
     Promise.resolve().then(() => joinAutoMapAtClose()).catch(() => {}),
     new Promise(resolve => setTimeout(resolve, 5_000)),
@@ -24396,11 +24585,13 @@ process.on('SIGINT', endWindowSession);
 process.on('SIGBREAK', endWindowSession);
 
 sessionPlan.start(); // AGENTSET20: start timers only after owner startup.
+keepAwakeTimer = setInterval(keepAwakeTick, 1_000);
+keepAwakeTimer.unref?.();
 idleMonitor = createWarmSessionIdleMonitor({
   clock: sessionLifeClock.now, // AGENTSET20: plan and idle time use the same clock.
   readIdleTimeoutMs: () => loadEngineSettings().engine.idleTimeoutMs,
   ...{ readIdleTimeoutMs: readSessionIdleTimeoutMs }, // TIGHTEN20 B: effective live limit.
-  isBusy: () => closing || queueDepth > 0 || busySince !== null || leaseLive()
+  isBusy: () => closing || queueDepth > 0 || busySince !== null || leaseLive() || keepAwakeHolds()
     // LIVEVIEW1112 (ruling 183): a person in control of the page keeps the session; a view that only watches does not.
     || (typeof viewControl === 'object' && viewControl.holdsSession())
     // OAUTH16 part 2: a person working in an account window keeps the session.

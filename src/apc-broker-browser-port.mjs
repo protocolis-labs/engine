@@ -452,6 +452,21 @@ export function brokerRuleTargetSource(element, { includePaymentField = false, r
           || ['username', 'emailaddress', 'login', 'phone', 'phonenumber', 'telephone'].some(token => compactText.includes(token))) kind = 'username';
       }
     }
+    // Whether this box asks for a one-time code, by the SAME rule as the sign-in's page read (src/apc-signin-fields.mjs, its
+    // `codes`; tests/signin-code-agree.test.mjs holds the two together). A fact beside `kind`, never instead of it: what a
+    // password's fill sees of its box is as it was.
+    const code = (() => {
+      if (element.localName !== 'input' || generic || !['text', 'email', 'tel', 'number', 'password'].includes(element.type)) return false;
+      if (autocomplete.has('one-time-code')) return element.getAttribute('maxlength') !== '1';
+      if ([...autocomplete].some(token => token.startsWith('cc-') || token.endsWith('-password') || token === 'username')) return false;
+      const split = value => `${value ?? ''}`.replace(/([a-z])([A-Z])/gu, '$1 $2');
+      const shown = [element.getAttribute('aria-label'), labelsFor(element), element.getAttribute('placeholder'), element.name, element.id].map(value => `${value ?? ''}`.trim()).find(Boolean);
+      const CODE_SAID = /one[\s_-]*time[\s_-]*(?:code|pass(?:word|code)|pin)|(?:verification|authenticat(?:ion|or))[\s_-]*(?:app[\s_-]*)?code|(?<![a-z])(?:otp|totp|mfa|2fa)(?![a-z])/giu;
+      const CODE_BESIDE = /(?<![a-z])(?:enter|please|your|the|an?|code|token|value|box|field|input|six|digits?)(?![a-z])|[^\p{L}]+/giu;
+      if (element.type === 'password') { const said = split(shown), rest = said.replace(CODE_SAID, ' '); return rest !== said && rest.replace(CODE_BESIDE, '') === ''; }
+      const CODE_NAMED = /(?:^|[^a-z])(?:otp|totp|mfa|2fa|one[\s_-]*time[\s_-]*(?:code|pass(?:word|code)?|pin)|(?:verification|security|authenticat(?:ion|or)|login|sign[\s_-]?in)[\s_-]*(?:app[\s_-]*)?code|passcode)(?:$|[^a-z])|^\s*(?:enter\s+(?:the\s+|your\s+)?)?(?:\d[\s-]*digit\s+)?code\s*[:*]?\s*$/iu;
+      return element.getAttribute('maxlength') !== '1' && [shown, element.name, element.id, element.getAttribute('placeholder')].some(value => CODE_NAMED.test(split(value)));
+    })();
     let paymentField, addressPart;
     if (includePaymentField) {
       // Categorical payment evidence for a private fill into an explicitly
@@ -567,7 +582,7 @@ export function brokerRuleTargetSource(element, { includePaymentField = false, r
     const supportedControl = ['input', 'textarea', 'select'].includes(element.localName)
       || element.getAttribute('role') === 'combobox';
     // LINKTRAPS R1: the rule evidence (site lock, destinations) names the receiving document's own origin.
-    return { origin: (() => { try { return typeof self !== 'undefined' && typeof self?.origin === 'string' ? self.origin : location.origin; } catch { return typeof location === 'undefined' ? undefined : location.origin; } })(), kind, ...(paymentField ? { paymentField } : {}), ...(addressPart ? { addressPart } : {}),
+    return { origin: (() => { try { return typeof self !== 'undefined' && typeof self?.origin === 'string' ? self.origin : location.origin; } catch { return typeof location === 'undefined' ? undefined : location.origin; } })(), kind, ...(code ? { code: true } : {}), ...(paymentField ? { paymentField } : {}), ...(addressPart ? { addressPart } : {}),
       // (EDGEFRAMES F4, R17: a read-only box that says it opens when focused, by the page's own onfocus attribute, is
       // focused at the write and refused there if it stays read-only; any other read-only box is refused before review.)
       writable: element.isConnected === true && supportedControl && !element.disabled

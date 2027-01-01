@@ -18226,6 +18226,55 @@ export class BrowserKernelPlaywrightRuntime {
   // a short pointer path, a gentle scroll, a brief dwell. Trusted input
   // primitives only; never presented as proof of humanity, just the same
   // idle motion every real visitor's page load carries.
+  // Keeping a session awake: the page's own session notices, when present. Exact
+  // phrases only; a page without one simply returns clicked:false and the
+  // quiet GET remains the independent contact.
+  async keepAwakeNotice(input = {}) {
+    this.#requireLivePage();
+    const deadlineAtMs = Number.isSafeInteger(input.deadlineAtMs) ? input.deadlineAtMs : this.#clock() + 3_000;
+    const phrases = /^(?:yes, )?(?:stay (?:signed|logged) in|stay connected|keep me (?:signed|logged) in|(?:continue|extend|renew|resume) (?:my )?session|i'?m (?:still )?here|continue working|keep working|angemeldet bleiben|rester connect[ée]|mantener la sesi[oó]n(?: iniciada)?|seguir conectado)$/iu;
+    return this.#actionBound(async () => {
+      const dialogs = await this.#view().locator('dialog[open], [role="dialog"], [role="alertdialog"], [role="alert"], [aria-modal="true"]').all();
+      for (const dialog of dialogs) {
+        if (this.#clock() >= deadlineAtMs || !(await dialog.isVisible().catch(() => false))) continue;
+        const controls = await dialog.locator('button, a[href], [role~="button"]').all();
+        for (const control of controls) {
+          if (!(await control.isVisible().catch(() => false))) continue;
+          const label = `${await control.getAttribute('aria-label').catch(() => '') || await control.innerText().catch(() => '')}`
+            .normalize('NFKC').replace(/\s+/gu, ' ').trim();
+          const phrase = label.replace(/[\u2018\u2019]/gu, "'").replace(/[.!]$/u, '');
+          if (!phrases.test(phrase)) continue;
+          await control.click({ timeout: Math.max(1, deadlineAtMs - this.#clock()) });
+          return { clicked: true, phrase };
+        }
+      }
+      return { clicked: false };
+    }, { ...input, deadlineAtMs }, 'keep-awake notice', 3_000);
+  }
+
+  // Keeping a session awake: one trusted pointer move to a point the engine's isolated
+  // read found empty of controls. If no such point is visible, it refuses
+  // rather than guessing over a page surface that might be actionable.
+  async keepAwakePointerMove(input = {}) {
+    this.#requireLivePage();
+    if (!this.#page || !this.#context) fail('browser_kernel_playwright_context_unavailable', 'keep-awake pointer requires an open context');
+    const deadlineAtMs = Number.isSafeInteger(input.deadlineAtMs) ? input.deadlineAtMs : this.#clock() + 2_000;
+    const read = await this.pageReadBounded({ deadlineAtMs: Math.min(deadlineAtMs, this.#clock() + 1_000), source: `
+      const interactive = 'a,button,input,textarea,select,option,summary,[role],[tabindex],[contenteditable="true"],[onclick],[onmousedown],[onpointerdown]';
+      const points = [[8, 8], [innerWidth - 8, 8], [8, innerHeight - 8], [innerWidth - 8, innerHeight - 8],
+        [Math.floor(innerWidth / 2), Math.floor(innerHeight / 2)]];
+      for (const [x, y] of points) {
+        if (x < 1 || y < 1 || x >= innerWidth - 1 || y >= innerHeight - 1) continue;
+        const hit = document.elementFromPoint(x, y);
+        if (!hit || hit === document.body || hit === document.documentElement || (!hit.closest(interactive) && getComputedStyle(hit).cursor !== 'pointer')) return { x, y };
+      }
+      return null;` });
+    const point = read?.result;
+    if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return { moved: false, reason: 'no_empty_spot' };
+    return this.#actionBound(signal => this.#bounded(() => this.#page.mouse.move(point.x, point.y, { steps: 2 }), deadlineAtMs),
+      { ...input, deadlineAtMs }, 'keep-awake pointer', 2_000).then(() => ({ moved: true }));
+  }
+
   async warmArrival(input = {}) {
     const outcome = await this.#arrival(input, 15_000, 'arrival warmth', async ({ viewport, act, pause, stage }) => {
       const startX = viewport.width * (0.3 + Math.random() * 0.2);
@@ -19932,6 +19981,10 @@ export class BrowserKernelPlaywrightRuntime {
         rejectResponse = error => { settled = true; reject(error); };
       });
       response.catch(() => {});
+      // What this request's own answers set, and whether one of them sent it to another address (for the sign-in's marks only).
+      const own = { elsewhere: false, set: [] };
+      // (this tab runs no script and asks for one page: every answer it gets is this request's; Fetch leaves Set-Cookie out)
+      if (input.own === true) session.on('Network.responseReceivedExtraInfo', event => { for (const [head, value] of Object.entries(event.headers ?? {})) if (head.toLowerCase() === 'set-cookie') for (const line of `${value}`.split('\n')) { const pair = line.split(';')[0], at = pair.indexOf('='); if (at > 0) own.set.push([pair.slice(0, at).trim(), pair.slice(at + 1).trim()]); } });
       paused = event => {
         void (async () => {
           if (event.frameId !== frameTree.frame.id || event.resourceType !== 'Document') {
@@ -19941,6 +19994,7 @@ export class BrowserKernelPlaywrightRuntime {
           const status = event.responseStatusCode ?? 0;
           const header = name => (event.responseHeaders ?? []).find(each => each.name.toLowerCase() === name)?.value ?? '';
           if ([301, 302, 303, 307, 308].includes(status) && header('location')) {
+            try { if (new URL(header('location'), event.request?.url ?? target.href).origin !== target.origin) own.elsewhere = true; } catch { own.elsewhere = true; }
             // DOCREAD0105: an address a form's submission brought (readDocument's avoid) is never asked: a redirect to one
             // ends here, before the browser sends it. The download op names none.
             if (Array.isArray(input.avoid) && input.avoid.length > 0) {
@@ -19973,7 +20027,7 @@ export class BrowserKernelPlaywrightRuntime {
           if (size > maximumBytes) { resolveResponse({ status, error: 'too-large', size }); return; }
           const bytes = Buffer.concat(chunks, size);
           resolveResponse({ status, type: header('content-type'), disp: header('content-disposition').slice(0, 160),
-            size, head: Array.from(bytes.subarray(0, 8)).join(','), b64: bytes.toString('base64'),
+            size, head: Array.from(bytes.subarray(0, 8)).join(','), b64: bytes.toString('base64'), ...(input.own === true ? { own } : {}),
             ...(header('etag') ? { etag: header('etag').slice(0, 200) } : {}), ...(header('last-modified') ? { lastModified: header('last-modified').slice(0, 100) } : {}),
             ...(Array.isArray(input.avoid) ? { url: `${event.request?.url ?? ''}`.slice(0, 4096) } : {}) });
         })().catch(rejectResponse);
@@ -20186,10 +20240,10 @@ export class BrowserKernelPlaywrightRuntime {
     if (engine === 'chromium' && typeof this.#context.newCDPSession === 'function') {
       const got = await this.downloadByAddress({ url: input.url, maximumBytes: input.maximumBytes, deadlineAtMs, avoid: Array.isArray(input.avoid) ? input.avoid : [],
         ...(typeof input.referer === 'string' ? { referrer: input.referer } : {}), ...(input.headers ? { headers: input.headers } : {}),
-        ...(input.signal ? { signal: input.signal } : {}) });
+        ...(input.signal ? { signal: input.signal } : {}), ...(input.own === true ? { own: true } : {}) });
       // The address the answer came from (after the browser's redirects), as asked.
       const facts = { status: got.status ?? 0, url: got.url || input.url, contentType: `${got.type ?? ''}`.slice(0, 200), disposition: `${got.disp ?? ''}`.slice(0, 300),
-        ...(got.etag ? { etag: got.etag } : {}), ...(got.lastModified ? { lastModified: got.lastModified } : {}), streamed: true };
+        ...(got.etag ? { etag: got.etag } : {}), ...(got.lastModified ? { lastModified: got.lastModified } : {}), ...(got.own ? { own: got.own } : {}), streamed: true };
       if (got.error === 'avoided') return { ...facts, error: 'avoided' };
       if (got.error === 'too-large') return { ...facts, error: 'too-large', size: got.size };
       return got.status === 200 && typeof got.b64 === 'string' ? { ...facts, bytes: Buffer.from(got.b64, 'base64') } : facts;
