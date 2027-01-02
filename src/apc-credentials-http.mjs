@@ -181,14 +181,38 @@ export function httpStyleOf(request) {
   return { style: request.scheme };
 }
 
-/** Mask every run of MASK_RUN or more characters that appears inside one of the forms, so partial echoes go too. */
-export function maskSecrets(text, forms) {
-  const grams = new Set();
-  for (const form of forms) for (let index = 0; index + MASK_RUN <= form.length; index += 1) grams.add(form.slice(index, index + MASK_RUN));
+function markRuns(text, grams) {
   const marked = new Uint8Array(text.length);
   let hit = false;
   for (let index = 0; index + MASK_RUN <= text.length; index += 1) {
     if (grams.has(text.slice(index, index + MASK_RUN))) { marked.fill(1, index, index + MASK_RUN); hit = true; }
+  }
+  return { marked, hit };
+}
+/**
+ * Mask every run of MASK_RUN or more characters that appears inside one of the forms, so partial echoes go too.
+ * `references: {pattern, decode}`: the text may also write characters as references (HTML's &#x2B;). It is then looked at
+ * decoded as well, and what stands for a marked character is masked where it stands, however each one is written.
+ */
+export function maskSecrets(text, forms, { references = null } = {}) {
+  const grams = new Set();
+  for (const form of forms) for (let index = 0; index + MASK_RUN <= form.length; index += 1) grams.add(form.slice(index, index + MASK_RUN));
+  let { marked, hit } = markRuns(text, grams);
+  const plain = references && grams.size ? references.decode(text) : text;
+  if (plain !== text) {
+    const inside = markRuns(plain, grams);
+    if (inside.hit) {
+      hit = true;
+      let at = 0, from = 0;
+      const copy = to => { for (; from < to; from += 1, at += 1) if (inside.marked[at]) marked[from] = 1; };
+      for (const match of text.matchAll(references.pattern)) {
+        copy(match.index);
+        const length = references.decode(match[0]).length;
+        if (inside.marked.subarray(at, at + length).includes(1)) marked.fill(1, from, from + match[0].length);
+        at += length; from += match[0].length;
+      }
+      copy(text.length);
+    }
   }
   if (!hit) return { text, masked: false };
   let out = '';

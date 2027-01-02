@@ -208,7 +208,7 @@ function checkPlace(value, where) {
   return out;
 }
 function checkValueExpectation(expected, where, allowCount) {
-  onlyKeys(expected, ['exists', 'not', 'in', 'pattern', 'type', 'min', 'max', 'normalized', 'digits', ...(allowCount ? ['count'] : [])], where);
+  onlyKeys(expected, ['exists', 'not', 'in', 'pattern', 'type', 'min', 'max', 'normalized', 'digits', 'contains', ...(allowCount ? ['count'] : [])], where);
   if (expected.pattern !== undefined) checkRegex(expected.pattern, `${where}.pattern`, 'u');
   if (expected.in !== undefined && !Array.isArray(expected.in)) bad(`${where}.in`, 'must be a list');
   if (expected.type !== undefined && !['string', 'number', 'boolean', 'object', 'array', 'null'].includes(expected.type)) bad(`${where}.type`, 'is a JSON type');
@@ -219,6 +219,12 @@ function checkValueExpectation(expected, where, allowCount) {
   if (expected.digits !== undefined) {
     if (typeof expected.digits !== 'string' || !expected.digits) bad(`${where}.digits`, 'is a digit string or a template');
     templateRoots(expected.digits, `${where}.digits`, EXPECTATION_ROOTS);
+  }
+  // contains: a text holds this value, as written and standing on its own (textHolds).
+  if (expected.contains !== undefined) {
+    if (typeof expected.contains !== 'string') bad(`${where}.contains`, 'is a text or a template');
+    const roots = templateRoots(expected.contains, `${where}.contains`, EXPECTATION_ROOTS);
+    if (!roots.size && !longEnough(expected.contains)) bad(`${where}.contains`, `is at least ${CONTAINS_MIN} characters`);
   }
   if (expected.count !== undefined) {
     // {count: {where: {field: value | {...}}, is: N}}: how many array members match, e.g. exactly one account row.
@@ -348,6 +354,51 @@ const scalarEqual = (actual, expected) => actual !== undefined && actual !== nul
   ? String(actual) === String(expected) : actual === expected;
 function jsonType(value) { return value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value; }
 const normalize = value => String(value).trim().replace(/\s+/gu, ' ').toUpperCase();
+// contains: a text holds a value as a word of its own. The value is compared as written (never a pattern); only runs of
+// white space count as one space. A value shorter than this says too little, and the test does not hold.
+const CONTAINS_MIN = 4;
+const longEnough = value => [...String(value ?? '').trim()].length >= CONTAINS_MIN;
+// White space, but for the byte-order mark: inside a text that is an invisible character, not a gap.
+const GAP = /[^\S\uFEFF]+/gu;
+// What joins the parts of a reference: hyphens and dashes, _ / and \. A line that breaks at one inside a word stays broken
+// (a line break, which is no border), so neither half passes for the whole.
+const JOINT = '[-\\u00AD\\u2010-\\u2015\\u2212_/\\\\]';
+const ENDS_AT_JOINT = new RegExp(`[\\p{L}\\p{M}\\p{N}]${JOINT}$`, 'u');
+const STARTS_AT_JOINT = new RegExp(`^${JOINT}[\\p{L}\\p{N}]`, 'u');
+const oneSpaced = text => String(text).trim().replace(GAP, (gap, at, whole) => (gap.includes('\n')
+  && (ENDS_AT_JOINT.test(whole.slice(Math.max(0, at - 3), at)) || STARTS_AT_JOINT.test(whole.slice(at + gap.length, at + gap.length + 3))) ? '\n' : ' '));
+const MARKS = new Set('()[]{}<>"\'\u00AB\u00BB\u201C\u201D\u201E\u2018\u2019|;,.:!?#=');
+const REACH = 16;
+// Is there a border here? `chars` lead away from the value: the end of the text, a space, or punctuation that one of
+// these follows. Before the value a label may stand close ("Ref:1234", "Ref#1234"), a digit may not ("12:1234"), and a
+// number masked with ## is a part of a longer one.
+function bordered(chars, { before }) {
+  let label = false, last = null;
+  for (const char of chars) {
+    if (char === ' ') return true;
+    if (!MARKS.has(char)) return before && label && /^\p{L}$/u.test(char);
+    if (char === '#' && last === '#') return false;
+    if (char === ':' || char === '#' || char === '=') label = true;
+    last = char;
+  }
+  return chars.length < REACH;
+}
+/** Does `text` hold `value` between two borders? */
+export function textHolds(text, value) {
+  if (typeof text !== 'string' || !longEnough(value)) return false;
+  const within = oneSpaced(text), wanted = oneSpaced(value);
+  for (let at = within.indexOf(wanted); at !== -1; at = within.indexOf(wanted, at + 1)) {
+    let before = [...within.slice(Math.max(0, at - REACH), at)].reverse(), end = at + wanted.length;
+    // The text of a Code 39 bar code stands between two single asterisks: *1234*.
+    if (before[0] === '*' && within[end] === '*' && before[1] !== '*' && within[end + 1] !== '*') { before = before.slice(1); end += 1; }
+    if (bordered(before, { before: true }) && bordered([...within.slice(end, end + REACH)], { before: false })) return true;
+  }
+  return false;
+}
+// Every value the template puts in is long enough by itself: "Reference {{input.reference}}" with an empty reference
+// would hold in any text that has the word.
+const templateHolds = (text, template, render) => [...template.matchAll(PLACEHOLDER)].every(match => longEnough(render(match[0])))
+  && textHolds(text, render(template));
 function jsonValueMatches(actual, expected, render = value => value) {
   if (!isObject(expected)) return scalarEqual(actual, render(expected));
   if (expected.exists !== undefined && (actual !== undefined) !== expected.exists) return false;
@@ -360,6 +411,7 @@ function jsonValueMatches(actual, expected, render = value => value) {
   }
   if (expected.min !== undefined && !(typeof actual === 'number' && actual >= expected.min)) return false;
   if (expected.max !== undefined && !(typeof actual === 'number' && actual <= expected.max)) return false;
+  if (expected.contains !== undefined && (typeof actual !== 'string' || !templateHolds(actual, expected.contains, render))) return false;
   if (expected.count !== undefined) {
     if (!Array.isArray(actual)) return false;
     const fields = Object.entries(expected.count.where).map(([field, item]) => [parsePath(field), item]);
@@ -373,6 +425,35 @@ function jsonValueMatches(actual, expected, render = value => value) {
   if (expected.type !== undefined && jsonType(actual) !== expected.type) return false;
   return true;
 }
+/**
+ * What is left of a `fail` or sign-in test for an answer that holds the PDF the map asked for. Such an answer is no page,
+ * whatever its content type says, and a word found in its encoded bytes is an accident: a test that looks at the body, or
+ * takes any HTML or text answer, does not apply (null). Status, address, headers, cookies and JSON are tested as ever.
+ */
+export function testOfDocumentAnswer(matcher, { around = false } = {}) {
+  // (JSON around the file: a `body` or `noBody` test looks at what stands beside the file.)
+  const words = Boolean(matcher.body || matcher.noBody);
+  if (around ? !words && /^(?:html|text)/u.test(matcher.contentType ?? '') : words || /^(?:html|text)/u.test(matcher.contentType ?? '')) return null;
+  if (!matcher.anyOf) return matcher;
+  const anyOf = matcher.anyOf.map(item => testOfDocumentAnswer(item, { around })).filter(Boolean);
+  return anyOf.length ? { ...matcher, anyOf } : null;
+}
+/** JSON text with one of its strings (the file in base64) taken out, however its characters were written (\/, \u002B). */
+export function withoutValue(text, value) {
+  let out = '', from = 0;
+  for (let open = text.indexOf('"'); open !== -1;) {
+    let close = open + 1;
+    while (close < text.length && text[close] !== '"') close += text[close] === '\\' ? 2 : 1;
+    if (close - open - 1 >= value.length) {
+      let held; try { held = JSON.parse(text.slice(open, close + 1)); } catch { /* not a string of JSON */ }
+      if (held === value) { out += `${text.slice(from, open)}""`; from = close + 1; }
+    }
+    open = text.indexOf('"', close + 1);
+  }
+  return out + text.slice(from);
+}
+/** The tests of an expectation that are about the answer itself, not about what a document in it says. */
+export const answerTests = matcher => Object.fromEntries(Object.entries(matcher ?? {}).filter(([key]) => !['json', 'body', 'noBody', 'anyOf'].includes(key)));
 /** First failing condition of an expectation, value-free, or null. */
 export function unmet(matcher, view, render = value => value) {
   for (const key of Object.keys(matcher)) {
@@ -787,8 +868,22 @@ function checkPages(value, where, { context, inputs }) {
   if (value.verify === true && value.key === undefined) bad(`${where}.verify`, 'compares row keys, so the pages name a key');
   return { count, size: value.size, rows: [...rows], maxRows, ...(value.key ? { key: value.key } : {}), recount: value.recount === true, verify: value.verify === true };
 }
+/** document: the answer is a PDF, or holds one in base64; the tests and captures then see { pages, text }. */
+function checkDocument(value, where) {
+  onlyKeys(value, ['from', 'path', 'encoding'], where);
+  if (!['body', 'json'].includes(value.from)) bad(`${where}.from`, 'is body or json');
+  if (value.encoding !== undefined && value.encoding !== 'base64') bad(`${where}.encoding`, 'is base64');
+  if (value.from === 'body') {
+    if (value.path !== undefined) bad(`${where}.path`, 'belongs to from: json');
+    return { from: 'body', ...(value.encoding ? { encoding: 'base64' } : {}) };
+  }
+  if (value.path === '$') bad(`${where}.path`, 'is a path in the answer; for the whole answer use from: body');
+  parsePath(value.path, `${where}.path`);
+  if (value.encoding !== 'base64') bad(`${where}.encoding`, 'is base64 for from: json');
+  return { from: 'json', path: value.path, encoding: 'base64' };
+}
 function checkOperationStep(value, where, context) {
-  onlyKeys(value, ['name', 'request', 'follow', 'fail', 'expect', 'extract', 'set', 'needs', 'commit', 'prepares', 'review', 'readBack', 'confirm'], where);
+  onlyKeys(value, ['name', 'request', 'document', 'follow', 'fail', 'expect', 'extract', 'set', 'needs', 'commit', 'prepares', 'review', 'readBack', 'confirm'], where);
   if (typeof value.name !== 'string' || !NAME_RE.test(value.name)) bad(`${where}.name`, 'is a short name');
   if (value.request === undefined && value.set === undefined) bad(where, 'needs a request or set');
   if (value.request !== undefined && value.set !== undefined) bad(where, 'has a request or set, not both');
@@ -807,6 +902,10 @@ function checkOperationStep(value, where, context) {
     step.request = checkRequest(value.request, `${where}.request`, { ...context, allowed: new Set(['input', 'binding', 'vars', 'secret', 'random', 'now']) });
     inputPlaceholders(value.request, context.inputs, `${where}.request`);
     if (step.request.multipart && (!context.inputs[step.request.multipart.file.input] || context.inputs[step.request.multipart.file.input].type !== 'file')) bad(`${where}.request.multipart.file.input`, 'names a declared file input');
+  }
+  if (value.document !== undefined) {
+    if (step.request?.method !== 'GET' || value.commit) bad(`${where}.document`, 'belongs to a step that reads (a GET), never to the commit');
+    step.document = checkDocument(value.document, `${where}.document`);
   }
   if (value.follow !== undefined) {
     if (value.follow !== true && value.follow !== false && !(Number.isInteger(value.follow) && value.follow >= 0 && value.follow <= 20)) bad(`${where}.follow`, 'is true, false or a hop count');
@@ -858,8 +957,9 @@ function checkOperationStep(value, where, context) {
 function checkOperation(name, value, where, context) {
   if (!NAME_RE.test(name)) bad(where, 'an operation name is a short name');
   if (isObject(value) && value.combine !== undefined) return checkCombined(name, value, where);
-  onlyKeys(value, ['description', 'kind', 'money', 'input', 'request', 'steps', 'follow', 'fail', 'expect', 'result', 'maxBytes', 'limits', 'once', 'requires', 'pages'], where);
+  onlyKeys(value, ['description', 'kind', 'money', 'input', 'request', 'steps', 'follow', 'fail', 'expect', 'result', 'maxBytes', 'limits', 'once', 'requires', 'pages', 'document'], where);
   if (value.steps !== undefined) {
+    if (value.document !== undefined) bad(`${where}.document`, 'belongs to the step that reads it');
     if (!Array.isArray(value.steps) || !value.steps.length || value.steps.length > 16) bad(`${where}.steps`, 'lists 1 to 16 steps');
     const inputs = checkInputs(value.input, `${where}.input`);
     const steps = value.steps.map((step, index) => checkOperationStep(step, `${where}.steps[${index}]`, { ...context, inputs }));
@@ -867,12 +967,18 @@ function checkOperation(name, value, where, context) {
     const commits = steps.filter(step => step.commit);
     if (commits.length > 1) bad(`${where}.steps`, 'has exactly one commit at most');
     if (value.money !== undefined && typeof value.money !== 'boolean') bad(`${where}.money`, 'is true or false');
+    // After the commit a document is its proof (readBack), whose failure ends unknown; a later step's would not.
+    if (commits.length && steps.slice(steps.indexOf(commits[0])).some(step => step.document)) bad(`${where}.steps`, 'read a document before the commit; to prove the commit, name a read operation with document as its readBack');
+    if (value.result !== undefined && steps.filter(step => step.request).at(-1)?.document) bad(`${where}.result`, 'a document is never the reply; extract the values it is read for');
     const captureNames = [...new Set(steps.flatMap(step => Object.keys(step.extract ?? {})))];
     const operation = { name, kind: value.kind ?? (commits.length ? 'write' : 'read'), ...(value.money ? { money: true } : {}), input: inputs, steps, request: null, follow: 0, result: { as: 'json' }, captureNames, resultDeclared: value.result !== undefined };
     if (value.description !== undefined) { if (typeof value.description !== 'string' || value.description.length > 500) bad(`${where}.description`, 'is a short text'); operation.description = value.description; }
     if (value.result !== undefined) { onlyKeys(value.result, ['as', 'select'], `${where}.result`); if (!['json', 'text', 'bytes'].includes(value.result.as ?? 'json')) bad(`${where}.result.as`, 'is json, text or bytes'); operation.result = { as: value.result.as ?? 'json', ...(value.result.select ? { select: value.result.select } : {}) }; }
     if (value.limits !== undefined) operation.limits = checkOperationLimits(value.limits, `${where}.limits`, inputs);
     if (operation.kind === 'write' && !commits.length) bad(`${where}.kind`, 'a write has a commit step');
+    if (operation.kind !== 'write' && commits.length) bad(`${where}.kind`, 'an operation with a commit step is a write');
+    // The commit is followed by its proof in the same run; a pause there, or after it, would end without one.
+    if (commits.length && steps.slice(steps.indexOf(commits[0])).some(step => step.review)) bad(`${where}.steps`, 'a review stands before the commit');
     return operation;
   }
   const kind = value.kind ?? 'read';
@@ -927,6 +1033,11 @@ function checkOperation(name, value, where, context) {
     operation.pages = checkPages(value.pages, `${where}.pages`, { context, inputs });
   }
   if (!paged && (operation.limits?.maxRequests || operation.limits?.deadlineSeconds)) bad(`${where}.limits`, 'maxRequests and deadlineSeconds belong to paged and combined reads');
+  if (value.document !== undefined) {
+    if (kind !== 'read' || paged || request.method === 'HEAD') bad(`${where}.document`, 'belongs to a read of one answer');
+    if (value.result !== undefined) bad(`${where}.result`, 'a document is never the reply; a read with document answers { pages }');
+    operation.document = checkDocument(value.document, `${where}.document`);
+  }
   const result = value.result ?? { as: 'json' };
   onlyKeys(result, ['as', 'select'], `${where}.result`);
   if (!['json', 'text', 'bytes'].includes(result.as ?? 'json')) bad(`${where}.result.as`, 'is json, text or bytes');
@@ -1047,6 +1158,9 @@ export function checkSiteMap(input) {
     for (const step of operation.steps ?? []) if (step.readBack) {
       const target = map.operations[step.readBack.operation];
       if (!target || target.kind !== 'read' || target.steps || target.combine || target.pages) bad(`map.operations.${operation.name}.steps.${step.name}.readBack.operation`, 'names a single-request read operation');
+      // A document proves this task only by one of this task's own values in its text: a page count, or the number the
+      // landing gave for the document, holds for an older document just as well.
+      if (target.document && !/\{\{\s*input\./u.test(step.readBack.expect.text?.contains ?? '')) bad(`map.operations.${operation.name}.steps.${step.name}.readBack.expect`, 'compares a document with text: {contains: "{{input.NAME}}"}');
       for (const [name, spec] of Object.entries(target.input)) if (!operation.input[name] || operation.input[name].type !== spec.type) bad(`map.operations.${operation.name}.steps.${step.name}.readBack.operation`, `the read-back input "${name}" is not declared alike here`);
     }
     for (const [key, target] of Object.entries(operation.combine ?? {})) {

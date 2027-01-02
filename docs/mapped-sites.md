@@ -183,7 +183,8 @@ only, and a header may name a captured secret.
   `count: {where: {field: value}, is | min | max}` over an array, e.g. exactly one account row with the enrolled number
   and name. `body` and `noBody` may be lists of patterns.
 - **`digits`** in a `json` test: the same number in digits, leading zeros ignored, as a JSON string or number (an
-  account a site writes 712345 and a person enrols 0712345). **`anyOf: [test, test]`** (2 to 4): the answer meets one of
+  account a site writes 712345 and a person enrols 0712345). **`contains`** in a `json` test: a text holds this value as
+  a word of its own (see [A PDF as proof](#a-pdf-as-proof)). **`anyOf: [test, test]`** (2 to 4): the answer meets one of
   them, for an envelope not yet seen (`{rows: [...]}` or a bare list). In a `json` test, **`$`** is the whole answer.
 - **`{{x | slice:START:END}}`** cuts a value (a PRO split 3 + 7).
 - **`ignoreCase: true`** on `location` / `url` tests and beside a capture's `pattern`.
@@ -256,6 +257,7 @@ Steps are still part of `operations`: they use the same site, login, input valid
 | `fail` | Ordered response rules. A matching rule stops with its named outcome. |
 | `when` | The step runs only where the previous step landed (the same tests as `fail`, on that page); otherwise it is passed over. |
 | `expect` | The response must match these tests or the step stops `unexpected_page`. `anyOf` accepts any one of several shapes. |
+| `document` | The answer of this GET is a PDF; `expect` and `extract` see its text. Before the commit only. See [A PDF as proof](#a-pdf-as-proof). |
 | `extract` | Named values to keep in encrypted session custody. See below. |
 | `prepares` | Required `true` on a mutating non-commit request. It may create a draft or hold, so a stop says it is not done. |
 | `commit` | Marks the one final mutating step. At most one step may have it. It must name `readBack`. |
@@ -268,6 +270,18 @@ must match `confirm.answer`. Set `follow: true` on a form POST when its confirma
 redirect. A successful HTTP status alone never proves the task. The `readBack` object is always
 `{operation: NAME, expect: {path: value}}`; `confirm` is always `{answer: {json: {path: value}}}` or
 `{answer: {text: "..."}}`.
+
+Once the commit has left, the steps are not begun again, whatever a later page asks for, and every end but a proven one is
+`unknown` with its own `reason`: a landing that cannot be reached, a sign-in page, a rule or an `expect` of a later step.
+(A commit the site itself answers with 401 was not taken: `login_required`.) A `review` stands before the commit. When the
+commit was proven and only a later step failed, the `unknown` carries `commit: "proven"` and `confirmedBy`: it is done, do
+not send it again.
+
+The same holds for a write of one request. Its own answer may say that it was not taken: a 401, the sign-in page itself, a
+429, or a redirect straight to the sign-in page (an address a `loginRequired` test names with `url`, or a page of
+`signIn.steps`). Where the answer led on to another page first, what that page says is about that page: a sign-in
+(`session_ended_after_write`), a 404 or a 429 there is `unknown`. A stop before anything left (a value missing, a bound used
+up, no connection) is never `unknown`.
 
 A task has at most 16 steps and at most one commit. A write operation with steps is declared with `kind: write`; a
 read-only stepped operation may omit `kind`. Set `money: true` on a money operation. The existing
@@ -300,6 +314,8 @@ extract:
 - `from: html` with `table` returns table rows as text; `cell` selects the unique row containing the named cell text.
   HTML that has no usable server-built form/table data can only be reported as `needs_browser`; APC does not guess by
   executing scripts.
+- `from: html` compares names, values, addresses and words as a browser reads them: a page may write `_` as `&#x5F;`. Write the
+  plain name in the map; the name as the page's source has it is understood too. `from: body` with `regex` looks at the text as it was sent and decodes nothing.
 
 ### Review and continue protocol
 
@@ -349,6 +365,115 @@ For a document read, the agent supplies a separate local absolute `downloadPath`
 writes with mode `0600` through an atomic temporary-and-rename operation and refuses if the destination already exists;
 it returns only `{download: {path, size, sha256, contentType}}`, never bytes. A download is therefore not an overwrite
 operation and its digest is the evidence the agent can retain.
+
+### A PDF as proof
+
+Some sites answer a booking with nothing but a document number, and the only place the caller's own reference comes back is
+the receipt, a PDF. `document` on a read turns such an answer into `{pages, text}`, and `contains` looks for the reference
+in the text. A complete map (a made-up site):
+
+```yaml
+schema: apc-mapped-site.v1
+site: example-dock
+origins: [https://dock.example]
+limits: { timeoutMs: 20000 }
+operations:
+  booking.receipt:
+    description: The receipt of the booking just made
+    input: { reference: { type: string, pattern: "^[A-Z]{2}-[0-9]{5,10}$" } }
+    request: { method: GET, url: "https://dock.example/receipt", query: { id: "{{vars.documentId}}" } }
+    document: { from: body, encoding: base64 }
+    expect: { status: 200 }
+  book:
+    kind: write
+    input: { reference: { type: string, pattern: "^[A-Z]{2}-[0-9]{5,10}$" } }
+    steps:
+      - name: commit
+        request: { method: POST, url: "https://dock.example/book", form: { reference: "{{input.reference}}" } }
+        follow: true
+        commit: true
+        expect: { status: 200, contentType: html }
+        extract: { documentId: { from: html, input: documentId, pattern: "^[0-9]{1,12}$" } }
+        readBack: { operation: booking.receipt, expect: { text: { contains: "{{input.reference}}" } } }
+```
+
+If the page the commit lands on names an older booking, that receipt does not hold this reference: the outcome is
+`unknown`, never `ok`, and the commit is not sent again.
+
+**Where the PDF is.** One of:
+
+| `document` | The answer |
+|---|---|
+| `{from: body}` | the PDF itself |
+| `{from: body, encoding: base64}` | the PDF as base64 text. White space and line breaks inside it, a byte-order mark before it and one pair of double quotes around it (a JSON string) are allowed |
+| `{from: json, path: a.b, encoding: base64}` | JSON with the PDF as base64 at that path. White space and line breaks inside it are allowed |
+
+The map says how to read the answer; the content type does not matter (base64 sent as `text/html` is read all the same)
+unless `expect.contentType` asks for one. What comes out must begin as a PDF and have its end mark. Base64 without its
+padding, in the URL alphabet, or behind a `data:` prefix is not read.
+
+**Where it may stand.** On a read with one `request` (not `pages`, not a write), or on a GET step before the commit. Never
+on the commit, and not after it: there the receipt is the `readBack`. A `readBack` on a document must have
+`text: {contains: …}` with an `{{input.…}}` in it; a page count or the document's own number would be true of any receipt.
+
+**What the tests see.** `status`, `contentType`, `header`, `url`, `location` and cookies are the answer's. `json` is
+`{pages, text}`; `body` and `noBody` look at the text, and so does a step's `extract` (`{from: body, regex: "Pieces ([0-9]+)"}`).
+In the text each line of the page is a line, top to bottom, with one space between two pieces; pages are apart by an empty
+line. On a page that is stored turned, the pieces may come in another order; each piece is whole.
+
+`fail` and `session.loginRequired` come first and look at the answer as it came. If it does hold a PDF, those of them that
+test `body` or `noBody`, or take any HTML or text `contentType`, do not apply: it is not a page. They never see the words of the PDF: to refuse a
+receipt that says VOID or REJECTED, put `noBody` in the read's `expect`. With `from: json` a `body` or `noBody` test does apply,
+to the JSON without the file. Without `expect.status` only a 2xx answer is taken (`document_not_2xx`). A login page in the
+receipt's place is judged in full: a lost session where the map knows it, otherwise no proof.
+
+**What `contains` finds.** The value exactly as written, upper and lower case included, never as a pattern; a run of white
+space counts as one space on both sides. It must have at least 4 characters, and so must each `{{…}}` in it; a shorter or
+empty one is never found, so give the input a `pattern` that refuses it before anything is sent. It must stand between two
+**borders**. A border is the start or end of the text, a space or line break, or one of `( ) [ ] { } < > " ' | ; , . : ! ? # =`
+(and curly or angle quotes) that is not itself followed by a letter or digit: `(1234),` and `1234.` hold 1234, `1234.5` does not.
+Before the value, a label may end in `:`, `#` or `=` (`Ref:1234`, `Ref#1234`), but not after a digit (`12:1234`).
+Letters, digits, hyphens, `_`, `/`, `\`, `$`, `*` and anything else are no border: 1234 is not in `12345`, `A-1234-B`, `1234/2` or `##1234`.
+
+- Found: a reference the page draws in several pieces or fonts that stand together as one word; words of a value that
+  are on two lines (`PO 5566` with the break at its space).
+- Not found: a reference broken inside by a line end, with or without a hyphen; one set with wide gaps between its
+  letters; one that is only in a picture or a bar code; one written in another case or with other hyphens.
+- Not found: text in a font that names no letters. A font needs a named encoding, a ToUnicode entry, or an embedded font
+  with its letter table or glyph names. With none of them the reader gets wrong letters.
+- Found between two single asterisks, as the text of a Code 39 bar code stands: `*1234*`.
+- Not found: a value that touches its neighbour. Two pieces of a page less than about a sixth of the letter size apart are
+  one word to the reader (`Document40718263`, `40718263kg`), whatever their fonts or colours. Name what touches it:
+  `contains: "Document{{input.reference}}"`. A check digit that touches it cannot be named.
+- Found, although it should not be: a longer number that the page itself breaks without a hyphen, breaks inside a table
+  cell, sets with wide gaps or writes with a space reads as two words. A label before the value keeps out other numbers of the
+  page (`contains: "Reference: {{input.reference}}"`), but not a longer number that begins with the value
+  (`Reference: 4500 123456` holds 4500). Give the input a `pattern` with one fixed length.
+- `contains` says that the receipt names the value, not that the booking was accepted. Ask for a second value (the day, the
+  time) or refuse a word in the read's own `expect`: `{status: 200, json: {text: {contains: "{{input.time}}"}}, noBody: "REJECTED|VOID"}`.
+
+Not found always means `unknown` after a commit. The receipt is read once: one that the site makes only later is not waited
+for, and if the session ends between the commit and the receipt, the document's number is gone with it. The proof is as
+good as the reference: use one that no other booking has. Text on the page that nobody can see (white, behind a picture)
+counts as text.
+
+**When there is no proof.** The reason of the read, also as `readBackReason` beside `read_back_missing` after a commit:
+
+| Reason | Outcome of a plain read |
+|---|---|
+| `document_not_2xx` (no `expect.status` in the map, and the answer is not 2xx), `document_missing` (no text at the JSON path), `document_bad_base64`, `document_not_pdf`, `document_cut_off`, `document_damaged`, `document_locked` (asks for a password), `document_no_text` (no text on any page: a scan), `document_too_many_pages` (over 100), `too_large` (over the read's `maxBytes`, or over 50 MiB) | `unexpected_page`, decided by the site |
+| `document_timeout`, `document_parser_stopped` | `unavailable`, decided by APC |
+
+The PDF is read in a process of its own that ends with the reading. Reading may take as long as one request
+(`limits.timeoutMs`). There is no OCR. A document with a scanned page among others is read by the pages that have text, so a
+`noBody` or `not` test says nothing about the scanned one.
+
+**What stays inside.** The document's bytes and text are in no reply, log, audit line or session record. A plain run of
+such a read answers `{pages: N}`, and `result` is refused beside `document`. Only what the map captures with `extract`
+goes on, under the rules of every capture (`secret: true` keeps it out of the reply). To hand the file to the caller, map
+a second read with `result: {as: bytes}`.
+
+An engine without this feature refuses the map: `unknown key "document"`.
 
 ### Person gates, money, codes, and browser-required steps
 

@@ -34,7 +34,9 @@ apc site — mapped sites without a browser
 Environment: APC_MAPPED_SITES_DIR (session store), APC_MAPPED_SITES_PROXY (http://host:port CONNECT egress proxy).
 
 The map names every origin APC may contact and the origins that may receive the vault's values; nothing else is ever
-contacted. Cookies and captured tokens stay in APC's encrypted session store and never appear in any reply. Outcomes:
+contacted. Cookies and captured tokens stay in APC's encrypted session store and never appear in any reply. A read whose
+answer is a PDF can be tested by its text (\`document\` in the map, with \`text: {contains: "{{input.reference}}"}\`): so a
+receipt proves a booking. The text itself is never in a reply. Outcomes:
 ok, signed_in, challenge, mfa, locked, reset, terms, credential_refused, rate_limited, unavailable, unexpected_page,
 budget, login_required, refused, not_found, unknown (a write that may have reached the site; never replayed).
 `;

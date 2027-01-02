@@ -31,12 +31,13 @@ export function plainFetch({ dispatcher = undefined } = {}) {
 }
 
 export class SiteTransportError extends Error {
-  constructor(code, { sent = null } = {}) {
+  constructor(code, { sent = null, answered = false } = {}) {
     super(`site_transport_${code}`);
     this.name = 'SiteTransportError';
     this.code = code; // 'unavailable' (network, DNS, TLS, timeout) | 'aborted'
     // Whether the request may have reached the server: false only when it provably did not (DNS, refused, TLS).
     this.sent = sent;
+    this.answered = answered; // the request itself was answered; what failed is a redirect after it
   }
 }
 
@@ -45,7 +46,7 @@ const NOT_SENT_CODES = new Set(['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'EHOST
   'UND_ERR_CONNECT_TIMEOUT', 'ERR_SSL_WRONG_VERSION_NUMBER']);
 function provablyNotSent(error) {
   for (let cause = error, depth = 0; cause && depth < 5; cause = cause.cause, depth += 1) {
-    if (NOT_SENT_CODES.has(cause.code)) return true;
+    if (NOT_SENT_CODES.has(cause.code) || cause.neverConnected === true) return true;
   }
   return false;
 }
@@ -124,7 +125,7 @@ export async function exchange({ fetchImpl = defaultFetch, jar, request, origins
   const hops = [];
   for (let hop = 0; ; hop += 1) {
     if (!origins.has(url.origin)) throw new Error('exchange called for an origin outside the map'); // a runtime bug, never a site's
-    if (signal?.aborted) throw new SiteTransportError('aborted', { sent: false });
+    if (signal?.aborted) throw new SiteTransportError('aborted', { sent: false, answered: hops.length > 0 });
     // An ordered list, sent in this order: the request's own headers, then the cookie jar's (the client adds
     // content-length, host and connection last).
     const sendHeaders = Object.entries(headers).filter(([name]) => name !== 'cookie');
@@ -138,7 +139,7 @@ export async function exchange({ fetchImpl = defaultFetch, jar, request, origins
       response = await fetchImpl(url.href, { method, headers: sendHeaders, body: body ?? undefined, redirect: 'manual',
         signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
     } catch (error) {
-      throw new SiteTransportError(signal?.aborted ? 'aborted' : 'unavailable', { sent: !provablyNotSent(error) });
+      throw new SiteTransportError(signal?.aborted ? 'aborted' : 'unavailable', { sent: !provablyNotSent(error), answered: hops.length > 0 });
     }
     for (const line of response.headers.getSetCookie?.() ?? []) {
       try { jar.setCookieSync(line, url.href, { ignoreError: true, now: new Date(now()) }); } catch { /* a cookie the jar refuses is dropped */ }

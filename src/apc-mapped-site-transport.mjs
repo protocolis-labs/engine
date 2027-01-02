@@ -58,7 +58,9 @@ export function wireFetch({ proxy = null, connect = null, ca = null } = {}) {
     headers.connection = 'keep-alive';
     const signal = init.signal ?? null;
     let socket = null;
-    if (proxyUrl) socket = await tunnel(proxyUrl, url.hostname, port, signal);
+    // No byte of a request leaves before its connection stands (with https: before the handshake is done).
+    const never = error => (error !== null && typeof error === 'object' ? Object.assign(error, { neverConnected: true }) : error);
+    if (proxyUrl) { try { socket = await tunnel(proxyUrl, url.hostname, port, signal); } catch (error) { throw never(error); } }
     return await new Promise((resolve, reject) => {
       const options = {
         method: init.method ?? 'GET', path: url.pathname + url.search, headers, maxHeaderSize: 65_536,
@@ -83,9 +85,11 @@ export function wireFetch({ proxy = null, connect = null, ca = null } = {}) {
         signal?.addEventListener('abort', () => { response.destroy(); request.destroy(); }, { once: true });
         resolve({ status: response.statusCode, headers: { get, getSetCookie: () => [...setCookies] }, body: Readable.toWeb(stream) });
       });
+      let connected = false;
+      request.once('socket', wire => { if (!secure && !wire.connecting) connected = true; else wire.once(secure ? 'secureConnect' : 'connect', () => { connected = true; }); });
       const onAbort = () => { request.destroy(Object.assign(new Error('aborted'), { name: 'AbortError' })); };
       signal?.addEventListener('abort', onAbort, { once: true });
-      request.once('error', error => { signal?.removeEventListener('abort', onAbort); socket?.destroy(); reject(error); });
+      request.once('error', error => { signal?.removeEventListener('abort', onAbort); socket?.destroy(); reject(connected ? error : never(error)); });
       request.end(body ?? undefined);
     });
   };
